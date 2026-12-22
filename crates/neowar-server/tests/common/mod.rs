@@ -58,7 +58,7 @@ impl TestApp {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));
-        let state = AppState::new(db.clone(), clock.clone());
+        let state = AppState::load(db.clone(), clock.clone()).await.unwrap();
         tokio::spawn(async move { serve(listener, state).await.unwrap() });
 
         Self {

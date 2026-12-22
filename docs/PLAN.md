@@ -67,6 +67,20 @@ Added after M1 (2026-12-22), tasks 1.11–1.13: the game client also runs in the
 
 ## M2 — Island and merge
 
+Status (2026-12-23): 2.1–2.9 are done and covered by tests (58 in the workspace). 2.10 and 2.11 are built. Checked in a browser: the grid, the 16 soldiers with level numbers, the unit name under the cursor, and one merge end to end. Not yet checked by hand: moving a unit, the refusal message, drop highlights, pan and zoom, and the desktop window.
+
+Decisions made while building:
+
+- A player's island is created the first time that user asks for their state or sends a command, not when the account is created. One code path then covers new accounts, the bootstrap admin and accounts that existed before M2. Admins get an island too if they play.
+- `apply(state, config, command)` takes no time and no random generator yet, and there is no `settle`: nothing in M2 has a timer or a dice roll. They are added in M3 with bandits and loot.
+- Units have no "away", "reserve" or "wounded" status yet, so the merge rule's "both idle" check has nothing to test. It arrives with those states.
+- A refused command answers `422` with the rule's code (`units_differ`, `level_cap_reached`, `tile_occupied`, `out_of_bounds`, `unit_not_found`, `same_unit`).
+- `players` has only `user_id`, `state`, `updated_at`. The world position and shield columns are added with the world map in M6.
+- The live config is loaded once at startup. Editing it while the server runs is M3.
+- The invariant test for merges uses a fixed-seed random command sequence rather than a property-testing library, to avoid a dependency.
+- Unit level names are part of `GameConfig` (20 per branch). The client shows "Grunt (Lv 1)" for the unit under the cursor.
+- Placeholder art: units are coloured rectangles with their level number; the grid is drawn as lines.
+
 | # | Task | Verify |
 |---|---|---|
 | 2.1 | `GameConfig` (grid, unit stats, level caps, start units) with `default()` and `validate()`. | Test: the default validates; a config with a zero growth factor is rejected. |

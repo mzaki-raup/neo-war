@@ -23,6 +23,6 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind(settings::listen_addr()?).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    serve(listener, AppState::new(db, clock)).await?;
+    serve(listener, AppState::load(db, clock).await?).await?;
     Ok(())
 }

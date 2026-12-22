@@ -2,6 +2,7 @@ pub mod admin;
 pub mod auth;
 pub mod clock;
 pub mod error;
+pub mod game;
 pub mod rate_limit;
 pub mod settings;
 
@@ -17,6 +18,7 @@ use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
 use crate::clock::Clock;
+use crate::game::LiveConfig;
 use crate::rate_limit::LoginLimiter;
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
@@ -26,15 +28,19 @@ pub struct AppState {
     pub db: PgPool,
     pub clock: Arc<dyn Clock>,
     pub login_limiter: Arc<LoginLimiter>,
+    pub config: Arc<LiveConfig>,
 }
 
 impl AppState {
-    pub fn new(db: PgPool, clock: Arc<dyn Clock>) -> Self {
-        Self {
+    /// Loads the live game config, storing the default one in an empty database.
+    pub async fn load(db: PgPool, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
+        let config = Arc::new(LiveConfig::load(&db, clock.now()).await?);
+        Ok(Self {
             db,
             clock,
             login_limiter: Arc::default(),
-        }
+            config,
+        })
     }
 }
 
@@ -45,6 +51,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/password", post(auth::change_password))
         .route("/api/me", get(auth::me))
+        .route("/api/config", get(game::config))
+        .route("/api/me/state", get(game::state))
+        .route("/api/me/commands", post(game::command))
         .route(
             "/api/admin/users",
             get(admin::list_users).post(admin::create_user),

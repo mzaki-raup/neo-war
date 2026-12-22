@@ -1,12 +1,15 @@
 //! Neo War game client, for the desktop and (built for `wasm32`) the browser.
-//! So far: sign in, forced password change, and an empty signed-in screen.
-//! The island arrives in the next milestone.
+//! This file holds the sign-in screens; the island itself is in [`island`].
+
+mod island;
+mod iso;
 
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
+use island::{Island, IslandPlugin};
 use neowar_net::{Client, Error};
 use neowar_shared::protocol::{LoginResponse, UserInfo};
 
@@ -22,6 +25,7 @@ fn main() {
             ..default()
         }))
         .add_plugins(EguiPlugin::default())
+        .add_plugins(IslandPlugin)
         .init_resource::<Session>()
         .add_systems(Startup, spawn_camera)
         .add_systems(EguiPrimaryContextPass, session_ui)
@@ -201,19 +205,30 @@ fn password_field(text: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text).password(true)
 }
 
-fn session_ui(mut contexts: EguiContexts, mut session: ResMut<Session>, time: Res<Time>) -> Result {
+fn session_ui(
+    mut contexts: EguiContexts,
+    mut session: ResMut<Session>,
+    mut island: ResMut<Island>,
+    time: Res<Time>,
+) -> Result {
     let session = &mut *session;
     session.receive();
     session.check_session(&time);
+    let ctx = contexts.ctx_mut()?;
+    // On the island the window sits in a corner, out of the way of the grid.
+    let (anchor, offset) = match session.screen {
+        Screen::Home => (egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0)),
+        _ => (egui::Align2::CENTER_CENTER, egui::Vec2::ZERO),
+    };
     egui::Window::new("Neo War")
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .anchor(anchor, offset)
         .collapsible(false)
         .resizable(false)
-        .show(contexts.ctx_mut()?, |ui| {
+        .show(ctx, |ui| {
             ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
                 Screen::Login => login_screen(ui, session),
                 Screen::ChangePassword => change_password_screen(ui, session),
-                Screen::Home => home_screen(ui, session),
+                Screen::Home => home_screen(ui, session, &mut island),
             });
             if session.pending.is_some() {
                 ui.spinner();
@@ -222,6 +237,7 @@ fn session_ui(mut contexts: EguiContexts, mut session: ResMut<Session>, time: Re
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
         });
+    island.pointer_over_ui = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     Ok(())
 }
 
@@ -286,7 +302,7 @@ fn change_password_screen(ui: &mut egui::Ui, session: &mut Session) {
     });
 }
 
-fn home_screen(ui: &mut egui::Ui, session: &mut Session) {
+fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island) {
     if let Some(me) = &session.me {
         ui.label(format!(
             "Signed in as {} ({}).",
@@ -294,7 +310,16 @@ fn home_screen(ui: &mut egui::Ui, session: &mut Session) {
             me.role.as_str()
         ));
     }
-    ui.label("Your island is not built yet.");
+    ui.label("Drag a unit onto an identical one to merge them.");
+    ui.label("Right-drag moves the view; the wheel zooms.");
+    ui.label(island.hover.as_deref().unwrap_or(" "));
+    if let Some(message) = &island.message {
+        ui.colored_label(ui.visuals().warn_fg_color, message);
+    }
+    if island.load_failed && ui.button("Try again").clicked() {
+        island.load_failed = false;
+        island.message = None;
+    }
     if ui.button("Sign out").clicked() {
         session.sign_out();
     }

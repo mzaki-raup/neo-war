@@ -6,9 +6,10 @@ use std::sync::mpsc;
 
 use ehttp::{Method, Request};
 use neowar_shared::protocol::{
-    ChangePasswordRequest, CreateUserRequest, ErrorResponse, HealthResponse, LoginRequest,
-    LoginResponse, UpdateUserRequest, UserInfo,
+    ChangePasswordRequest, ConfigResponse, CreateUserRequest, ErrorResponse, HealthResponse,
+    LoginRequest, LoginResponse, StateResponse, UpdateUserRequest, UserInfo,
 };
+use neowar_shared::rules::Command;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -104,6 +105,23 @@ impl Client {
 
     pub async fn me(&self) -> Result<UserInfo> {
         self.get("/api/me").await
+    }
+
+    pub async fn get_config(&self) -> Result<ConfigResponse> {
+        self.get("/api/config").await
+    }
+
+    /// The caller's island.
+    pub async fn get_state(&self) -> Result<StateResponse> {
+        self.get("/api/me/state").await
+    }
+
+    /// Asks the server to perform one island action; answers with the new island.
+    pub async fn send_command(&self, command: &Command) -> Result<StateResponse> {
+        parse(
+            self.send(Method::POST, "/api/me/commands", Some(command))
+                .await?,
+        )
     }
 
     pub async fn list_users(&self) -> Result<Vec<UserInfo>> {

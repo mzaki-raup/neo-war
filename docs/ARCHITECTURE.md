@@ -113,7 +113,7 @@ Cost: SQL cannot easily query inside player state. That is acceptable; nothing i
 |---|---|---|
 | `users` | `id`, `username` (unique), `password_hash`, `role`, `must_change_password`, `disabled`, `created_at` | Argon2id hashes. |
 | `sessions` | `token_hash` (pk), `user_id` (unique), `created_at`, `expires_at` | The token is random; only its SHA-256 is stored. One row per user. |
-| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `shield_until`, `updated_at` | `state` is `PlayerState`. Position and shield are duplicated as columns because world queries need them. |
+| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `shield_until`, `updated_at` | `state` is `PlayerState`. Position and shield are duplicated as columns because world queries need them; those columns are added in M6. The row is created the first time the user plays. |
 | `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `data` (jsonb), unique `(x, y)` | Player islands, pirate camps, resource nodes. |
 | `marches` | `id`, `owner_id`, `mission`, `state`, `from_x`, `from_y`, `to_x`, `to_y`, `force` (jsonb), `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `(state, next_event_at)`. |
 | `battle_reports` | `id`, `attacker_id`, `defender_id`, `report` (jsonb), `created_at` | `defender_id` is null for pirates and bandits. |

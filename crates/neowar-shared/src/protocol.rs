@@ -5,6 +5,9 @@ use std::str::FromStr;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::config::GameConfig;
+use crate::state::PlayerState;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HealthResponse {
     pub server_time: DateTime<Utc>,
@@ -89,6 +92,24 @@ pub struct UpdateUserRequest {
     pub disabled: Option<bool>,
     pub role: Option<Role>,
     pub password: Option<String>,
+}
+
+/// Answer to `GET /api/config`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConfigResponse {
+    pub version: i32,
+    pub config: GameConfig,
+}
+
+/// Answer to `GET /api/me/state` and `POST /api/me/commands`: the player's
+/// whole island as it now stands.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StateResponse {
+    pub state: PlayerState,
+    pub server_time: DateTime<Utc>,
+    /// The config version the server applied. A client holding another
+    /// version should fetch the config again.
+    pub config_version: i32,
 }
 
 #[cfg(test)]

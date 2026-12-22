@@ -1,1 +1,195 @@
+//! Typed client for the Neo War server API, used by the game client, the
+//! admin client and the server's own integration tests.
 
+use std::future::Future;
+use std::sync::mpsc;
+
+use ehttp::{Method, Request};
+use neowar_shared::protocol::{
+    ChangePasswordRequest, CreateUserRequest, ErrorResponse, HealthResponse, LoginRequest,
+    LoginResponse, UpdateUserRequest, UserInfo,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    /// The server answered with an error. `code` is stable and safe to match on.
+    Api {
+        status: u16,
+        code: String,
+        message: String,
+    },
+    /// The server could not be reached, or its answer could not be understood.
+    Transport(String),
+}
+
+impl Error {
+    /// The API error code, if the server gave one.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Error::Api { code, .. } => Some(code),
+            Error::Transport(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Api { message, .. } => f.write_str(message),
+            Error::Transport(message) => write!(f, "Could not reach the server: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, Clone)]
+pub struct Client {
+    base_url: String,
+    token: Option<String>,
+}
+
+impl Client {
+    /// `base_url` is the server address without a path, for example `http://127.0.0.1:8080`.
+    pub fn new(base_url: impl Into<String>) -> Self {
+        Self {
+            base_url: base_url.into().trim_end_matches('/').to_owned(),
+            token: None,
+        }
+    }
+
+    /// The same client, sending `token` with every request.
+    pub fn with_token(&self, token: impl Into<String>) -> Self {
+        Self {
+            base_url: self.base_url.clone(),
+            token: Some(token.into()),
+        }
+    }
+
+    pub async fn health(&self) -> Result<HealthResponse> {
+        self.get("/api/health").await
+    }
+
+    /// Does not sign this client in: continue with `with_token(response.token)`.
+    pub async fn login(&self, username: &str, password: &str) -> Result<LoginResponse> {
+        let body = LoginRequest {
+            username: username.into(),
+            password: password.into(),
+        };
+        parse(
+            self.send(Method::POST, "/api/auth/login", Some(&body))
+                .await?,
+        )
+    }
+
+    pub async fn logout(&self) -> Result<()> {
+        self.send(Method::POST, "/api/auth/logout", None::<&()>)
+            .await
+            .map(drop)
+    }
+
+    pub async fn change_password(&self, current_password: &str, new_password: &str) -> Result<()> {
+        let body = ChangePasswordRequest {
+            current_password: current_password.into(),
+            new_password: new_password.into(),
+        };
+        self.send(Method::POST, "/api/auth/password", Some(&body))
+            .await
+            .map(drop)
+    }
+
+    pub async fn me(&self) -> Result<UserInfo> {
+        self.get("/api/me").await
+    }
+
+    pub async fn list_users(&self) -> Result<Vec<UserInfo>> {
+        self.get("/api/admin/users").await
+    }
+
+    pub async fn create_user(&self, request: &CreateUserRequest) -> Result<UserInfo> {
+        parse(
+            self.send(Method::POST, "/api/admin/users", Some(request))
+                .await?,
+        )
+    }
+
+    pub async fn update_user(&self, id: i64, request: &UpdateUserRequest) -> Result<UserInfo> {
+        parse(
+            self.send(
+                Method::PATCH,
+                &format!("/api/admin/users/{id}"),
+                Some(request),
+            )
+            .await?,
+        )
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+        parse(self.send(Method::GET, path, None::<&()>).await?)
+    }
+
+    /// Sends one request and turns any non-2xx answer into [`Error::Api`].
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&impl Serialize>,
+    ) -> Result<ehttp::Response> {
+        let mut request = Request::new(
+            method,
+            format!("{}{path}", self.base_url),
+            &[("Accept", "application/json")],
+        );
+        if let Some(body) = body {
+            request.body =
+                serde_json::to_vec(body).map_err(|error| Error::Transport(error.to_string()))?;
+            request.headers.insert("Content-Type", "application/json");
+        }
+        if let Some(token) = &self.token {
+            request
+                .headers
+                .insert("Authorization", format!("Bearer {token}"));
+        }
+
+        let response = ehttp::fetch_async(request)
+            .await
+            .map_err(Error::Transport)?;
+        if response.ok {
+            return Ok(response);
+        }
+        Err(
+            match serde_json::from_slice::<ErrorResponse>(&response.bytes) {
+                Ok(error) => Error::Api {
+                    status: response.status,
+                    code: error.code,
+                    message: error.message,
+                },
+                Err(_) => {
+                    Error::Transport(format!("unexpected response: HTTP {}", response.status))
+                }
+            },
+        )
+    }
+}
+
+fn parse<T: DeserializeOwned>(response: ehttp::Response) -> Result<T> {
+    serde_json::from_slice(&response.bytes)
+        .map_err(|error| Error::Transport(format!("unreadable response: {error}")))
+}
+
+/// Runs an API call on a background thread, for user interfaces that must not
+/// block. Poll the receiver with `try_recv` each frame.
+pub fn spawn<T: Send + 'static>(
+    call: impl Future<Output = T> + Send + 'static,
+) -> mpsc::Receiver<T> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        // The receiver is gone if the user interface stopped waiting.
+        let _ = sender.send(pollster::block_on(call));
+    });
+    receiver
+}

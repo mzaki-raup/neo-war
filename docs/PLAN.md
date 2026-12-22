@@ -37,13 +37,23 @@ Local database note: connect with `PG_HOST=localhost`, not `127.0.0.1`. On the d
 
 ## M1 — Accounts and admin
 
+Status (2026-12-22): 1.1–1.8 are done and covered by 29 passing tests. 1.9 and 1.10 are built and start without crashing, but their screens have not been checked by hand yet.
+
+Decisions made while building:
+
+- Accounts created by the admin, and passwords reset by the admin, must be changed at first sign-in, the same as the bootstrap admin. The game client therefore has a change-password screen too.
+- `GET /api/me` was added so a client can ask who it is signed in as. It is the route used to test the forced password change, since `/api/me/state` arrives in M2.
+- An admin cannot disable their own account or change their own role, so there is always a working admin.
+- The login limit is 5 failures per username and 20 per client address in 15 minutes. It is held in memory. Behind a reverse proxy the address is the proxy's; revisit in M8.
+- Usernames are stored lower-case: 3–32 letters, digits or underscores. Passwords need at least 8 characters.
+
 | # | Task | Verify |
 |---|---|---|
 | 1.1 | Migration: `users`, `sessions`. | Migration applies and rolls forward on an existing database. |
 | 1.2 | Protocol types for login, password change, user management. | Round-trip serde tests. |
 | 1.3 | Bootstrap: create the admin from environment variables when `users` is empty. | Test: empty database → one admin with `must_change_password`. A second start adds nothing. |
 | 1.4 | Login, logout, session lookup middleware, Argon2id. | Tests: correct login → token; wrong password → 401; expired or logged-out token → 401. |
-| 1.5 | Forced password change: block all other calls while the flag is set. | Test: a flagged user gets 403 on `/api/me/state`, then 200 after changing the password. |
+| 1.5 | Forced password change: block all other calls while the flag is set. | Test: a flagged user gets 403 on `/api/me`, then 200 after changing the password. |
 | 1.6 | Admin routes: list, create, disable, enable, reset password, set role; admin-only guard. | Tests: a player gets 403 on every admin route; a disabled user's next request fails. |
 | 1.7 | Login rate limit. | Test: repeated failures are refused; the limit clears as the test clock advances. |
 | 1.8 | `neowar-net`: `login`, `logout`, `change_password`, admin user calls. | The integration tests above are rewritten to use it. |

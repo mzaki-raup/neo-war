@@ -4,3 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+neowar-net.workspace = true
+neowar-shared.workspace = true
+
+eframe.workspace = true
+chrono.workspace = true

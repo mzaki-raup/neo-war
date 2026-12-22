@@ -1,8 +1,9 @@
+use std::env;
 use std::sync::Arc;
 
 use anyhow::Result;
-use neowar_server::clock::SystemClock;
-use neowar_server::{AppState, MIGRATOR, router, settings};
+use neowar_server::clock::{Clock, SystemClock};
+use neowar_server::{AppState, MIGRATOR, auth, serve, settings};
 use sqlx::PgPool;
 
 #[tokio::main]
@@ -14,15 +15,14 @@ async fn main() -> Result<()> {
     let db = PgPool::connect_with(settings::database()?).await?;
     MIGRATOR.run(&db).await?;
 
+    let clock = Arc::new(SystemClock);
+    // Only read when the database has no users yet.
+    let username = env::var("NEOWAR_ADMIN_USERNAME").unwrap_or_default();
+    let password = env::var("NEOWAR_ADMIN_PASSWORD").unwrap_or_default();
+    auth::bootstrap_admin(&db, clock.now(), &username, &password).await?;
+
     let listener = tokio::net::TcpListener::bind(settings::listen_addr()?).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    axum::serve(
-        listener,
-        router(AppState {
-            db,
-            clock: Arc::new(SystemClock),
-        }),
-    )
-    .await?;
+    serve(listener, AppState::new(db, clock)).await?;
     Ok(())
 }

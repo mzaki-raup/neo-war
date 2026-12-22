@@ -8,15 +8,29 @@ edition = "2024"
 
 [workspace.dependencies]
 neowar-shared = { path = "crates/neowar-shared" }
+neowar-net = { path = "crates/neowar-net" }
 
 anyhow = "1"
+argon2 = "0.6"
 axum = "0.8"
+bevy = { version = "=0.20.1", default-features = false, features = ["2d"] }
+bevy_egui = { version = "=0.43.2", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
-reqwest = { version = "0.13", default-features = false, features = ["json"] }
+eframe = "0.38"
+ehttp = { version = "0.8", features = ["native-async"] }
+getrandom = "0.4"
+pollster = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4"] }
+
+# Dependencies are built optimised even in dev builds: password hashing and
+# the game engine are unusably slow otherwise.
+[profile.dev.package."*"]
+opt-level = 3

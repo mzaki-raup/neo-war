@@ -161,6 +161,7 @@ JSON over HTTP for requests, JSON over WebSocket for server push. All types live
 | `POST /api/auth/login` | Username and password → session token, role, `must_change_password`. |
 | `POST /api/auth/logout` | Ends the session. |
 | `POST /api/auth/password` | Change own password. |
+| `GET /api/me` | The signed-in user's account details. |
 | `GET /api/config` | Live `GameConfig` and its version. |
 | `GET /api/me/state` | Settled `PlayerState`, `server_time`, config version. |
 | `POST /api/me/commands` | One `Command` → new state and events. |
@@ -169,7 +170,7 @@ JSON over HTTP for requests, JSON over WebSocket for server push. All types live
 | `POST /api/world/marches/{id}/recall` | Recall a march. |
 | `GET /api/reports` | Own battle reports, newest first. |
 | `GET /api/admin/users`, `POST /api/admin/users` | List and create accounts. |
-| `PATCH /api/admin/users/{id}` | Disable, enable, reset password, set role. |
+| `PATCH /api/admin/users/{id}` | Disable, enable, reset password, set role. An admin cannot disable or demote themselves. |
 | `GET /api/admin/config/history` | Config versions. |
 | `PUT /api/admin/config` | Save a new version. Carries the version it was edited from; rejected if that is no longer the latest. |
 | `GET /api/admin/players/{id}/state` | Inspect a player. |
@@ -200,6 +201,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 - Every request looks up the session and the user. A disabled user or a reset password takes effect on the next request.
 - Routes under `/api/admin` require the admin role.
 - **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
+- Accounts created by an admin, and passwords reset by an admin, also get `must_change_password`, so the admin never knows a password that stays in use.
 - Login attempts are rate-limited per username and per address.
 - Clients keep the token in memory only. They may remember the server address and the username.
 

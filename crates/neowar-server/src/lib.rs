@@ -1,15 +1,22 @@
+pub mod admin;
+pub mod auth;
 pub mod clock;
+pub mod error;
+pub mod rate_limit;
 pub mod settings;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::routing::get;
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use neowar_shared::protocol::HealthResponse;
 use sqlx::PgPool;
+use tokio::net::TcpListener;
 
 use crate::clock::Clock;
+use crate::rate_limit::LoginLimiter;
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
@@ -17,12 +24,42 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations"
 pub struct AppState {
     pub db: PgPool,
     pub clock: Arc<dyn Clock>,
+    pub login_limiter: Arc<LoginLimiter>,
+}
+
+impl AppState {
+    pub fn new(db: PgPool, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            db,
+            clock,
+            login_limiter: Arc::default(),
+        }
+    }
 }
 
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/password", post(auth::change_password))
+        .route("/api/me", get(auth::me))
+        .route(
+            "/api/admin/users",
+            get(admin::list_users).post(admin::create_user),
+        )
+        .route("/api/admin/users/{id}", patch(admin::update_user))
         .with_state(state)
+}
+
+/// Serves the API until the task is dropped. Handlers need the client address
+/// (for the login rate limit), which is why this is not a bare `axum::serve`.
+pub async fn serve(listener: TcpListener, state: AppState) -> std::io::Result<()> {
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 async fn health(State(state): State<AppState>) -> Json<HealthResponse> {

@@ -1,20 +1,31 @@
 //! Test harness: each [`TestApp`] is a server on a random port with its own
-//! freshly created database and a clock the test controls.
+//! freshly created database, a bootstrap admin, and a clock the test controls.
 
-use std::net::SocketAddr;
+// Each test file uses a different part of this module.
+#![allow(dead_code)]
+
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use neowar_server::clock::TestClock;
-use neowar_server::{AppState, MIGRATOR, router, settings};
+use neowar_net::Client;
+use neowar_server::clock::{Clock, TestClock};
+use neowar_server::{AppState, MIGRATOR, auth, serve, settings};
+use neowar_shared::protocol::{CreateUserRequest, Role, UserInfo};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgPool};
 
+pub const ADMIN: &str = "admin";
+pub const ADMIN_PRESET_PASSWORD: &str = "preset-admin-password";
+pub const ADMIN_PASSWORD: &str = "changed-admin-password";
+pub const TEMP_PASSWORD: &str = "temporary-password";
+pub const PASSWORD: &str = "chosen-password";
+
 pub struct TestApp {
-    pub addr: SocketAddr,
+    /// Not signed in.
+    pub client: Client,
     pub clock: Arc<TestClock>,
     pub db: PgPool,
-    admin: PgConnectOptions,
+    admin_options: PgConnectOptions,
     db_name: String,
 }
 
@@ -25,48 +36,97 @@ pub fn start_time() -> DateTime<Utc> {
 impl TestApp {
     pub async fn spawn() -> Self {
         dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../../db/.env")).ok();
-        let admin = settings::database().unwrap();
+        let admin_options = settings::database().unwrap();
         let db_name = format!("neowar_test_{}", uuid::Uuid::new_v4().simple());
 
-        let mut conn = admin.connect().await.unwrap();
+        let mut conn = admin_options.connect().await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {db_name}")))
             .execute(&mut conn)
             .await
             .unwrap();
         conn.close().await.unwrap();
 
-        let db = PgPool::connect_with(admin.clone().database(&db_name))
+        let db = PgPool::connect_with(admin_options.clone().database(&db_name))
             .await
             .unwrap();
         MIGRATOR.run(&db).await.unwrap();
 
         let clock = Arc::new(TestClock::new(start_time()));
+        auth::bootstrap_admin(&db, clock.now(), ADMIN, ADMIN_PRESET_PASSWORD)
+            .await
+            .unwrap();
+
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let state = AppState {
-            db: db.clone(),
-            clock: clock.clone(),
-        };
-        tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+        let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));
+        let state = AppState::new(db.clone(), clock.clone());
+        tokio::spawn(async move { serve(listener, state).await.unwrap() });
 
         Self {
-            addr,
+            client,
             clock,
             db,
-            admin,
+            admin_options,
             db_name,
         }
     }
 
-    pub fn url(&self, path: &str) -> String {
-        format!("http://{}{path}", self.addr)
+    /// Signs in and returns a client that sends the session token.
+    pub async fn login(&self, username: &str, password: &str) -> Client {
+        let response = self.client.login(username, password).await.unwrap();
+        self.client.with_token(response.token)
+    }
+
+    /// The bootstrap admin, past its forced password change.
+    pub async fn admin(&self) -> Client {
+        let admin = self.login(ADMIN, ADMIN_PRESET_PASSWORD).await;
+        admin
+            .change_password(ADMIN_PRESET_PASSWORD, ADMIN_PASSWORD)
+            .await
+            .unwrap();
+        admin
+    }
+
+    /// A new account, past its forced password change. Its password is [`PASSWORD`].
+    pub async fn user(&self, admin: &Client, username: &str, role: Role) -> (UserInfo, Client) {
+        let info = self.create_user(admin, username, role).await;
+        let client = self.login(username, TEMP_PASSWORD).await;
+        client
+            .change_password(TEMP_PASSWORD, PASSWORD)
+            .await
+            .unwrap();
+        (info, client)
+    }
+
+    /// A new account that has not signed in yet. Its password is [`TEMP_PASSWORD`].
+    pub async fn create_user(&self, admin: &Client, username: &str, role: Role) -> UserInfo {
+        let request = CreateUserRequest {
+            username: username.into(),
+            password: TEMP_PASSWORD.into(),
+            role,
+        };
+        admin.create_user(&request).await.unwrap()
+    }
+}
+
+/// Asserts that an API call failed with the given HTTP status and error code.
+#[track_caller]
+pub fn assert_api_error<T: std::fmt::Debug>(
+    result: neowar_net::Result<T>,
+    status: u16,
+    code: &str,
+) {
+    match result {
+        Err(neowar_net::Error::Api {
+            status: s, code: c, ..
+        }) if s == status && c == code => {}
+        other => panic!("expected HTTP {status} {code}, got {other:?}"),
     }
 }
 
 impl Drop for TestApp {
     /// Drops the test database, also when the test panicked.
     fn drop(&mut self) {
-        let admin = self.admin.clone();
+        let options = self.admin_options.clone();
         let sql = format!("DROP DATABASE {} WITH (FORCE)", self.db_name);
         std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -74,7 +134,7 @@ impl Drop for TestApp {
                 .build()
                 .unwrap();
             runtime.block_on(async {
-                let mut conn = admin.connect().await.unwrap();
+                let mut conn = options.connect().await.unwrap();
                 sqlx::query(sqlx::AssertSqlSafe(sql))
                     .execute(&mut conn)
                     .await

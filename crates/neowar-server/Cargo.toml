@@ -7,14 +7,17 @@ edition.workspace = true
 neowar-shared.workspace = true
 
 anyhow.workspace = true
+argon2.workspace = true
 axum.workspace = true
 chrono.workspace = true
 dotenvy.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-reqwest.workspace = true
+neowar-net.workspace = true
 uuid.workspace = true

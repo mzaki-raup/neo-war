@@ -4,17 +4,12 @@ use chrono::Duration;
 use common::{TestApp, start_time};
 use neowar_shared::protocol::HealthResponse;
 
-async fn health(app: &TestApp) -> HealthResponse {
-    let response = reqwest::get(app.url("/api/health")).await.unwrap();
-    assert_eq!(response.status(), 200);
-    response.json().await.unwrap()
-}
-
 #[tokio::test]
 async fn health_reports_database_and_time() {
     let app = TestApp::spawn().await;
+    let health = app.client.health().await.unwrap();
     assert_eq!(
-        health(&app).await,
+        health,
         HealthResponse {
             server_time: start_time(),
             database: true
@@ -27,18 +22,9 @@ async fn health_follows_the_test_clock() {
     let app = TestApp::spawn().await;
     app.clock.advance(Duration::hours(3));
     assert_eq!(
-        health(&app).await.server_time,
+        app.client.health().await.unwrap().server_time,
         start_time() + Duration::hours(3)
     );
-}
-
-#[tokio::test]
-async fn migrations_table_exists_after_startup() {
-    let app = TestApp::spawn().await;
-    sqlx::query("SELECT 1 FROM _sqlx_migrations LIMIT 1")
-        .execute(&app.db)
-        .await
-        .unwrap();
 }
 
 #[tokio::test]

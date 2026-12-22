@@ -1,0 +1,259 @@
+# Neo War — Game Design
+
+This document defines the rules of the game. How they are implemented is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Every number here is a default value in the game configuration.** The admin can change all of them. They are first guesses meant to make the game playable, not a finished balance.
+
+## 1. Core loop
+
+```text
+merge units ──> fight ──> loot ──> build / research ──> train more units
+     ^                                                        │
+     └────────────────────────────────────────────────────────┘
+                 later: march onto the world map
+```
+
+A new player starts with 16 level-1 soldiers on a small island with a few bandit camps and nothing else. The stages of progression are:
+
+1. **Bare island.** Merge soldiers, beat bandits, collect loot.
+2. **HQ.** Build the HQ. This unlocks building, the tech tree and marches.
+3. **Branches.** Research unlocks army buildings, then navy, then air force.
+4. **Advanced base.** Hospital, Repair Center, Tech Center, Command Center, Communication Center, Special Force Center.
+5. **World.** Gather, fight pirates, raid other players.
+
+## 2. Resources and items
+
+| Name | Kind | Used for | Sources |
+|---|---|---|---|
+| Gold | basic | Training all branches, buildings, research | Bandits, pirates, gathering, raids |
+| Food | basic | Training army | Same |
+| Oil | basic | Training navy and air force, buildings | Same |
+| Gems | special | Special forces, special weapons, hiring heroes | Rare drops, rare world nodes |
+| Pearls | special | Special forces, special weapons | Rare drops, rare world nodes |
+| Build tools | item | Constructing and upgrading buildings | Drops |
+| Tech crates | item | Weapon and armour upgrades at the Tech Center | Drops |
+
+There are no storage caps and no passive production in version 1.
+
+## 3. The island
+
+### Grid
+
+- A square tile grid drawn in isometric (diamond) projection.
+- Starts at **12×12**. Each HQ level adds 2 to each side, up to **24×24** at HQ level 6.
+- A tile holds one thing: a unit, part of a building, or a bandit camp.
+- Units and buildings can be moved to any free tile at no cost. Bandit camps cannot be moved.
+- All three branches stand on the same grid. Ships and planes on land are an accepted abstraction.
+
+### Units
+
+A unit is defined by **branch** (army, navy, air), **level** (1 and up) and a **special** flag.
+
+- **Merge:** drag a unit onto another with the same branch, level and special flag. The two become one unit of the next level on the target tile.
+- **Level cap:** a merge is refused if the result would exceed the branch's level cap. The cap is `4 + level of the branch's cap building` (Camp, Shipyard or Airfield), never above the global maximum of 20.
+- **Strength:** each level multiplies hit points and attack by **2.2**. Two level-3 units merged into one level-4 unit are 10% stronger than they were apart, and take one tile instead of two. That is the reason to merge.
+- A unit is in one of these places: **on the grid** (idle), **on the grid but away** (on a march; the tile stays reserved), **in the reserve**, or **wounded**.
+
+### Reserve
+
+Newly trained and newly healed units go to the reserve, an off-grid pool. The player drags them from the reserve onto free tiles. Units in the reserve do not fight, defend or merge. This means a full grid never blocks a training or healing timer.
+
+## 4. Buildings
+
+Building and upgrading cost gold, oil and build tools, and take time. One building is constructed or upgraded at a time. Every building's level is limited by the HQ level.
+
+| Building | Effect of its level |
+|---|---|
+| **HQ** | Grid size, maximum level of other buildings, number of march slots, force size. Its own upgrade requires a minimum player level. |
+| **Camp** / **Shipyard** / **Airfield** | Level cap of army / navy / air units. Highest level that can be trained directly. |
+| **Barracks** / **Dock** / **Hangar** | How many army / navy / air units can be in training at once. |
+| **Hospital** | Capacity for wounded army units; healing speed. |
+| **Repair Center** | Capacity for damaged navy and air units; repair speed. |
+| **Tech Center** | Unlocks and limits weapon and armour upgrades. |
+| **Command Center** | Number of heroes the player can own. |
+| **Communication Center** | Vision radius on the world map. |
+| **Special Force Center** | Allows converting army units to special forces; limits the level that can be converted. |
+
+The three branches are deliberately one pattern: a **cap building** sets how good units may be, and a **capacity building** sets how many train at once.
+
+Only one of each building, except capacity buildings: the HQ level sets how many Barracks, Docks and Hangars are allowed.
+
+### Training
+
+- Training needs the branch's capacity building.
+- Cost per unit: army uses gold and food; navy and air use gold and oil.
+- A unit can be trained directly at any level from 1 up to `level cap − 2`. Cost and time double with each level, so training high is a convenience, not a discount.
+- Finished units go to the reserve.
+
+### HQ defaults
+
+| HQ level | Grid | March slots | Force size (units) |
+|---|---|---|---|
+| none | 12×12 | 0 | 8 (island fights only) |
+| 1 | 14×14 | 1 | 10 |
+| 2 | 16×16 | 1 | 12 |
+| 3 | 18×18 | 2 | 14 |
+| 4 | 20×20 | 2 | 16 |
+| 5 | 22×22 | 3 | 18 |
+| 6 | 24×24 | 3 | 20 |
+| 7–10 | 24×24 | 4 at level 8 | +2 per level |
+
+## 5. Tech tree
+
+One tree holds all research. A node has prerequisites (other nodes, HQ level, sometimes a building), a cost, a duration, and an effect. One node is researched at a time.
+
+Two kinds of node:
+
+- **Unlock nodes** cost gold and oil. They make a building or a feature available: Camp and Barracks, Shipyard and Dock, Airfield and Hangar, Hospital, Repair Center, Tech Center, Command Center, Communication Center, Special Force Center.
+- **Upgrade nodes** have several levels and cost tech crates plus gold. They need the Tech Center, and their level cannot exceed the Tech Center's level. They raise one stat for one branch: attack, hit points, training speed, or march speed.
+
+The tech tree screen shows every node with its state (locked, available, in progress, done), cost, missing requirements and remaining time.
+
+Suggested shape of the unlock path:
+
+```text
+HQ 1 ── Camp & Barracks ── Hospital ── Tech Center ── Special Force Center
+  │            │
+  │            └── Shipyard & Dock ── Repair Center ── Airfield & Hangar
+  │
+  └── Command Center ── Communication Center
+```
+
+## 6. Combat
+
+All combat is resolved instantly by the server, with no player input during the fight. The client plays the result back from a battle report.
+
+### Forces
+
+A **force** is a set of units, up to the player's force size, plus at most one hero. Units of the same branch, level and special flag form a **stack**.
+
+A unit's stats are:
+
+```text
+hp     = base_hp[branch]     × 2.2^(level−1) × special × (1 + tech + hero)
+attack = base_attack[branch] × 2.2^(level−1) × special × (1 + tech + hero)
+```
+
+`special` is 1.5 for special forces and 1 otherwise. `tech` and `hero` are percentage bonuses.
+
+### Resolution
+
+1. The fight runs for at most **10 rounds**.
+2. In each round both sides attack at the same time. Each stack deals `attack × units alive`, varied by ±5% from a seeded random number.
+3. A stack's damage is split across enemy stacks in proportion to their remaining hit points.
+4. Damage against a branch that the attacker counters is multiplied by **1.25**.
+5. A side with no hit points left has lost. If both sides still stand after the last round, the **defender wins**.
+6. Units lost from a stack are `damage taken ÷ unit hp`, rounded down. The side that is wiped out loses everything it brought.
+
+Counter triangle: **army beats air force, air force beats navy, navy beats army.**
+
+The random seed is stored in the battle report, so any fight can be replayed exactly and tested.
+
+### Casualties
+
+Lost units are split into wounded and dead:
+
+| Situation | Wounded share |
+|---|---|
+| Fight against bandits on the player's own island | 100% |
+| World map fight against pirates | 70% |
+| PvP, attacker | 50% |
+| PvP, defender | 70% |
+
+Wounded army units go to the Hospital; wounded navy and air units go to the Repair Center. Each has a capacity. **Wounded units beyond capacity die.** Without the building, a base capacity of 10 applies.
+
+Healing costs a fraction of the unit's training cost and takes time. Healed units go to the reserve.
+
+## 7. Island bandits
+
+- A new island has **6 bandit camps**, levels 1 to 6, on fixed tiles.
+- The player picks units for a force and attacks. The fight is instant; there is no march.
+- A defeated camp disappears and **respawns after 30 minutes** at a level based on the player's level.
+- Victory gives player XP and one roll on the loot table for that camp level.
+
+### Loot
+
+A loot table per enemy level defines:
+
+- a range of gold, food and oil (always granted);
+- a chance for build tools and for a tech crate (common);
+- a small chance for gems, and a smaller chance for pearls, with a random amount (rare).
+
+### Player level
+
+XP comes from winning fights. Player level gates HQ upgrades and sets the level of respawning bandits.
+
+## 8. Special forces
+
+At the Special Force Center, an idle army unit can be converted into a special-force unit of the same level.
+
+- Cost: a large amount of gold, food and oil, plus gems and pearls. It scales with unit level.
+- Effect: ×1.5 hit points and attack.
+- Special units merge only with special units of the same level.
+- Army only.
+
+## 9. Heroes
+
+Heroes are hired at the Command Center for gold and gems, from a list of hero templates in the configuration.
+
+- A hero belongs to one branch and gives percentage bonuses, for example attack, hit points, march speed or training speed.
+- A hero is either **assigned to a march** (bonuses apply to that branch's units in the force) or **stationed at base** (bonuses apply to island defence and training).
+- Heroes gain XP from battles and level up, which raises their bonuses.
+- The Command Center level sets how many heroes a player may own.
+
+## 10. World map
+
+### Layout
+
+- One shared square grid, **256×256** cells, mostly sea, drawn in the same isometric style.
+- A cell holds at most one object: a **player island**, a **pirate camp**, or a **resource node**.
+- A new player's island is placed on a free cell at least 6 cells from any other island.
+- The server keeps pirate camps and resource nodes at a target density, replacing defeated camps and emptied nodes elsewhere.
+
+### Fog of war
+
+- A player sees every object within the **vision radius** of their island: 8 cells by default, plus 4 per Communication Center level.
+- A player also sees within 2 cells of their own marches.
+- Everything else is fog. **The server does not send fogged objects**, so a modified client cannot reveal them.
+- Other players' marches are visible only while inside the visible area.
+
+### Marches
+
+A march sends a force from the player's island to a target cell and back.
+
+- The player needs a free march slot. Slots come from the HQ level.
+- Travel time is distance divided by the speed of the slowest branch in the force.
+- Units on a march stay on their tiles, greyed out, and cannot merge, move or defend.
+- A march can be recalled while travelling out; it turns around from where it is.
+
+| Mission | At arrival |
+|---|---|
+| **Attack pirates** | Fight. On a win, loot and XP; the camp is removed. The march returns. |
+| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. |
+| **Raid player** | Fight against the island's defence (below). On a win, carry off loot. The march returns. |
+
+Basic nodes give gold, food or oil. Special nodes give gems or pearls; they are much rarer and hold much less.
+
+Attacking a march while it gathers is out of scope for version 1.
+
+### PvP
+
+- **Defence:** all idle units on the defender's island fight as one force, with the hero stationed at base. Units that are away, in the reserve or wounded do not fight. The force-size limit does not apply to defence.
+- **Loot:** the winner takes up to 20% of the defender's gold, food and oil, limited by the force's carry capacity. Gems, pearls and items are never stolen. Buildings are never damaged.
+- **Peace shield:** a new account has a 48-hour shield. A shielded island cannot be raided. The shield ends at once if its owner starts a raid on a player.
+- **After a defeat:** the defender gets an 8-hour shield.
+- An offline player is defended automatically by the same rules, and sees the battle report at next login.
+
+## 11. Administration
+
+The admin client covers:
+
+- **Accounts:** create, disable, enable, reset password, set role (admin or player).
+- **Configuration:** edit every number in this document, validate, save as a new version, see history, roll back to an earlier version.
+- **Inspection:** view any player's state; grant resources and items (for testing and support).
+
+A configuration change applies to actions taken after it. Timers that are already running keep their end time.
+
+## 12. Deliberately left out of version 1
+
+Alliances, chat, mail, leaderboards, events, trading, production buildings, storage caps, scouting, attacking gatherers, island relocation, building destruction, navy-only sea travel rules, and special forces for navy and air.

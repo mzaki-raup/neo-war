@@ -1,0 +1,258 @@
+# Neo War — Technical Architecture
+
+This document defines how the game in [DESIGN.md](DESIGN.md) is built. Reasons for departing from the original proposal are in [PROPOSAL.md §5](PROPOSAL.md#5-what-changed-from-the-original-documents).
+
+## 1. Topology
+
+```text
++------------------+                       +---------------------------+
+|  neowar-client   |  HTTP  (commands)     |       neowar-server       |
+|  Bevy + egui     | <-------------------> |       Tokio + Axum        |
++------------------+  WS    (push events)  |                           |
+                                           |  auth · commands · world  |
++------------------+                       |  march loop · populator   |
+|  neowar-admin    |  HTTP only            |                           |
+|  eframe / egui   | <-------------------> +-------------+-------------+
++------------------+                                     |
+                                                         v
+                                               +-------------------+
+                                               |    PostgreSQL     |
+                                               +-------------------+
+```
+
+One server process, one database. No cache, no message broker. In production a reverse proxy (for example Caddy) terminates TLS in front of the server; in development everything runs over plain HTTP on localhost.
+
+## 2. Workspace
+
+```text
+neo-war/
+├── Cargo.toml              workspace; pins every shared dependency version
+├── crates/
+│   ├── neowar-shared/      types, config, pure rules. No I/O, no async.
+│   ├── neowar-net/         HTTP + WebSocket API client
+│   ├── neowar-server/      binary
+│   ├── neowar-client/      binary (Bevy)
+│   └── neowar-admin/       binary (eframe)
+├── migrations/             SQLx migrations
+├── assets/                 client art (placeholders first)
+├── db/                     local database environment (already present)
+└── docs/
+```
+
+Dependency direction:
+
+```text
+neowar-shared  <──  neowar-net  <──  neowar-client
+      ^                  ^─────────  neowar-admin
+      └── neowar-server              (server tests use neowar-net as a bot)
+```
+
+### What each crate owns
+
+**`neowar-shared`**
+
+- `config`: `GameConfig` and its parts (units, buildings, tech nodes, loot tables, heroes, world settings), `GameConfig::default()`, and `GameConfig::validate()`.
+- `state`: `PlayerState` — the whole of one player's island (grid, units, buildings, reserve, wounded, queues, tech, heroes, resources, items, level, shield).
+- `rules`: pure functions. The two central ones:
+  - `settle(&mut PlayerState, &GameConfig, now)` completes every timer that is due.
+  - `apply(&mut PlayerState, &GameConfig, Command, now, &mut Rng) -> Result<Vec<Event>, RuleError>` validates and performs one player command.
+- `combat`: `resolve(attacker, defender, &GameConfig, seed) -> BattleReport`.
+- `world`: distance, travel time, visibility.
+- `protocol`: request and response bodies, the `Command` enum, the `ServerEvent` enum.
+
+The rules take the time and the random generator as arguments. They never read a clock or a global. This is what makes them testable and usable from the client.
+
+**`neowar-net`** — a typed client: `login`, `get_state`, `send_command`, `world_view`, `start_march`, admin calls, and a WebSocket event stream. Built on `ehttp` and `ewebsock`, which work on native and in the browser, so a WASM client stays possible.
+
+**`neowar-server`** — authentication, loading and saving state, calling the rules, the world, the march loop, pushing events.
+
+**`neowar-client`** — rendering and input. It keeps a copy of `PlayerState` and `GameConfig` and calls the shared rules only to **preview**: grey out an invalid merge, show a cost, count down a timer. It never decides an outcome.
+
+**`neowar-admin`** — forms over the admin API.
+
+## 3. Authority and the command pipeline
+
+The client sends an intent; the server decides.
+
+```text
+client                          server                               database
+  │  POST /api/me/commands        │                                     │
+  │  { Merge { from, to } }       │                                     │
+  │ ────────────────────────────> │  BEGIN                              │
+  │                               │  SELECT state … FOR UPDATE ───────> │
+  │                               │  settle(state, config, now)         │
+  │                               │  apply(state, config, cmd, now,rng) │
+  │                               │  UPDATE players SET state … ──────> │
+  │                               │  COMMIT                             │
+  │  200 { state, events }        │                                     │
+  │ <──────────────────────────── │                                     │
+```
+
+- The row lock serialises commands per player. Two requests for the same player cannot interleave.
+- A rule failure returns an error and changes nothing.
+- The response carries the full new `PlayerState`. It is a few kilobytes; sending deltas is an optimisation for later, if ever needed.
+- The client applies no optimistic changes in version 1. It may animate while waiting.
+
+Operations touching two players (a raid) lock both player rows in ascending id order to avoid deadlock.
+
+## 4. Data model
+
+### Principle
+
+**A player's island is one JSON document.** Data that must be queried across players is relational.
+
+Why: island rules read and write many parts of a player's state at once (a merge touches the grid, units and level caps; a battle touches units, wounded, resources, items and XP). With one document the rules are plain Rust over one struct, they are identical on client and server, and saving is one `UPDATE`. A document is at most a few hundred units and a few dozen buildings.
+
+Cost: SQL cannot easily query inside player state. That is acceptable; nothing in version 1 needs it. The document carries a `schema_version`, and new fields use serde defaults, so old documents keep loading.
+
+### Tables
+
+| Table | Columns (main) | Notes |
+|---|---|---|
+| `users` | `id`, `username` (unique), `password_hash`, `role`, `must_change_password`, `disabled`, `created_at` | Argon2id hashes. |
+| `sessions` | `token_hash` (pk), `user_id`, `created_at`, `expires_at` | The token is random; only its SHA-256 is stored. |
+| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `shield_until`, `updated_at` | `state` is `PlayerState`. Position and shield are duplicated as columns because world queries need them. |
+| `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `data` (jsonb), unique `(x, y)` | Player islands, pirate camps, resource nodes. |
+| `marches` | `id`, `owner_id`, `mission`, `state`, `from_x`, `from_y`, `to_x`, `to_y`, `force` (jsonb), `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `(state, next_event_at)`. |
+| `battle_reports` | `id`, `attacker_id`, `defender_id`, `report` (jsonb), `created_at` | `defender_id` is null for pirates and bandits. |
+| `game_configs` | `version` (pk), `config` (jsonb), `updated_by`, `updated_at` | Append-only. The highest version is live. |
+
+## 5. Time
+
+### Server clock
+
+All timestamps are UTC, set by the server. The server reads time through a `Clock` trait. Production uses the system clock; tests use a clock they can advance. Every response includes `server_time` so the client can correct its own clock for countdowns.
+
+### Two kinds of timer
+
+**Player-local timers** — training, construction, research, healing, bandit respawn. Each is a `completes_at` timestamp inside `PlayerState`. Nothing runs when they expire. `settle` completes all that are due the next time the state is loaded: on any command, on a state fetch, or when the player is raided. An offline player costs no CPU.
+
+The client knows each `completes_at`, shows the countdown, and re-fetches state when one passes.
+
+**World timers** — marches. A march affects other players and the map, so it must resolve on time even if its owner is offline. One background task, the **march loop**, runs once per second:
+
+```sql
+SELECT id FROM marches
+WHERE state IN ('outbound', 'gathering', 'returning') AND next_event_at <= $now
+ORDER BY next_event_at
+FOR UPDATE SKIP LOCKED
+```
+
+Each due march is handled in its own transaction: lock the players involved, settle them, resolve the arrival (fight, start gathering, or deliver cargo and release units), save, and push events. Because the timers are rows, a server restart loses nothing; overdue marches resolve on the first pass after startup, in time order.
+
+A second background task, the **populator**, runs once per minute and restores pirate camps and resource nodes to their target density.
+
+### March states
+
+```text
+outbound ──arrive──> (attack/raid: fight) ──────────────> returning ──arrive──> done
+    │                (gather: occupy node) ─> gathering ─────^
+    └──recall────────────────────────────────────────────────┘
+```
+
+## 6. Protocol
+
+JSON over HTTP for requests, JSON over WebSocket for server push. All types live in `neowar-shared::protocol`.
+
+### HTTP
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/auth/login` | Username and password → session token, role, `must_change_password`. |
+| `POST /api/auth/logout` | Ends the session. |
+| `POST /api/auth/password` | Change own password. |
+| `GET /api/config` | Live `GameConfig` and its version. |
+| `GET /api/me/state` | Settled `PlayerState`, `server_time`, config version. |
+| `POST /api/me/commands` | One `Command` → new state and events. |
+| `GET /api/world/view` | Visible world objects and marches. |
+| `POST /api/world/marches` | Start a march. |
+| `POST /api/world/marches/{id}/recall` | Recall a march. |
+| `GET /api/reports` | Own battle reports, newest first. |
+| `GET /api/admin/users`, `POST /api/admin/users` | List and create accounts. |
+| `PATCH /api/admin/users/{id}` | Disable, enable, reset password, set role. |
+| `GET /api/admin/config/history` | Config versions. |
+| `PUT /api/admin/config` | Save a new version. Carries the version it was edited from; rejected if that is no longer the latest. |
+| `GET /api/admin/players/{id}/state` | Inspect a player. |
+| `POST /api/admin/players/{id}/grant` | Grant resources or items. |
+
+`Command` covers every island action: `Merge`, `Move`, `PlaceFromReserve`, `Build`, `Upgrade`, `Train`, `Research`, `Heal`, `ConvertSpecial`, `HireHero`, `AssignHero`, `AttackBandits`.
+
+Errors are a JSON body with a stable code (`not_enough_resources`, `level_cap_reached`, `tile_occupied`, …) and an HTTP status.
+
+### WebSocket
+
+`GET /api/ws`. The client sends its session token as the first message (browsers cannot set headers on a WebSocket). After that, only the server sends:
+
+| Event | Meaning |
+|---|---|
+| `StateChanged` | Something changed the player's state from outside (a march returned, a raid landed). The client re-fetches state. |
+| `MarchUpdated` | A visible march started, changed state or ended. |
+| `WorldObjectChanged` | A visible object appeared, changed or vanished. |
+| `BattleReport` | A new report for this player. |
+| `ConfigChanged` | A new config version is live. The client re-fetches config. |
+
+Events are hints. The client can always recover the truth with `GET /api/me/state` and `GET /api/world/view`, so a dropped connection needs no replay logic: reconnect and re-fetch.
+
+## 7. Authentication and authorisation
+
+- Passwords are hashed with Argon2id.
+- Login creates a random 256-bit token. The server stores its SHA-256 and an expiry (7 days by default). The token travels in the `Authorization: Bearer` header.
+- Every request looks up the session and the user. A disabled user or a reset password takes effect on the next request.
+- Routes under `/api/admin` require the admin role.
+- **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
+- Login attempts are rate-limited per username and per address.
+- Clients keep the token in memory only. They may remember the server address and the username.
+
+## 8. Configuration
+
+- `GameConfig::default()` in the shared crate is the baseline. On first start the server stores it as version 1.
+- The server holds the live config in memory behind `Arc<RwLock<…>>` (or `ArcSwap`), loaded at startup.
+- `PUT /api/admin/config` validates the new config (`validate()` checks references between tech nodes and buildings, positive costs, monotonic tables), inserts a new row, swaps the in-memory value, and sends `ConfigChanged` to all sockets.
+- Rollback is saving an old version's content as a new version.
+- Running timers hold absolute end times, so a config change never rewrites the past.
+
+## 9. World and fog
+
+- The map is sparse: only cells with objects have rows. Sea is implied.
+- `GET /api/world/view` computes the caller's visible area — a disc around their island, with the radius from their Communication Center level, plus small discs around their own marches — and returns only objects and marches inside it.
+- Fog is enforced on the server. The client draws fog over everything it was not given.
+- A march's position is not stored. The client interpolates it from the endpoints and timestamps; the server does the same to decide whether a march is inside someone's visible area.
+- Push events go only to connected players for whom the object or march is visible.
+
+## 10. Game client structure
+
+- **Bevy states:** `Login` → `Island` ⇄ `World`, with overlay screens (tech tree, reports, hero list) drawn in egui.
+- **Network:** `neowar-net` calls run off the main thread and deliver results through channels into Bevy events. No system blocks on the network.
+- **Resources:** `PlayerState`, `GameConfig`, `WorldView`, `ServerTimeOffset`. Rendering systems rebuild sprites from these when they change.
+- **Isometric projection:** grid `(x, y)` ↔ screen via the standard 2:1 diamond transform. Picking inverts the transform on the cursor position; it never tests sprite bounds. Draw order is by `x + y`.
+- **Art:** one sprite per unit branch with a level badge and tint, one sprite per building kind. Texture atlases from the start so real art can replace placeholders without code changes.
+
+## 11. Testing
+
+| Layer | What | How |
+|---|---|---|
+| Rules | Merge, costs, timers, level caps, loot, combat | Unit tests in `neowar-shared`. Property tests for invariants: a merge conserves total unit value; combat with the same seed gives the same report; no command leaves resources negative. |
+| Config | Default config is valid; invalid configs are rejected | Unit tests on `validate()`. |
+| Server | Auth, commands, admin, marches, raids, fog | Integration tests against a real PostgreSQL, with the test clock. Each test gets a fresh database. |
+| End to end | A whole progression | A headless **bot** built on `neowar-net`: log in, merge, fight, build, march. Used in tests and for balance simulation. |
+| Client | Projection and picking math | Unit tests. Screens are checked by hand. |
+
+Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for the workspace.
+
+## 12. Deployment
+
+- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials.
+- Migrations run at startup.
+- A Docker Compose file runs PostgreSQL and the server for local use and small deployments.
+- Logging uses `tracing`, with a request id per HTTP call and a march id per march-loop step.
+- Backups are PostgreSQL dumps; the whole game state is in the one database.
+
+## 13. Decisions deferred
+
+| Topic | When to revisit |
+|---|---|
+| State deltas instead of full state | If responses become slow or large. |
+| Binary protocol | If JSON size or parsing shows up in profiles. |
+| More than one server process | If one process cannot hold the player count. The march loop already uses `SKIP LOCKED`, so it is safe to run twice. |
+| WASM client build | After the desktop client is feature-complete. |
+| Optimistic client updates | If command latency makes merging feel slow. |

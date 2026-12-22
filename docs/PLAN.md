@@ -1,0 +1,101 @@
+# Neo War — Implementation Plan
+
+Concrete tasks for milestones M0–M3 from [ROADMAP.md](ROADMAP.md), each with a check that proves it works. Later milestones are outlined only; they get detailed when they are next.
+
+Format: **task → verify**.
+
+## Working rules
+
+- Rules go in `neowar-shared` first, with tests, before any server or client code uses them.
+- Every server feature has an integration test against a real PostgreSQL using the test clock.
+- No number is written into code. It goes into `GameConfig`.
+- Dependencies are declared once, in `[workspace.dependencies]`, with exact versions for Bevy and bevy_egui.
+- A task is done when its check passes and `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` are clean.
+
+## Before starting
+
+The design questions are settled; see [PROPOSAL.md §7](PROPOSAL.md#7-decisions-on-open-questions).
+
+1. Run `git init`. The folder is not yet a repository.
+2. Check which Bevy release is current and which bevy_egui release matches it; pin both.
+
+## M0 — Foundation
+
+| # | Task | Verify |
+|---|---|---|
+| 0.1 | Create the workspace and five empty crates under `crates/`. | `cargo build --workspace` succeeds. |
+| 0.2 | Add a Docker Compose file for PostgreSQL, using the existing `db/` environment file. | `docker compose up db` accepts a connection. |
+| 0.3 | Server: read settings from the environment, connect with SQLx, run migrations at startup. | Server starts against an empty database and creates the migrations table. |
+| 0.4 | Server: `GET /api/health` returns server time and database status. | An integration test calls it and gets 200. |
+| 0.5 | `Clock` trait with system and test implementations, passed through server state. | A test advances the test clock and sees the new time in `/api/health`. |
+| 0.6 | Integration test harness: a fresh database per test, server on a random port. | Two tests run in parallel without sharing data. |
+| 0.7 | CI workflow: fmt, clippy, test, with a PostgreSQL service. | CI is green on a pushed commit. |
+
+## M1 — Accounts and admin
+
+| # | Task | Verify |
+|---|---|---|
+| 1.1 | Migration: `users`, `sessions`. | Migration applies and rolls forward on an existing database. |
+| 1.2 | Protocol types for login, password change, user management. | Round-trip serde tests. |
+| 1.3 | Bootstrap: create the admin from environment variables when `users` is empty. | Test: empty database → one admin with `must_change_password`. A second start adds nothing. |
+| 1.4 | Login, logout, session lookup middleware, Argon2id. | Tests: correct login → token; wrong password → 401; expired or logged-out token → 401. |
+| 1.5 | Forced password change: block all other calls while the flag is set. | Test: a flagged user gets 403 on `/api/me/state`, then 200 after changing the password. |
+| 1.6 | Admin routes: list, create, disable, enable, reset password, set role; admin-only guard. | Tests: a player gets 403 on every admin route; a disabled user's next request fails. |
+| 1.7 | Login rate limit. | Test: repeated failures are refused; the limit clears as the test clock advances. |
+| 1.8 | `neowar-net`: `login`, `logout`, `change_password`, admin user calls. | The integration tests above are rewritten to use it. |
+| 1.9 | Admin client: login, forced password change, user table with create / disable / reset. | By hand: the M1 exit scenario in the roadmap. |
+| 1.10 | Game client: Bevy app with a login screen in egui; network calls off the main thread. | By hand: log in as the new player; a wrong password shows an error; the window never freezes. |
+
+## M2 — Island and merge
+
+| # | Task | Verify |
+|---|---|---|
+| 2.1 | `GameConfig` (grid, unit stats, level caps, start units) with `default()` and `validate()`. | Test: the default validates; a config with a zero growth factor is rejected. |
+| 2.2 | `PlayerState` with grid and units; `PlayerState::new(config)` places 16 level-1 soldiers. | Test: new state has 16 units on distinct in-bounds tiles. |
+| 2.3 | Rule `Merge`: same branch, level and flag; both idle; result within level cap. | Tests for each refusal reason. Property test: total unit value (2^(level−1) summed) is unchanged by any merge. |
+| 2.4 | Rule `Move`: unit to a free in-bounds tile. | Tests: occupied and out-of-bounds are refused. |
+| 2.5 | Migration: `players` and `game_configs`; store the default config as version 1 at first start. | Test: after first start, one config row exists. |
+| 2.6 | Create the player row with a new `PlayerState` when a user is created. | Test: a newly created user can fetch state. |
+| 2.7 | `GET /api/config`, `GET /api/me/state`, `POST /api/me/commands` with row lock, settle, apply, save. | Tests: a merge persists across fetches; 50 concurrent merges of the same pair produce exactly one success. |
+| 2.8 | `neowar-net`: `get_config`, `get_state`, `send_command`. Start of the bot client. | Test: the bot merges 16 soldiers down to the level cap. |
+| 2.9 | Client: isometric projection and picking functions. | Unit tests: `screen(grid(p)) == p` for every tile; picking tile centres returns that tile. |
+| 2.10 | Client: draw the grid and units from `PlayerState`; camera pan and zoom. | By hand: 16 soldiers appear on a diamond grid. |
+| 2.11 | Client: drag and drop to merge or move; valid targets highlighted using the shared rules; refusals shown. | By hand: the M2 exit scenario. Dropping on an invalid target sends nothing. |
+
+## M3 — Bandits, loot and config
+
+| # | Task | Verify |
+|---|---|---|
+| 3.1 | Config: combat constants, loot tables, XP table, bandit settings, wounded ratios, healing cost. | `validate()` tests for each new section. |
+| 3.2 | `combat::resolve` as specified in [DESIGN.md §6](DESIGN.md#6-combat). | Tests: same seed → same report; a much stronger side wins without losses; a tie in rounds goes to the defender. |
+| 3.3 | State: resources, items, XP and level, reserve, wounded pool, bandit camps with respawn time. | New-state test: 6 camps, levels 1–6. |
+| 3.4 | Rule `AttackBandits`: build the force, resolve, apply casualties, loot and XP, remove the camp, set respawn. | Tests: a win grants loot within table ranges; losses beyond wounded capacity are gone; a marching unit cannot be picked. |
+| 3.5 | `settle`: respawn due camps; complete due healing. | Test: with the test clock, a camp is back after 30 minutes and not before. |
+| 3.6 | Rules `Heal` and `PlaceFromReserve`. | Tests: healing charges the cost and returns the unit to the reserve when due. |
+| 3.7 | Migration: `battle_reports`; store a report per fight; `GET /api/reports`. | Test: the report replays to the same result with its stored seed. |
+| 3.8 | Admin config API: get, save with version check, history; live swap. | Tests: a stale save is rejected; an invalid config is rejected; a saved loot change affects the next fight. |
+| 3.9 | Admin grant and player inspection routes. | Test: a grant appears in the player's state. |
+| 3.10 | Admin client: config editor (typed forms per section), history, rollback; player inspector. | By hand: change a loot value, see it in the next drop. |
+| 3.11 | Client: resource bar, bandit camps, force picker, battle playback, reserve tray, wounded panel. | By hand: the M3 exit scenario. |
+| 3.12 | Bot: clear the island repeatedly; print resources and level over simulated hours. | The run completes; output is used for a first balance look. |
+
+## M4–M8 — Outline
+
+Detailed when reached. The main pieces and the one check that matters most for each:
+
+| Milestone | Main pieces | Key check |
+|---|---|---|
+| M4 | Buildings in state and config; `Build`, `Upgrade`, `Train` rules; HQ gating and grid growth; timers in `settle`; build UI. | Offline completion proven with the test clock. |
+| M5 | Tech nodes in config; `Research`; generic branch pattern; counter triangle; `ConvertSpecial`; `HireHero`, `AssignHero`; tech tree screen. | The bot reaches every building and node from a new account. |
+| M6 | `world_objects`, `marches`; placement; populator; visibility; march loop; WebSocket hub; world view screen. | Restart-safe marches; a fog test that asserts nothing outside the radius is ever returned. |
+| M7 | Raid resolution with two-player locking; loot limits; shields; offline defence reports. | Two bots raid each other; concurrent raids on one target stay consistent. |
+| M8 | Balance simulation; deployment guide; backup and restore; reconnect handling; metrics. | Restore from a backup into a clean server and continue playing. |
+
+## Risks to watch while executing
+
+| Risk | Sign | Response |
+|---|---|---|
+| Bevy upgrade breaks the client mid-milestone | A new Bevy release lands | Do not upgrade until the milestone's exit check passes. |
+| `PlayerState` grows awkward | Rules need many unrelated fields at once, or documents exceed ~100 KB | Split a part into its own table; the shared rules interface stays the same. |
+| The client drifts ahead of the server | A screen exists with no server rule behind it | Stop; write the rule and its tests first. |
+| Config forms become a large hand-written UI | The admin editor takes longer than the feature it tunes | Fall back to a validated raw JSON editor for that section. |

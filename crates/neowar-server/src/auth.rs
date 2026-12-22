@@ -271,14 +271,20 @@ pub async fn login(
     }
     state.login_limiter.record_success(&username);
 
+    // One session per account: this sign-in replaces the previous one, which
+    // signs that client out.
     let token = new_token();
-    sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)")
-        .bind(hash_token(&token))
-        .bind(user.id)
-        .bind(now)
-        .bind(now + Duration::days(SESSION_DAYS))
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash,
+             created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at",
+    )
+    .bind(hash_token(&token))
+    .bind(user.id)
+    .bind(now)
+    .bind(now + Duration::days(SESSION_DAYS))
+    .execute(&state.db)
+    .await?;
     Ok(Json(LoginResponse {
         token,
         user: user.info(),
@@ -293,7 +299,7 @@ pub async fn logout(State(state): State<AppState>, session: Session) -> ApiResul
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Changes the caller's own password and ends their other sessions.
+/// Changes the caller's own password. Their session stays signed in.
 pub async fn change_password(
     State(state): State<AppState>,
     session: Session,
@@ -320,18 +326,11 @@ pub async fn change_password(
     }
     let hash = hash_password(request.new_password).await?;
 
-    let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2")
         .bind(hash)
         .bind(session.user.id)
-        .execute(&mut *tx)
+        .execute(&state.db)
         .await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2")
-        .bind(session.user.id)
-        .bind(&session.token_hash)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -20,6 +20,8 @@ This document defines how the game in [DESIGN.md](DESIGN.md) is built. Reasons f
                                                +-------------------+
 ```
 
+The game client is one codebase with two builds: a native desktop program and a browser (WebAssembly) build. The server serves the browser build itself at `/`, so the page and the API share one origin and need no CORS rules. Several desktop clients can run on one machine at once; each holds its own session in memory.
+
 One server process, one database. No cache, no message broker. In production a reverse proxy (for example Caddy) terminates TLS in front of the server; in development everything runs over plain HTTP on localhost.
 
 ## 2. Workspace
@@ -110,7 +112,7 @@ Cost: SQL cannot easily query inside player state. That is acceptable; nothing i
 | Table | Columns (main) | Notes |
 |---|---|---|
 | `users` | `id`, `username` (unique), `password_hash`, `role`, `must_change_password`, `disabled`, `created_at` | Argon2id hashes. |
-| `sessions` | `token_hash` (pk), `user_id`, `created_at`, `expires_at` | The token is random; only its SHA-256 is stored. |
+| `sessions` | `token_hash` (pk), `user_id` (unique), `created_at`, `expires_at` | The token is random; only its SHA-256 is stored. One row per user. |
 | `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `shield_until`, `updated_at` | `state` is `PlayerState`. Position and shield are duplicated as columns because world queries need them. |
 | `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `data` (jsonb), unique `(x, y)` | Player islands, pirate camps, resource nodes. |
 | `marches` | `id`, `owner_id`, `mission`, `state`, `from_x`, `from_y`, `to_x`, `to_y`, `force` (jsonb), `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `(state, next_event_at)`. |
@@ -198,12 +200,13 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 
 - Passwords are hashed with Argon2id.
 - Login creates a random 256-bit token. The server stores its SHA-256 and an expiry (7 days by default). The token travels in the `Authorization: Bearer` header.
+- **One session per account.** Signing in replaces the account's previous session, whichever client held it (desktop, browser or the admin client). The replaced client gets `401 unauthorized` on its next call and returns to its sign-in screen. The game client asks `GET /api/me` every 5 seconds while signed in so it notices within moments; the WebSocket will take over that job when it exists.
 - Every request looks up the session and the user. A disabled user or a reset password takes effect on the next request.
 - Routes under `/api/admin` require the admin role.
 - **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
 - Accounts created by an admin, and passwords reset by an admin, also get `must_change_password`, so the admin never knows a password that stays in use.
 - Login attempts are rate-limited per username and per address.
-- Clients keep the token in memory only. They may remember the server address and the username.
+- Clients keep the token in memory only. They may remember the server address and the username. In a browser, reloading the page therefore means signing in again.
 
 ## 8. Configuration
 
@@ -243,7 +246,8 @@ Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` a
 
 ## 12. Deployment
 
-- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials.
+- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials, and the folder of the browser build (`NEOWAR_WEB_DIR`, default `web`).
+- `scripts/build-web.ps1` builds the browser client into `web/pkg` (it needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`). It uses the size-focused `web-release` profile and writes a gzip copy of the game file, which the server sends to browsers that accept gzip (about 10 MB instead of 52 MB). Running `wasm-opt` on the output would shrink it further; that is left for M8.
 - Migrations run at startup.
 - A Docker Compose file runs PostgreSQL and the server for local use and small deployments.
 - Logging uses `tracing`, with a request id per HTTP call and a march id per march-loop step.
@@ -256,5 +260,4 @@ Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` a
 | State deltas instead of full state | If responses become slow or large. |
 | Binary protocol | If JSON size or parsing shows up in profiles. |
 | More than one server process | If one process cannot hold the player count. The march loop already uses `SKIP LOCKED`, so it is safe to run twice. |
-| WASM client build | After the desktop client is feature-complete. |
 | Optimistic client updates | If command latency makes merging feel slow. |

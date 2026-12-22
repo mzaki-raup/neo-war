@@ -181,8 +181,10 @@ fn parse<T: DeserializeOwned>(response: ehttp::Response) -> Result<T> {
         .map_err(|error| Error::Transport(format!("unreadable response: {error}")))
 }
 
-/// Runs an API call on a background thread, for user interfaces that must not
-/// block. Poll the receiver with `try_recv` each frame.
+/// Runs an API call in the background, for user interfaces that must not
+/// block. Poll the receiver with `try_recv` each frame. Natively the call runs
+/// on its own thread; in a browser it runs on the page's event loop.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn<T: Send + 'static>(
     call: impl Future<Output = T> + Send + 'static,
 ) -> mpsc::Receiver<T> {
@@ -190,6 +192,15 @@ pub fn spawn<T: Send + 'static>(
     std::thread::spawn(move || {
         // The receiver is gone if the user interface stopped waiting.
         let _ = sender.send(pollster::block_on(call));
+    });
+    receiver
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn spawn<T: 'static>(call: impl Future<Output = T> + 'static) -> mpsc::Receiver<T> {
+    let (sender, receiver) = mpsc::channel();
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = sender.send(call.await);
     });
     receiver
 }

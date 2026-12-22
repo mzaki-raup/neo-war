@@ -2,6 +2,9 @@
 /target/
 **/*.rs.bk
 
+# Browser build of the game client (see scripts/build-web.ps1)
+/web/pkg/
+
 # Local environment and secrets
 /db/.env
 

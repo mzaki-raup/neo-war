@@ -37,7 +37,7 @@ Everything is written in Rust: one server, one game client, one admin client, sh
 
 - Self-registration, payments, shops, ads, or any monetisation.
 - Alliances, chat, mail, leaderboards, events.
-- Mobile builds. (Desktop first; see decision Q1.)
+- Mobile builds. (Desktop and browser; see decision Q1.)
 - Horizontal scaling. One server process and one database are the target.
 - Final art and audio. Version 1 ships with placeholder art.
 
@@ -48,7 +48,7 @@ These were not stated in the brief. Each one shapes the design, so correct any t
 | # | Assumption | Consequence if wrong |
 |---|---|---|
 | A1 | It is a **private server**: tens to a few hundred accounts, all created by the admin. | A larger scale would bring back Redis, sharding and a stricter protocol. |
-| A2 | The game client targets **native desktop** (Windows/Linux/macOS) first. | A browser (WASM) build is kept possible but is not tested until late. |
+| A2 | The game client targets **native desktop** (Windows/Linux/macOS) and the **browser** (WASM) from one codebase. | Every client feature has to work in both builds. |
 | A3 | One developer, or a very small team, builds it. | Milestones are ordered as thin vertical slices rather than parallel tracks. |
 | A4 | Placeholder art is acceptable until the game plays well. | Art would need its own track from the start. |
 | A5 | The game is its own design in the merge-strategy genre, not a copy of an existing title's content, names or art. | — |
@@ -116,7 +116,7 @@ These were open in the first draft. The defaults below were confirmed on 2026-12
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | Desktop only, or also browser (WASM) or mobile? | Desktop. Networking libraries are chosen to also work in WASM. |
+| Q1 | Desktop only, or also browser (WASM) or mobile? | Desktop and browser (changed from desktop-only on 2026-12-22). An account has one session: signing in on one client signs out the other. No mobile. |
 | Q2 | How many players should one world hold? | Up to a few hundred, on a 256×256 map. |
 | Q3 | Should there be passive resource buildings (farm, oil well, mine)? | No. Resources come only from fighting and gathering. |
 | Q4 | Which way does the counter triangle run? | Army beats air force, air force beats navy, navy beats army (+25% damage). Configurable. |

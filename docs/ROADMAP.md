@@ -40,7 +40,8 @@ The island game (through M5) is complete on its own. M6 and M7 can slip or be cu
 
 - Users, sessions, Argon2id, bootstrap admin, forced password change, login rate limit.
 - Admin API and admin client: list, create, disable, reset password.
-- Game client: login screen.
+- Game client: login screen, on the desktop and in the browser.
+- One session per account: signing in anywhere signs out the previous client.
 
 **Exit:** on an empty database, the admin signs in with the preset credentials, changes the password, creates a player, and that player reaches a logged-in (empty) game screen. A disabled user is refused on the next request.
 
@@ -105,7 +106,17 @@ The island game (through M5) is complete on its own. M6 and M7 can slip or be cu
 
 ## After version 1
 
-Not planned in detail. Candidates, roughly by value: browser (WASM) client; alliances and chat; leaderboards; attacking gatherers and scouting; production buildings; events; mobile.
+Not planned in detail. Candidates, roughly by value: guest sandbox (below); alliances and chat; leaderboards; attacking gatherers and scouting; production buildings; events; mobile.
+
+### Guest sandbox
+
+Requested on 2026-12-22, to be built after the world map and NPC opponents exist (M6 at the earliest).
+
+- A visitor can play as a guest without an account made by the admin.
+- A guest session lasts exactly 15 minutes. Then the game restarts for that guest and all progress is lost.
+- Guests play in a sandbox world that holds no real players, only NPC (AI) players. Nothing a guest does touches the real world.
+
+Open points to settle when it is planned: whether each guest gets a private sandbox or guests share one; how NPC players behave; a limit on concurrent guests.
 
 ## Rules for changing the roadmap
 

@@ -47,6 +47,8 @@ Decisions made while building:
 - The login limit is 5 failures per username and 20 per client address in 15 minutes. It is held in memory. Behind a reverse proxy the address is the proxy's; revisit in M8.
 - Usernames are stored lower-case: 3–32 letters, digits or underscores. Passwords need at least 8 characters.
 
+Added after M1 (2026-12-22), tasks 1.11–1.13: the game client also runs in the browser, and an account has one session at a time. Changing your own password no longer needs to end other sessions, because there are none.
+
 | # | Task | Verify |
 |---|---|---|
 | 1.1 | Migration: `users`, `sessions`. | Migration applies and rolls forward on an existing database. |
@@ -59,6 +61,9 @@ Decisions made while building:
 | 1.8 | `neowar-net`: `login`, `logout`, `change_password`, admin user calls. | The integration tests above are rewritten to use it. |
 | 1.9 | Admin client: login, forced password change, user table with create / disable / reset. | By hand: the M1 exit scenario in the roadmap. |
 | 1.10 | Game client: Bevy app with a login screen in egui; network calls off the main thread. | By hand: log in as the new player; a wrong password shows an error; the window never freezes. |
+| 1.11 | One session per account: login replaces the previous session (`sessions.user_id` unique). | Tests: a second login makes the first token fail with 401, in both directions; different users do not affect each other. |
+| 1.12 | Game client returns to the sign-in screen when its session is replaced (asks `/api/me` every 5 s). | By hand: sign in on the desktop, then in the browser; the desktop shows the signed-out message. And the reverse. |
+| 1.13 | Browser build: `neowar-net` and the client compile to WASM; the server serves `web/` at `/`. | `scripts/build-web.ps1` succeeds; the sign-in screen works at `http://127.0.0.1:8080/`. |
 
 ## M2 — Island and merge
 

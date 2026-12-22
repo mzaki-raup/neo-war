@@ -2,6 +2,7 @@
 
 use std::env;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use sqlx::postgres::PgConnectOptions;
@@ -30,4 +31,12 @@ pub fn listen_addr() -> Result<SocketAddr> {
     let addr = env::var("NEOWAR_LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".into());
     addr.parse()
         .with_context(|| format!("NEOWAR_LISTEN is not an address: {addr}"))
+}
+
+/// Folder holding the browser build of the game client, from `NEOWAR_WEB_DIR`,
+/// defaulting to `web`. The server serves it at `/`.
+pub fn web_dir() -> PathBuf {
+    env::var("NEOWAR_WEB_DIR")
+        .unwrap_or_else(|_| "web".into())
+        .into()
 }

@@ -54,6 +54,37 @@ A unit is defined by **branch** (army, navy, air), **level** (1 and up) and a **
 - **Strength:** each level multiplies hit points and attack by **2.2**. Two level-3 units merged into one level-4 unit are 10% stronger than they were apart, and take one tile instead of two. That is the reason to merge.
 - A unit is in one of these places: **on the grid** (idle), **on the grid but away** (on a march; the tile stays reserved), **in the reserve**, or **wounded**.
 
+### Unit names
+
+Every level of every branch has a name as well as its number, so a player sees "Tank" rather than "army level 11". The client shows both, for example "Tank (Lv 11)". Names are display data in `GameConfig`, one list of 20 per branch, so the admin can rename them; rules only ever use branch and level.
+
+Grunt, Grenadier, Machine Gunner, Armored Car, Tank, Gunboat, Destroyer, Carrier, Helicopter, Fighter and Stealth Fighter were named in the request (2026-12-22). The other names, and the level each name sits at, are suggestions to be corrected.
+
+| Level | Army | Navy | Air force |
+|---|---|---|---|
+| 1 | Grunt | Patrol Boat | Scout Drone |
+| 2 | Rifleman | Gunboat | Helicopter |
+| 3 | Grenadier | Torpedo Boat | Gunship |
+| 4 | Machine Gunner | Corvette | Biplane |
+| 5 | Mortar Team | Frigate | Fighter |
+| 6 | Sniper | Destroyer | Interceptor |
+| 7 | Jeep | Submarine | Dive Bomber |
+| 8 | Armored Car | Light Cruiser | Jet Fighter |
+| 9 | Half-track | Heavy Cruiser | Strike Fighter |
+| 10 | Light Tank | Missile Cruiser | Attack Helicopter |
+| 11 | Tank | Battlecruiser | Bomber |
+| 12 | Heavy Tank | Battleship | Heavy Bomber |
+| 13 | Tank Destroyer | Attack Submarine | Multirole Fighter |
+| 14 | Rocket Artillery | Escort Carrier | Stealth Fighter |
+| 15 | Main Battle Tank | Carrier | Strategic Bomber |
+| 16 | Missile Launcher | Missile Destroyer | Stealth Bomber |
+| 17 | Siege Tank | Nuclear Submarine | Air Superiority Fighter |
+| 18 | Assault Mech | Supercarrier | Hypersonic Fighter |
+| 19 | Heavy Mech | Dreadnought | Orbital Bomber |
+| 20 | Titan | Leviathan | Sky Fortress |
+
+A special-forces unit keeps its level name with a prefix, for example "Elite Sniper".
+
 ### Reserve
 
 Newly trained and newly healed units go to the reserve, an off-grid pool. The player drags them from the reserve onto free tiles. Units in the reserve do not fight, defend or merge. This means a full grid never blocks a training or healing timer.

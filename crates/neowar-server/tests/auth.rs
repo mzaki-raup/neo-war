@@ -163,18 +163,49 @@ async fn change_password_checks_the_current_and_the_new_password() {
 }
 
 #[tokio::test]
-async fn changing_password_ends_other_sessions_and_the_old_password() {
+async fn signing_in_again_signs_out_the_previous_client() {
     let app = TestApp::spawn().await;
-    let first = app.admin().await;
-    let second = app.login(ADMIN, ADMIN_PASSWORD).await;
+    let desktop = app.admin().await;
+    let browser = app.login(ADMIN, ADMIN_PASSWORD).await;
 
-    second
+    browser.me().await.unwrap();
+    assert_api_error(desktop.me().await, 401, "unauthorized");
+
+    // And the other way round.
+    let desktop = app.login(ADMIN, ADMIN_PASSWORD).await;
+    desktop.me().await.unwrap();
+    assert_api_error(browser.me().await, 401, "unauthorized");
+
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(sessions, 1);
+}
+
+#[tokio::test]
+async fn different_users_keep_their_own_sessions() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = app.user(&admin, "alice", Role::Player).await;
+    let (_, bob) = app.user(&admin, "bob", Role::Player).await;
+
+    admin.me().await.unwrap();
+    alice.me().await.unwrap();
+    bob.me().await.unwrap();
+}
+
+#[tokio::test]
+async fn changing_password_keeps_the_session_and_ends_the_old_password() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+
+    admin
         .change_password(ADMIN_PASSWORD, "a-third-password")
         .await
         .unwrap();
 
-    second.me().await.unwrap();
-    assert_api_error(first.me().await, 401, "unauthorized");
+    admin.me().await.unwrap();
     assert_api_error(
         app.client.login(ADMIN, ADMIN_PASSWORD).await,
         401,

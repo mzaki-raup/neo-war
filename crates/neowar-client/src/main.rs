@@ -1,5 +1,6 @@
-//! Neo War game client. So far: sign in, forced password change, and an
-//! empty signed-in screen. The island arrives in the next milestone.
+//! Neo War game client, for the desktop and (built for `wasm32`) the browser.
+//! So far: sign in, forced password change, and an empty signed-in screen.
+//! The island arrives in the next milestone.
 
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
@@ -14,6 +15,8 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Neo War".into(),
+                // In a browser, fill the page instead of a fixed-size canvas.
+                fit_canvas_to_parent: true,
                 ..default()
             }),
             ..default()
@@ -41,12 +44,33 @@ enum Outcome {
     PasswordChanged(Result<(), Error>),
 }
 
+/// How often a signed-in client asks the server whether its session still
+/// stands. An account has one session, so signing in elsewhere ends this one.
+const SESSION_CHECK_SECONDS: f32 = 5.0;
+
+/// The server this client talks to until the player types another one.
+#[cfg(not(target_arch = "wasm32"))]
+fn default_server() -> String {
+    "http://127.0.0.1:8080".to_owned()
+}
+
+/// In a browser the game is served by the game server itself.
+#[cfg(target_arch = "wasm32")]
+fn default_server() -> String {
+    web_sys::window()
+        .and_then(|window| window.location().origin().ok())
+        .unwrap_or_default()
+}
+
 #[derive(Resource)]
 struct Session {
     screen: Screen,
     client: Client,
     /// The call in flight, if any. Network calls never run on the main thread.
     pending: Option<Mutex<Receiver<Outcome>>>,
+    /// The background session check in flight, if any. It never blocks the screen.
+    check: Option<Mutex<Receiver<Result<UserInfo, Error>>>>,
+    check_timer: Timer,
     error: Option<String>,
 
     server: String,
@@ -59,11 +83,13 @@ struct Session {
 
 impl Default for Session {
     fn default() -> Self {
-        let server = "http://127.0.0.1:8080".to_owned();
+        let server = default_server();
         Self {
             screen: Screen::Login,
             client: Client::new(&server),
             pending: None,
+            check: None,
+            check_timer: Timer::from_seconds(SESSION_CHECK_SECONDS, TimerMode::Repeating),
             error: None,
             server,
             username: String::new(),
@@ -76,20 +102,58 @@ impl Default for Session {
 }
 
 impl Session {
-    fn start(&mut self, call: impl Future<Output = Outcome> + Send + 'static) {
+    fn start(&mut self, call: Receiver<Outcome>) {
         self.error = None;
-        self.pending = Some(Mutex::new(neowar_net::spawn(call)));
+        self.pending = Some(Mutex::new(call));
+    }
+
+    /// Back to the sign-in screen, keeping what the player typed there.
+    fn reset(&mut self) {
+        *self = Self {
+            server: self.server.clone(),
+            username: self.username.clone(),
+            ..Self::default()
+        };
+    }
+
+    /// The server no longer knows this session: say why and ask to sign in again.
+    fn signed_out_by_server(&mut self) {
+        self.reset();
+        self.error = Some(
+            "You were signed out: this account signed in somewhere else, or the session expired."
+                .into(),
+        );
+    }
+
+    /// While signed in, asks the server now and then whether the session still stands.
+    fn check_session(&mut self, time: &Time) {
+        if matches!(self.screen, Screen::Login) {
+            return;
+        }
+        if let Some(result) = self
+            .check
+            .as_ref()
+            .and_then(|check| check.lock().unwrap().try_recv().ok())
+        {
+            self.check = None;
+            if is_signed_out(&result) {
+                self.signed_out_by_server();
+                return;
+            }
+        }
+        if self.check_timer.tick(time.delta()).just_finished() && self.check.is_none() {
+            let client = self.client.clone();
+            self.check = Some(Mutex::new(neowar_net::spawn(
+                async move { client.me().await },
+            )));
+        }
     }
 
     fn sign_out(&mut self) {
         // Best effort: the session also expires on its own.
         let client = self.client.clone();
         drop(neowar_net::spawn(async move { client.logout().await }));
-        *self = Self {
-            server: self.server.clone(),
-            username: self.username.clone(),
-            ..Self::default()
-        };
+        self.reset();
     }
 
     fn receive(&mut self) {
@@ -118,6 +182,9 @@ impl Session {
                 self.confirm_password.clear();
                 self.screen = Screen::Home;
             }
+            Outcome::PasswordChanged(result @ Err(_)) if is_signed_out(&result) => {
+                self.signed_out_by_server();
+            }
             Outcome::LoggedIn(Err(error)) | Outcome::PasswordChanged(Err(error)) => {
                 self.error = Some(error.to_string());
             }
@@ -125,13 +192,19 @@ impl Session {
     }
 }
 
+/// Whether the server refused a call because the session is gone.
+fn is_signed_out<T>(result: &Result<T, Error>) -> bool {
+    matches!(result, Err(error) if error.code() == Some("unauthorized"))
+}
+
 fn password_field(text: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text).password(true)
 }
 
-fn session_ui(mut contexts: EguiContexts, mut session: ResMut<Session>) -> Result {
+fn session_ui(mut contexts: EguiContexts, mut session: ResMut<Session>, time: Res<Time>) -> Result {
     let session = &mut *session;
     session.receive();
+    session.check_session(&time);
     egui::Window::new("Neo War")
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .collapsible(false)
@@ -154,9 +227,12 @@ fn session_ui(mut contexts: EguiContexts, mut session: ResMut<Session>) -> Resul
 
 fn login_screen(ui: &mut egui::Ui, session: &mut Session) {
     egui::Grid::new("login").num_columns(2).show(ui, |ui| {
-        ui.label("Server");
-        ui.text_edit_singleline(&mut session.server);
-        ui.end_row();
+        // A browser always plays on the server that served the page.
+        if cfg!(not(target_arch = "wasm32")) {
+            ui.label("Server");
+            ui.text_edit_singleline(&mut session.server);
+            ui.end_row();
+        }
         ui.label("Username");
         ui.text_edit_singleline(&mut session.username);
         ui.end_row();
@@ -171,7 +247,9 @@ fn login_screen(ui: &mut egui::Ui, session: &mut Session) {
             session.username.clone(),
             session.password.clone(),
         );
-        session.start(async move { Outcome::LoggedIn(client.login(&username, &password).await) });
+        session.start(neowar_net::spawn(async move {
+            Outcome::LoggedIn(client.login(&username, &password).await)
+        }));
     }
 }
 
@@ -197,9 +275,9 @@ fn change_password_screen(ui: &mut egui::Ui, session: &mut Session) {
                     session.password.clone(),
                     session.new_password.clone(),
                 );
-                session.start(async move {
+                session.start(neowar_net::spawn(async move {
                     Outcome::PasswordChanged(client.change_password(&current, &new).await)
-                });
+                }));
             }
         }
         if ui.button("Sign out").clicked() {

@@ -14,6 +14,7 @@ use axum::{Json, Router};
 use neowar_shared::protocol::HealthResponse;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+use tower_http::services::ServeDir;
 
 use crate::clock::Clock;
 use crate::rate_limit::LoginLimiter;
@@ -49,6 +50,11 @@ pub fn router(state: AppState) -> Router {
             get(admin::list_users).post(admin::create_user),
         )
         .route("/api/admin/users/{id}", patch(admin::update_user))
+        // Everything else is the browser build of the game client, so the
+        // page and the API share one origin.
+        // The build script leaves a `.gz` next to the large game file; it is
+        // sent instead when the browser accepts gzip.
+        .fallback_service(ServeDir::new(settings::web_dir()).precompressed_gzip())
         .with_state(state)
 }
 

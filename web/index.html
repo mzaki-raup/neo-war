@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Neo War</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2c2f; }
+      canvas { display: block; outline: none; }
+    </style>
+  </head>
+  <body>
+    <!-- pkg/ is produced by scripts/build-web.ps1 -->
+    <script type="module">
+      import init from "./pkg/neowar-client.js";
+      init();
+    </script>
+  </body>
+</html>

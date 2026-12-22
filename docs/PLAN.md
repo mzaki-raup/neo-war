@@ -21,10 +21,14 @@ The design questions are settled; see [PROPOSAL.md §7](PROPOSAL.md#7-decisions-
 
 ## M0 — Foundation
 
+Status (2026-12-22): 0.1 and 0.3–0.6 are done and verified locally. 0.7 is written but has never run, because the repository has no remote yet. 0.2 is moved to M8: development uses the locally installed PostgreSQL through `db/.env`, and Docker is not installed on the development machine.
+
+Local database note: connect with `PG_HOST=localhost`, not `127.0.0.1`. On the development machine `127.0.0.1:5432` belongs to a WSL-forwarded PostgreSQL with different accounts.
+
 | # | Task | Verify |
 |---|---|---|
 | 0.1 | Create the workspace and five empty crates under `crates/`. | `cargo build --workspace` succeeds. |
-| 0.2 | Add a Docker Compose file for PostgreSQL, using the existing `db/` environment file. | `docker compose up db` accepts a connection. |
+| 0.2 | *(Moved to M8.)* Add a Docker Compose file for PostgreSQL and the server. | `docker compose up` gives a running server. |
 | 0.3 | Server: read settings from the environment, connect with SQLx, run migrations at startup. | Server starts against an empty database and creates the migrations table. |
 | 0.4 | Server: `GET /api/health` returns server time and database status. | An integration test calls it and gets 200. |
 | 0.5 | `Clock` trait with system and test implementations, passed through server state. | A test advances the test clock and sees the new time in `/api/health`. |

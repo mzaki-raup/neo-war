@@ -34,7 +34,7 @@ The island game (through M5) is complete on its own. M6 and M7 can slip or be cu
 - PostgreSQL for local development; first migration; server connects and serves `/api/health`.
 - CI: format, lint, test.
 
-**Exit:** a fresh clone builds and passes CI; `docker compose up` gives a running server.
+**Exit:** a fresh clone builds and passes CI; the server starts against the local database and answers the health check.
 
 ### M1 — Accounts and admin
 
@@ -97,7 +97,7 @@ The island game (through M5) is complete on its own. M6 and M7 can slip or be cu
 ### M8 — Hardening and release
 
 - Balance pass using bot simulations.
-- Deployment guide, TLS via reverse proxy, backups and restore drill.
+- Deployment guide, Docker Compose file, TLS via reverse proxy, backups and restore drill.
 - Error handling and reconnect behaviour in the client; logging and basic metrics.
 - First real art pass if art is available.
 

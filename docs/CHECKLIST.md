@@ -22,12 +22,12 @@ Last updated: 2026-12-23
 | Open questions answered | Completed | Seven, confirmed 2026-12-22 — `docs/PROPOSAL.md` §7 |
 | Project rules for Claude | Completed | `CLAUDE.md`, `.claude/` |
 | Ledger files | Completed | `docs/TASKS.md`, this file, `docs/CHANGELOG.md`, `docs/DECISIONS.md`, `docs/GOTCHAS.md` |
-| Git remote and a first CI run | Pending | The repository has no remote, so `.github/workflows/ci.yml` has never run |
+| Git remote and a first CI run | In-Progress | Pushed to Forgejo and GitHub on 2026-12-23. The first CI run failed on both (FEAT-0010); not green yet |
 
 ## M0 — Foundation
 > **Exit:** Workspace builds; CI is green; server answers a health check against PostgreSQL.
 >
-> **Two of three met 2026-12-22.** The workspace builds and the health check is tested. **Not met:** CI has never run (no remote).
+> **Two of three met 2026-12-22.** The workspace builds and the health check is tested. **Not met:** CI is not green. Its first run, on 2026-12-23, failed on both forges: on GitHub the runner lacked the Linux packages Bevy needs (since added to the workflow, not yet re-run); on Forgejo the workflow does not suit the runner.
 
 | Item | State | Notes |
 |---|---|---|
@@ -35,7 +35,7 @@ Last updated: 2026-12-23
 | Server settings, SQLx, migrations at startup | Completed | |
 | Health check and the `Clock` trait | Completed | Tested with the test clock |
 | Test harness: a database per test | Completed | Tests run in parallel |
-| CI workflow | In-Progress | Written; never run |
+| CI workflow | In-Progress | First run failed on both forges, 2026-12-23 (FEAT-0010) |
 | Docker Compose file | Pending | Moved to M8 (BACKLOG: FEAT-0010); development uses the local PostgreSQL |
 
 ## M1 — Accounts and admin

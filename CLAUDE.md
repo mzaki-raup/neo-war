@@ -101,7 +101,9 @@ after that check actually ran and passed.
   lazily when a command or a read arrives, not by a background job.
 - **Passwords and tokens never reach a log, a document, a commit or chat.**
   Local credentials live only in the git-ignored `db/.env`.
-- **Commit only when the owner asks.** Never push; there is no remote yet.
+- **Commit and push only when the owner asks.** `origin` fetches from the
+  owner's Forgejo (`git.zacx.net/owner/neo-war`) and pushes to it and to
+  GitHub (`github.com/mzaki-raup/neo-war`); the repository is public on both.
   A commit for a ledger item ends with `Refs: <id>`.
 
 ### Where the rules are

@@ -260,12 +260,14 @@ that would otherwise be forgotten is listed here.
 - **Notes:** Requested by the owner on 2026-12-22. After version 1; needs the world map and NPC opponents (M6 at the earliest).
 
 ### FEAT-0010 · Deployment: Docker Compose, a remote and a first CI run
-- **State:** Pending · **Milestone:** M8
+- **State:** In-Progress · **Milestone:** M8
 - [ ] A Docker Compose file for PostgreSQL and the server (task 0.2, moved from M0)
-- [ ] A git remote, and `.github/workflows/ci.yml` green on a pushed commit (task 0.7, never run)
+- [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
+- [ ] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7)
+- [ ] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner, green for a pushed commit
 - [ ] Add the wasm clippy step to CI, so CI runs the whole gate
 - [ ] Test: `docker compose up` gives a server that answers the health check
 - [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
 - [ ] App: the browser client served by the composed server
 - [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
-- **Notes:** The remote is the owner's to create. Docker is not installed on the development machine.
+- **Notes:** Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow needs a decision on which database the tests use.

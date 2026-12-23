@@ -26,6 +26,15 @@ then the fix.
 - **The browser shows the old client after a code change.** The server serves
   `web/pkg`, which only `scripts/build-web.ps1` updates.
 
+## CI
+
+- **Bevy does not build on a bare Linux runner.** The first GitHub run failed
+  in `libudev-sys`: "pkg-config exited with status code 1 … Package libudev
+  was not found". The workflow installs `pkg-config libasound2-dev libudev-dev
+  libwayland-dev libxkbcommon-dev` before any cargo step.
+- **Forgejo runs `.github/workflows/` when there is no `.forgejo/workflows/`.**
+  The GitHub workflow therefore also ran, and failed, on the Forgejo runner.
+
 ## Rust and lints
 
 - **Clippy `type_complexity` on table-shaped test or default data.** A long

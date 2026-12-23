@@ -122,6 +122,8 @@ jobs:
   # and published actions. They follow those workflows.
   docker:
     name: Docker build & push
+    # The image is built whether or not the registry secrets are set, so the
+    # Dockerfile is tried on every push to main; it is pushed only with them.
     runs-on: ubuntu-latest
     needs: check
     if: github.ref == 'refs/heads/main'
@@ -142,27 +144,29 @@ jobs:
       - name: Build & push nw-server
         run: |
           set -e
-          if [ -z "$REGISTRY_USER" ] || [ -z "$REGISTRY_PASSWORD" ]; then
-            echo "::warning::REGISTRY_USER / REGISTRY_PASSWORD secrets are not set — skipping image publish."
-            exit 0
-          fi
-          echo "$REGISTRY_PASSWORD" | docker login git.zacx.net -u "$REGISTRY_USER" --password-stdin
           # The image holds the server and the browser build of the client;
           # the first build compiles both and takes a while.
           docker build \
             -t git.zacx.net/owner/nw-server:${{ github.sha }} \
             -t git.zacx.net/owner/nw-server:latest \
             .
+          docker image ls git.zacx.net/owner/nw-server
+          if [ -z "$REGISTRY_USER" ] || [ -z "$REGISTRY_PASSWORD" ]; then
+            echo "::warning::REGISTRY_USER / REGISTRY_PASSWORD secrets are not set — image built, not published."
+            exit 0
+          fi
+          echo "$REGISTRY_PASSWORD" | docker login git.zacx.net -u "$REGISTRY_USER" --password-stdin
           docker push git.zacx.net/owner/nw-server:${{ github.sha }}
           docker push git.zacx.net/owner/nw-server:latest
 
   # Auto-deploy: pull the image just built and restart only nw-server, pinned
   # to this commit. PostgreSQL and the shared edge are never recreated.
+  # Off until the owner sets the repository variable NW_DEPLOY to `true`.
   deploy:
     name: Deploy (pull & restart nw-server)
     runs-on: ubuntu-latest
     needs: docker
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.NW_DEPLOY == 'true'
     defaults:
       run:
         shell: bash

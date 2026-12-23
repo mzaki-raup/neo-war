@@ -26,6 +26,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changed: behind a reverse proxy named in `NEOWAR_TRUSTED_PROXY`, the login limit counts each player's own address, not the proxy's (CR-0001)
 - Added: the game says when it cannot reach the server, keeps trying, and fetches the island and the map again when it is back (FEAT-0016)
 - Added: a `Dockerfile` for the server with the browser client inside, and `infra/docker-compose.yml` with PostgreSQL and a daily backup, in the layout of the owner's other self-hosted projects (FEAT-0010)
+- Changed: the Forgejo `docker` job builds the image even without the registry secrets (pushing only with them), and the `deploy` job runs only when the repository variable `NW_DEPLOY` is `true`; the README has the Caddy site entry for `neowar.zacx.net` (FEAT-0010)
 - Added: on Forgejo, a push to `main` builds and publishes the image and restarts the server, when the registry and environment secrets are set (FEAT-0010)
 - Changed: local settings moved from `db/.env` to `infra/.env`; the `db/` folder is gone (FEAT-0010)
 - Changed: `NEOWAR_TRUSTED_PROXY` also takes a network such as `172.18.0.0/16` (CR-0001)

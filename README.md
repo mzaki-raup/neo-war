@@ -142,13 +142,29 @@ docker compose -p neowar --profile backup up -d    # daily dumps, kept 7 days
 
 The image, `git.zacx.net/owner/nw-server`, is built from the `Dockerfile` in
 the repository root: the server with the browser client inside. On Forgejo, a
-push to `main` that passes the gate builds it, pushes it and restarts
-`nw-server` on that commit, once the secrets `REGISTRY_USER`,
-`REGISTRY_PASSWORD` and `DOTENV_PRODUCTION` (the whole `infra/.env`) are set.
+push to `main` that passes the gate builds it, and pushes it once the secrets
+`REGISTRY_USER` and `REGISTRY_PASSWORD` are set. It restarts `nw-server` on
+that commit only when the repository variable `NW_DEPLOY` is `true` and the
+secret `DOTENV_PRODUCTION` (the whole `infra/.env`) is set.
 
 Behind the proxy, set `NEOWAR_TRUSTED_PROXY` to the proxy's address or the
 network's subnet, and have the proxy pass the player's address in
-`X-Forwarded-For`; otherwise every player shares one login limit.
+`X-Forwarded-For`; otherwise every player shares one login limit. Behind a
+Cloudflare tunnel and Caddy, the site entry is:
+
+```caddyfile
+http://neowar.zacx.net {
+    encode gzip zstd
+    reverse_proxy nw-server:8080 {
+        header_up Host {host}
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-Host {host}
+        header_up X-Real-IP {remote_host}
+        # The peer is the tunnel, so the player's address is Cloudflare's.
+        header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+    }
+}
+```
 
 ## Developing
 

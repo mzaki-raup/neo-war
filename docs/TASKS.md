@@ -264,10 +264,12 @@ that would otherwise be forgotten is listed here.
 - [ ] A Docker Compose file for PostgreSQL and the server (task 0.2, moved from M0)
 - [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
 - [ ] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7)
-- [ ] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner, green for a pushed commit
-- [ ] Add the wasm clippy step to CI, so CI runs the whole gate
+- [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
+- [ ] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB)
+- [ ] The Forgejo workflow green for a pushed commit
+- [ ] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate
 - [ ] Test: `docker compose up` gives a server that answers the health check
 - [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
 - [ ] App: the browser client served by the composed server
 - [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
-- **Notes:** Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow needs a decision on which database the tests use.
+- **Notes:** Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.

@@ -1,0 +1,115 @@
+name: CI
+
+# Forgejo's own workflow. Without this folder Forgejo runs
+# .github/workflows/ci.yml, which cannot work here: the Forgejo instance has
+# one runner, the owner's own Windows machine (shared with the sibling
+# projects), with no Node, no published actions and no containers.
+#
+# The shape follows the sibling project zenith-desklet. Unlike it, this
+# workflow also runs on main: Neo War has no release workflow to own that
+# branch.
+on:
+  push:
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  CARGO_TERM_COLOR: always
+  # Outside the working copy (which each job empties on entry) so builds stay
+  # incremental between jobs, and apart from the sibling projects' folders so
+  # no two projects share a target folder.
+  CARGO_HOME: C:\nw-ci\cargo
+  CARGO_TARGET_DIR: C:\nw-ci\target
+  # The server tests create and drop their own neowar_test_<uuid> databases
+  # on the runner's PostgreSQL. The account comes from repository secrets and
+  # needs CREATEDB. localhost, not 127.0.0.1: see docs/GOTCHAS.md.
+  PG_HOST: localhost
+  PG_PORT: 5432
+  POSTGRES_DB: postgres
+  POSTGRES_USER: ${{ secrets.NEOWAR_CI_PG_USER }}
+  POSTGRES_PASSWORD: ${{ secrets.NEOWAR_CI_PG_PASSWORD }}
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      # No published actions: the runner cannot fetch them from
+      # code.forgejo.org and has no Node. A manual checkout is a few lines and
+      # has neither problem.
+      - name: Check out this commit
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-ChildItem -Force . | Remove-Item -Recurse -Force
+          git init --quiet --initial-branch=ci .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          # The credential goes on the command line only, never into .git/config.
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:TOKEN"))
+          $auth = "http.extraheader=Authorization: Basic $basic"
+          git -c $auth fetch --quiet --depth=1 origin ${{ github.sha }}
+          git checkout --quiet --detach FETCH_HEAD
+          git log --oneline -1
+
+      - name: PowerShell scripts parse
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($s in Get-ChildItem scripts -Filter *.ps1 -Recurse) {
+            # [ref] needs an existing variable; an undeclared one throws under Stop.
+            $tokens = $null; $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$tokens, [ref]$errs)
+            if ($errs -and $errs.Count) { throw "$($s.Name) does not parse: $($errs[0].Message)" }
+          }
+          Write-Host "PowerShell scripts parse."
+
+      - name: Conflict markers
+        # Only the `<<<<<<< ` / `>>>>>>> ` lines are matched: a bare `=======`
+        # is a legitimate Markdown underline.
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = git ls-files -- '*.md' '*.rs' '*.toml' '*.sql' '*.yml' '*.yaml' '*.ps1' '*.json' '*.html'
+          $hits = @($files | ForEach-Object { Select-String -Path $_ -Pattern '^(<{7}|>{7}) ' })
+          if ($hits.Count -gt 0) {
+            $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line)" }
+            throw "conflict markers left in $($hits.Count) line(s)"
+          }
+
+      - name: Rust toolchain
+        run: |
+          $ErrorActionPreference = "Stop"
+          rustup update stable
+          rustup default stable
+          rustup component add rustfmt clippy
+          rustup target add wasm32-unknown-unknown
+          rustc --version; cargo --version
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      # -j 4 everywhere a whole-workspace build happens: the runner is the
+      # owner's own machine, where the sibling projects found that an
+      # unbounded parallel build can exhaust the page file.
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings
+
+      # The game client also ships to the browser; code that compiles natively
+      # can fail there.
+      - name: Clippy (browser target)
+        run: cargo clippy -p neowar-client --target wasm32-unknown-unknown --locked -j 4 -- -D warnings
+
+      # Says so plainly, instead of letting every server test fail on a
+      # refused connection. The values themselves are never printed.
+      - name: Database settings are present
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:POSTGRES_USER -or -not $env:POSTGRES_PASSWORD) {
+            throw "Set the repository secrets NEOWAR_CI_PG_USER and NEOWAR_CI_PG_PASSWORD (a PostgreSQL account on the runner with CREATEDB)."
+          }
+
+      - name: Tests
+        run: cargo test --workspace --locked -j 4

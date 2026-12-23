@@ -20,8 +20,14 @@ cargo test --workspace
 
 All four, every time, not only the crate that changed. The second clippy run
 matters: the game client also ships to the browser, and code that compiles
-natively can fail there. CI (`.github/workflows/ci.yml`) runs the first, second
-and fourth.
+natively can fail there.
+
+CI runs on both forges. On Forgejo (`.forgejo/workflows/ci.yml`, the owner's
+Windows runner) it is all four, with `--locked -j 4`, and the tests use the
+runner's PostgreSQL through the repository secrets `NEOWAR_CI_PG_USER` and
+`NEOWAR_CI_PG_PASSWORD`. On GitHub (`.github/workflows/ci.yml`, Linux with a
+PostgreSQL container) it is the first, second and fourth. A change to one
+workflow's steps is usually owed to the other.
 
 Then the change is tried in the running game — see
 [build-and-run.md](build-and-run.md). A passing test suite never stands in for

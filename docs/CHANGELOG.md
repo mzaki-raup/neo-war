@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Project
 
+- Added: a Forgejo CI workflow for the owner's Windows runner, running the whole gate (FEAT-0010)
 - Fixed: CI on GitHub installs the Linux packages Bevy needs; its first run failed without them (FEAT-0010)
 - Added: the work ledger (`docs/TASKS.md`), this changelog, the milestone checklist (`docs/CHECKLIST.md`) and the decision log (`docs/DECISIONS.md`)
 - Added: a root `README.md` with screenshots, project rules for Claude in `.claude/`, and `docs/GOTCHAS.md`

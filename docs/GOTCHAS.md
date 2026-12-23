@@ -34,6 +34,7 @@ then the fix.
   libwayland-dev libxkbcommon-dev` before any cargo step.
 - **Forgejo runs `.github/workflows/` when there is no `.forgejo/workflows/`.**
   The GitHub workflow therefore also ran, and failed, on the Forgejo runner.
+  Forgejo now has its own workflow; the two are kept in step by hand.
 
 ## Rust and lints
 

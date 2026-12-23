@@ -304,7 +304,7 @@ small group plays for a week without data loss or a blocking bug.
 - **State:** In-Progress · **Milestone:** M8
 - [x] A new `infra/` folder with a Docker Compose file, `.env` (git-ignored) and `.env.example` (task 0.2, moved from M0). The compose file pulls the server image from the owner's Forgejo registry (`git.zacx.net`, running in OrbStack on the owner's Mac mini)
 - [x] Move `db/.env` into `infra/` and remove the `db/` folder; update everything that names `db/.env` (the server's settings, the test harness, `.gitignore`, the rules, README, GOTCHAS)
-- [ ] Build and publish the server image to the Forgejo registry — written 2026-12-23 (a root `Dockerfile`; `docker` and `deploy` jobs in the Forgejo workflow), **never run**
+- [ ] Build and publish the server image to the Forgejo registry — written 2026-12-23 (a root `Dockerfile`; `docker` and `deploy` jobs in the Forgejo workflow). Built on Forgejo run 11 (`1b79c86`, 2026-12-23): 255 MB, 57.7 MB compressed, in 3m51s; **not published** (no registry secrets) and never started as a container
 - [ ] The owner adds the secrets `REGISTRY_USER`, `REGISTRY_PASSWORD` and `DOTENV_PRODUCTION`, and a site entry for `nw-server:8080` in the shared Caddyfile that passes `CF-Connecting-IP` as `X-Forwarded-For`
 - [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
 - [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests

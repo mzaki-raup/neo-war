@@ -181,6 +181,7 @@ Decisions made while building:
 - A tech node may only require nodes listed before it in the config. That makes cycles impossible and is checked on save.
 - Research needs an HQ; a node can also ask for an HQ level. A building that no node names needs no research.
 - Building specs moved from three named fields to a table keyed by building kind. An M4 config stored in a database falls back to the default table.
+- Checked by hand in the browser client: the Research window (all nodes, only the available one enabled), starting research and its countdown, the Command Center panel, and hiring a hero who then leads attacks. Not checked by hand: navy and air buildings, the Hospital and Repair Center, special-force conversion, upgrade research, and the desktop build. The rules behind them are tested.
 - **Balance finding from the bot:** gold is now the bottleneck (it ends most half hours near 0) and food piles up past 8,000, the reverse of M4, because research and thirteen buildings cost gold and oil but no food. Oil no longer piles up. Tune in M8.
 
 ## M6–M8 — Outline

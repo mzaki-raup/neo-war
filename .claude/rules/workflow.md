@@ -11,9 +11,13 @@ file is how that plays out here.
 2. Check [docs/GOTCHAS.md](../../docs/GOTCHAS.md) for the area.
 3. Say what will change, in which crates, and what could break — including
    state and configs already stored by an earlier build.
-4. Where the design leaves a question open, ask, or decide the smallest thing
-   that works and **write the decision down** in the milestone's section of
-   `docs/PLAN.md`. Never settle a design question silently in code.
+4. Find the item in [docs/TASKS.md](../../docs/TASKS.md). Work with no item
+   gets one filed first, with the next free id; read that file's `## Format`
+   section before filing.
+5. Where the design leaves a question open, ask, or decide the smallest thing
+   that works and **write the decision down** as a record in
+   [docs/DECISIONS.md](../../docs/DECISIONS.md), marked interim. Never settle
+   a design question silently in code.
 
 ## Order of work
 
@@ -34,21 +38,29 @@ next:
 
 Milestones are worked in the order of `docs/ROADMAP.md`. [`/milestone`](../commands/milestone.md)
 drives one. A milestone is done when its exit check from `docs/PLAN.md` passes
-as a test, the gate is green, and the new screens were tried by hand — and its
-section in `docs/PLAN.md` says:
+as a test, the gate is green, and the new screens were tried by hand. Then:
 
-- **Status**, with the date and what the exit check measured.
-- **What was built.**
-- **Decisions made while building**, each with its reason, especially where
-  the design was changed, narrowed or postponed.
-- **What was and was not tried by hand.**
-- **Balance findings** from the bot, left for M8 to tune.
+- every item under its task version in `docs/TASKS.md` is `Completed`, with a
+  box left open and a reason in **Notes** for any check not made;
+- `docs/CHECKLIST.md` has the date and what the exit check measured under the
+  milestone's heading, and each row's state and what was **not tried by
+  hand**;
+- `docs/CHANGELOG.md` has a line per change;
+- `docs/DECISIONS.md` has a record for each decision made while building,
+  especially where the design was changed, narrowed or postponed;
+- balance findings from the bot go into the Notes of the milestone's items,
+  for M8 to tune.
+
+`docs/PLAN.md` is the record of M0–M5 and is not extended for later
+milestones.
 
 ## After coding
 
-1. Update the documents the change touches: the milestone's section in
-   `docs/PLAN.md`, and `docs/DESIGN.md` or `docs/ARCHITECTURE.md` where they
-   now say something untrue.
+1. Update the documents the change touches: the item's boxes and state in
+   `docs/TASKS.md`, a line in `docs/CHANGELOG.md`, the row in
+   `docs/CHECKLIST.md`, a record in `docs/DECISIONS.md` for a decision, the
+   `README.md` when what works or how to run it changed, and `docs/DESIGN.md`
+   or `docs/ARCHITECTURE.md` where they now say something untrue.
 2. Record any new trap in `docs/GOTCHAS.md`.
 3. Clean up: stop servers you started (by process id), drop throwaway
    databases, close browser tabs.

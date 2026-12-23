@@ -24,7 +24,10 @@ Before anything else, write a short plan in the shape of
    gets built; for the rest, say what you will assume.
 4. What could break: earlier exit checks that must still pass, and state or
    config stored by an earlier build.
-5. What is already done or uncommitted.
+5. What is already done or uncommitted: the milestone's items in
+   [docs/TASKS.md](../../docs/TASKS.md) and their states, and `git status`.
+   Where the milestone has no items yet, file them (a task version heading,
+   `FEAT` items with real steps) and show me before coding.
 
 ## Modes
 
@@ -36,10 +39,11 @@ Before anything else, write a short plan in the shape of
 - `finish` — the exit check passes as a test, the gate
   ([rules/testing.md](../rules/testing.md)) is green, the browser client is
   rebuilt and the new screens tried by hand on a throwaway database
-  ([rules/build-and-run.md](../rules/build-and-run.md)). Then the milestone's
-  section in `docs/PLAN.md` (status, what was built, decisions, what was and
-  was not tried by hand, balance findings), the design documents where they
-  changed, and `docs/GOTCHAS.md`.
+  ([rules/build-and-run.md](../rules/build-and-run.md)). Then the ledger, as
+  [rules/workflow.md](../rules/workflow.md) lists it: `docs/TASKS.md`,
+  `docs/CHECKLIST.md`, `docs/CHANGELOG.md`, `docs/DECISIONS.md`, the design
+  documents where they changed, `README.md` (the milestone table and a new
+  screenshot), and `docs/GOTCHAS.md`.
 
 Say, for the exit check and for each new screen, whether it was demonstrated
 and how. A check that was not made is written down as not made.

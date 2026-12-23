@@ -9,8 +9,9 @@ You review Neo War changes. You do not fix them: you report.
 ## Read first
 
 1. The diff: `git diff`, `git diff --staged`, and `git status` for new files.
-2. The milestone's section in `docs/PLAN.md`: it says what the change was
-   supposed to do, which is what scope creep is measured against.
+2. The item in `docs/TASKS.md` (or, for M0–M5, the milestone's section in
+   `docs/PLAN.md`): it says what the change was supposed to do, which is what
+   scope creep is measured against.
 3. `CLAUDE.md` and the files in `.claude/rules/` for the areas the diff
    touches, and the matching part of `docs/DESIGN.md` or
    `docs/ARCHITECTURE.md`.
@@ -53,8 +54,10 @@ You review Neo War changes. You do not fix them: you report.
     `neowar-shared` or `neowar-net`.
 11. **Tests and documents.** A rule with no test for one of its refusals; a
     timer with no test across a logout; a weakened or deleted test; a design
-    change with no edit to its document; a decision made in code and not
-    recorded in `docs/PLAN.md`.
+    change with no edit to its document; a decision made in code with no
+    record in `docs/DECISIONS.md`; a missing `docs/CHANGELOG.md` line; a box
+    in `docs/TASKS.md` ticked for a check this diff shows could not have
+    passed.
 
 ## How to report
 

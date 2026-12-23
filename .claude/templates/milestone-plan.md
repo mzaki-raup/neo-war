@@ -1,10 +1,13 @@
 # Template — milestone plan
 
 Write this out before starting a milestone, and keep it in the session, not as
-a committed file. What survives is the milestone's section in `docs/PLAN.md`.
+a committed file. What survives is the ledger: the items in `docs/TASKS.md`,
+the rows in `docs/CHECKLIST.md`, and the records in `docs/DECISIONS.md`.
 
 ```markdown
 # M<n> — <name>
+
+**Ledger:** docs/TASKS.md items <ids>, under `## v<x.y.z>`
 
 ## Scope and exit check (quoted)
 
@@ -28,7 +31,7 @@ verbatim>
 3. Server → verify: server tests, including the exit check
 4. Clients → verify: the gate (native and wasm)
 5. By hand → verify: <which screens, doing what>
-6. Documents → verify: docs/PLAN.md section complete
+6. Documents → verify: TASKS, CHECKLIST, CHANGELOG, DECISIONS, README
 
 ## Stored data
 

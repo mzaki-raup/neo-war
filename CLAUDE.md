@@ -76,8 +76,14 @@ rules, state and config; `neowar-net` for HTTP from both clients).
 The documents in `docs/` are the requirements: `PROPOSAL.md` (what and why),
 `DESIGN.md` (the game), `ARCHITECTURE.md` (the system), `ROADMAP.md` (the
 milestones M0–M8) and `PLAN.md` (how each milestone is built, with its status
-and the decisions made while building it). A change that forces a design
+and the decisions made while building M0–M5). A change that forces a design
 change updates its document in the same commit.
+
+From M6 the work is tracked in four ledger files: `docs/TASKS.md` (what is to
+be done, by id, with a checklist per item), `docs/CHANGELOG.md` (what was
+done), `docs/CHECKLIST.md` (how far each milestone has got) and
+`docs/DECISIONS.md` (why). A box is ticked, and a row marked `Completed`, only
+after that check actually ran and passed.
 
 ### Non-negotiables
 
@@ -96,6 +102,7 @@ change updates its document in the same commit.
 - **Passwords and tokens never reach a log, a document, a commit or chat.**
   Local credentials live only in the git-ignored `db/.env`.
 - **Commit only when the owner asks.** Never push; there is no remote yet.
+  A commit for a ledger item ends with `Refs: <id>`.
 
 ### Where the rules are
 

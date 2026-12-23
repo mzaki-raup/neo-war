@@ -145,6 +145,10 @@ uses its own database.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the system is built |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | The milestones |
 | [docs/PLAN.md](docs/PLAN.md) | How each milestone was built, with decisions and findings |
+| [docs/TASKS.md](docs/TASKS.md) | The work ledger: what is to be done, by id |
+| [docs/CHECKLIST.md](docs/CHECKLIST.md) | How far each milestone has got, and what was not checked |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | What was done |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why things are the way they are |
 | [docs/GOTCHAS.md](docs/GOTCHAS.md) | Traps already found |
 
 `Ideas.md` and `Proposal.md` in this folder are the original notes the design

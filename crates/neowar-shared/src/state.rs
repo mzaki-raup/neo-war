@@ -3,9 +3,10 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Branch, Cost, GameConfig};
+use crate::config::{Branch, BuildingKind, Cost, GameConfig};
 
 pub type UnitId = u32;
+pub type BuildingId = u32;
 
 /// The shape of [`PlayerState`]. A stored document with an older number
 /// cannot be read by this build.
@@ -49,6 +50,35 @@ pub struct Camp {
     pub first_level: u8,
     /// Set while the camp is defeated; it is back at this time.
     pub respawn_at: Option<DateTime<Utc>>,
+}
+
+/// A building on the grid. It covers the square of `size` tiles whose
+/// corner nearest the origin is (`x`, `y`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Building {
+    pub id: BuildingId,
+    pub kind: BuildingKind,
+    /// 0 while it is first being built; it does nothing until level 1.
+    pub level: u8,
+    pub size: u8,
+    pub x: u8,
+    pub y: u8,
+    /// Set while it is being built or upgraded; it gains a level at this time.
+    pub busy_until: Option<DateTime<Utc>>,
+}
+
+impl Building {
+    pub fn covers(&self, x: u8, y: u8) -> bool {
+        let inside = |start: u8, at: u8| at >= start && at - start < self.size;
+        inside(self.x, x) && inside(self.y, y)
+    }
+}
+
+/// A unit in training. It joins the reserve when done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Training {
+    pub troop: Troop,
+    pub done_at: DateTime<Utc>,
 }
 
 /// Everything a player can own in bulk: basic resources (gold, food, oil),
@@ -104,6 +134,13 @@ pub struct PlayerState {
     pub wounded: Vec<Wounded>,
     /// Bandit camps, one per slot of the config. A camp's tile is never free.
     pub camps: Vec<Camp>,
+    #[serde(default)]
+    pub buildings: Vec<Building>,
+    /// Id the next new building gets, counted from 0.
+    #[serde(default)]
+    pub next_building_id: BuildingId,
+    #[serde(default)]
+    pub training: Vec<Training>,
 }
 
 /// The tiles a new island's start units stand on: a block at the centre of
@@ -151,6 +188,9 @@ impl PlayerState {
                     respawn_at: None,
                 })
                 .collect(),
+            buildings: Vec::new(),
+            next_building_id: 0,
+            training: Vec::new(),
         };
         let kinds = config
             .start
@@ -191,15 +231,86 @@ impl PlayerState {
         x < self.grid_size && y < self.grid_size
     }
 
-    /// Whether a unit could stand here.
-    pub fn tile_free(&self, x: u8, y: u8) -> bool {
-        self.in_bounds(x, y) && self.unit_at(x, y).is_none() && self.camp_at(x, y).is_none()
+    pub fn building(&self, id: BuildingId) -> Option<&Building> {
+        self.buildings.iter().find(|building| building.id == id)
     }
 
-    /// The highest level a unit of `branch` may reach by merging. Cap
-    /// buildings will raise it; there are none yet.
-    pub fn level_cap(&self, config: &GameConfig, _branch: Branch) -> u8 {
-        config.units.base_level_cap.min(config.units.max_level)
+    pub fn building_at(&self, x: u8, y: u8) -> Option<&Building> {
+        self.buildings.iter().find(|building| building.covers(x, y))
+    }
+
+    /// Whether a unit could stand here.
+    pub fn tile_free(&self, x: u8, y: u8) -> bool {
+        self.in_bounds(x, y)
+            && self.unit_at(x, y).is_none()
+            && self.camp_at(x, y).is_none()
+            && self.building_at(x, y).is_none()
+    }
+
+    /// Whether a building of `size` could stand with its corner here.
+    /// `moving` is a building that is leaving its own tiles.
+    pub fn area_free(&self, x: u8, y: u8, size: u8, moving: Option<BuildingId>) -> bool {
+        (0..size).all(|dx| {
+            (0..size).all(|dy| {
+                let (Some(x), Some(y)) = (x.checked_add(dx), y.checked_add(dy)) else {
+                    return false;
+                };
+                self.in_bounds(x, y)
+                    && self.unit_at(x, y).is_none()
+                    && self.camp_at(x, y).is_none()
+                    && self
+                        .building_at(x, y)
+                        .is_none_or(|building| Some(building.id) == moving)
+            })
+        })
+    }
+
+    /// The HQ's level; 0 without a finished HQ.
+    pub fn hq_level(&self) -> u8 {
+        self.built_levels(BuildingKind::Hq)
+    }
+
+    /// The levels of every building of `kind` added up. A building still
+    /// under first construction counts nothing.
+    pub fn built_levels(&self, kind: BuildingKind) -> u8 {
+        let levels = self
+            .buildings
+            .iter()
+            .filter(|building| building.kind == kind);
+        levels.fold(0, |sum, building| sum.saturating_add(building.level))
+    }
+
+    /// The building being built or upgraded. There is at most one.
+    pub fn construction(&self) -> Option<&Building> {
+        self.buildings
+            .iter()
+            .find(|building| building.busy_until.is_some())
+    }
+
+    /// The highest level a unit of `branch` may reach by merging: the base
+    /// cap plus the level of the branch's cap building.
+    pub fn level_cap(&self, config: &GameConfig, branch: Branch) -> u8 {
+        let bonus = BuildingKind::cap_of(branch).map_or(0, |kind| self.built_levels(kind));
+        config
+            .units
+            .base_level_cap
+            .saturating_add(bonus)
+            .min(config.units.max_level)
+    }
+
+    /// The highest level at which a unit of `branch` can be trained.
+    pub fn trainable_level(&self, config: &GameConfig, branch: Branch) -> u8 {
+        self.level_cap(config, branch).saturating_sub(2)
+    }
+
+    /// How many units of `branch` can be in training at once.
+    pub fn training_slots(&self, branch: Branch) -> usize {
+        BuildingKind::capacity_of(branch).map_or(0, |kind| usize::from(self.built_levels(kind)))
+    }
+
+    pub fn training_count(&self, branch: Branch) -> usize {
+        let jobs = self.training.iter();
+        jobs.filter(|job| job.troop.branch == branch).count()
     }
 
     /// The player level, from 1.
@@ -207,9 +318,10 @@ impl PlayerState {
         config.progression.level(self.xp)
     }
 
-    /// How many units one force may hold. The HQ will raise it.
+    /// How many units one force may hold. The HQ raises it.
     pub fn force_size(&self, config: &GameConfig) -> usize {
-        usize::from(config.combat.base_force_size)
+        let hq = config.buildings.hq_level(self.hq_level());
+        usize::from(hq.map_or(config.combat.base_force_size, |hq| hq.force_size))
     }
 
     /// Whether another wounded unit of `branch` fits. Army units use one
@@ -229,7 +341,9 @@ impl PlayerState {
     pub fn next_timer(&self) -> Option<DateTime<Utc>> {
         let camps = self.camps.iter().filter_map(|camp| camp.respawn_at);
         let healing = self.wounded.iter().filter_map(|unit| unit.healing_until);
-        camps.chain(healing).min()
+        let building = self.buildings.iter().filter_map(|b| b.busy_until);
+        let training = self.training.iter().map(|job| job.done_at);
+        camps.chain(healing).chain(building).chain(training).min()
     }
 }
 
@@ -278,6 +392,16 @@ mod tests {
         assert_eq!((state.xp, state.level(&GameConfig::default())), (0, 1));
         assert!(state.reserve.is_empty() && state.wounded.is_empty());
         assert_eq!(state.next_timer(), None);
+    }
+
+    #[test]
+    fn an_island_stored_before_buildings_existed_still_loads() {
+        let state = PlayerState::new(&GameConfig::default());
+        let mut json = serde_json::to_value(&state).unwrap();
+        for field in ["buildings", "next_building_id", "training"] {
+            json.as_object_mut().unwrap().remove(field);
+        }
+        assert_eq!(serde_json::from_value::<PlayerState>(json).unwrap(), state);
     }
 
     #[test]

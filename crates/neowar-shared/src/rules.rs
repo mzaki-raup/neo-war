@@ -6,9 +6,11 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::combat::{self, BattleReport};
-use crate::config::{GameConfig, LootTable, Stack};
+use crate::config::{Branch, BuildingKind, GameConfig, LootTable, Stack};
 use crate::rng::Rng;
-use crate::state::{PlayerState, Resources, Troop, Unit, UnitId, Wounded};
+use crate::state::{
+    Building, BuildingId, PlayerState, Resources, Training, Troop, Unit, UnitId, Wounded,
+};
 
 /// One island action a player asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +26,14 @@ pub enum Command {
     Heal { unit: UnitId },
     /// Put a unit from the reserve onto a free tile.
     PlaceFromReserve { unit: UnitId, x: u8, y: u8 },
+    /// Start a new building with its corner on a tile.
+    Build { kind: BuildingKind, x: u8, y: u8 },
+    /// Start raising a building by one level.
+    Upgrade { building: BuildingId },
+    /// Move a building to free tiles.
+    MoveBuilding { building: BuildingId, x: u8, y: u8 },
+    /// Start training one unit. It joins the reserve when done.
+    Train { branch: Branch, level: u8 },
 }
 
 /// Why a command was refused. Nothing changes when one is.
@@ -41,6 +51,16 @@ pub enum RuleError {
     ForceTooLarge,
     AlreadyHealing,
     NotEnoughResources,
+    BuildingNotFound,
+    HqRequired,
+    BuildingLimit,
+    BuilderBusy,
+    MaxLevel,
+    HqLevelTooLow,
+    PlayerLevelTooLow,
+    TrainingBuildingRequired,
+    TrainingFull,
+    LevelNotTrainable,
 }
 
 impl RuleError {
@@ -59,6 +79,16 @@ impl RuleError {
             RuleError::ForceTooLarge => "force_too_large",
             RuleError::AlreadyHealing => "already_healing",
             RuleError::NotEnoughResources => "not_enough_resources",
+            RuleError::BuildingNotFound => "building_not_found",
+            RuleError::HqRequired => "hq_required",
+            RuleError::BuildingLimit => "building_limit",
+            RuleError::BuilderBusy => "builder_busy",
+            RuleError::MaxLevel => "max_level",
+            RuleError::HqLevelTooLow => "hq_level_too_low",
+            RuleError::PlayerLevelTooLow => "player_level_too_low",
+            RuleError::TrainingBuildingRequired => "training_building_required",
+            RuleError::TrainingFull => "training_full",
+            RuleError::LevelNotTrainable => "level_not_trainable",
         }
     }
 }
@@ -78,6 +108,16 @@ impl std::fmt::Display for RuleError {
             RuleError::ForceTooLarge => "That is more units than one force can hold.",
             RuleError::AlreadyHealing => "That unit is already being healed.",
             RuleError::NotEnoughResources => "You do not have enough resources.",
+            RuleError::BuildingNotFound => "That building is not there any more.",
+            RuleError::HqRequired => "Build the HQ first.",
+            RuleError::BuildingLimit => "You cannot have more buildings of that kind yet.",
+            RuleError::BuilderBusy => "Another building is still under construction.",
+            RuleError::MaxLevel => "That building is at its highest level.",
+            RuleError::HqLevelTooLow => "Upgrade the HQ first.",
+            RuleError::PlayerLevelTooLow => "Your player level is too low for that.",
+            RuleError::TrainingBuildingRequired => "There is no building to train that unit in.",
+            RuleError::TrainingFull => "Every training place is taken.",
+            RuleError::LevelNotTrainable => "Units of that level cannot be trained yet.",
         })
     }
 }
@@ -98,8 +138,9 @@ pub struct Battle {
     pub dead: u32,
 }
 
-/// Completes every timer that is due at `now`: defeated camps come back and
-/// healed units join the reserve. Returns whether anything changed.
+/// Completes every timer that is due at `now`: defeated camps come back,
+/// healed and trained units join the reserve, and a building gains its
+/// level. Returns whether anything changed.
 pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) -> bool {
     let mut changed = false;
     let player_level = i64::from(state.level(config));
@@ -118,7 +159,48 @@ pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) 
         changed = true;
     }
     state.wounded.retain(|wounded| !healed(wounded));
+
+    for job in state.training.iter().filter(|job| job.done_at <= now) {
+        state.reserve.push(job.troop);
+        changed = true;
+    }
+    state.training.retain(|job| job.done_at > now);
+
+    let mut hq_finished = false;
+    for building in &mut state.buildings {
+        if building.busy_until.is_some_and(|at| at <= now) {
+            building.level += 1;
+            building.busy_until = None;
+            hq_finished |= building.kind == BuildingKind::Hq;
+            changed = true;
+        }
+    }
+    if hq_finished {
+        grow_grid(state, config);
+    }
     changed
+}
+
+/// Makes the grid as large as the HQ level allows. Everything moves with
+/// it so the island stays centred on what was already there.
+fn grow_grid(state: &mut PlayerState, config: &GameConfig) {
+    let Some(hq) = config.buildings.hq_level(state.hq_level()) else {
+        return;
+    };
+    if hq.grid_size <= state.grid_size {
+        return;
+    }
+    let shift = (hq.grid_size - state.grid_size) / 2;
+    state.grid_size = hq.grid_size;
+    for unit in &mut state.units {
+        (unit.x, unit.y) = (unit.x + shift, unit.y + shift);
+    }
+    for camp in &mut state.camps {
+        (camp.x, camp.y) = (camp.x + shift, camp.y + shift);
+    }
+    for building in &mut state.buildings {
+        (building.x, building.y) = (building.x + shift, building.y + shift);
+    }
 }
 
 /// Validates and performs one command on a settled state. On error the state
@@ -138,6 +220,10 @@ pub fn apply(
         }
         Command::Heal { unit } => heal(state, config, unit, now)?,
         Command::PlaceFromReserve { unit, x, y } => place_from_reserve(state, unit, x, y)?,
+        Command::Build { kind, x, y } => build(state, config, kind, x, y, now)?,
+        Command::Upgrade { building } => upgrade(state, config, building, now)?,
+        Command::MoveBuilding { building, x, y } => move_building(state, building, x, y)?,
+        Command::Train { branch, level } => train(state, config, branch, level, now)?,
     }
     Ok(None)
 }
@@ -239,6 +325,158 @@ fn heal(
     state.resources.pay(&cost);
     let seconds = config.healing.seconds(&config.training, branch, level);
     state.wounded[index].healing_until = Some(now + Duration::seconds(seconds));
+    Ok(())
+}
+
+fn check_area(
+    state: &PlayerState,
+    x: u8,
+    y: u8,
+    size: u8,
+    moving: Option<BuildingId>,
+) -> Result<(), RuleError> {
+    let end = |start: u8| u16::from(start) + u16::from(size);
+    if end(x) > u16::from(state.grid_size) || end(y) > u16::from(state.grid_size) {
+        Err(RuleError::OutOfBounds)
+    } else if !state.area_free(x, y, size, moving) {
+        Err(RuleError::TileOccupied)
+    } else {
+        Ok(())
+    }
+}
+
+/// Checks everything about raising a building of `kind` to `level` except
+/// its place, takes the price, and returns when the work is done.
+fn start_construction(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    kind: BuildingKind,
+    level: u8,
+    now: DateTime<Utc>,
+) -> Result<DateTime<Utc>, RuleError> {
+    let buildings = &config.buildings;
+    if kind == BuildingKind::Hq {
+        let hq = buildings.hq_level(level).ok_or(RuleError::MaxLevel)?;
+        if state.level(config) < hq.min_player_level {
+            return Err(RuleError::PlayerLevelTooLow);
+        }
+    } else if state.hq_level() == 0 {
+        return Err(RuleError::HqRequired);
+    } else if level > state.hq_level() {
+        return Err(RuleError::HqLevelTooLow);
+    }
+    if state.construction().is_some() {
+        return Err(RuleError::BuilderBusy);
+    }
+    let cost = buildings.cost(kind, level);
+    let tools = buildings.build_tools(kind, level);
+    if !state.resources.can_pay(&cost) || state.resources.build_tools < tools {
+        return Err(RuleError::NotEnoughResources);
+    }
+    state.resources.pay(&cost);
+    state.resources.build_tools -= tools;
+    Ok(now + Duration::seconds(buildings.seconds(kind, level)))
+}
+
+fn build(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    kind: BuildingKind,
+    x: u8,
+    y: u8,
+    now: DateTime<Utc>,
+) -> Result<(), RuleError> {
+    let allowed = match kind {
+        BuildingKind::Hq | BuildingKind::Camp => 1,
+        BuildingKind::Barracks => {
+            let hq = config.buildings.hq_level(state.hq_level());
+            hq.map_or(0, |hq| usize::from(hq.capacity_buildings))
+        }
+    };
+    let owned = state.buildings.iter().filter(|b| b.kind == kind).count();
+    if kind != BuildingKind::Hq && state.hq_level() == 0 {
+        return Err(RuleError::HqRequired);
+    }
+    if owned >= allowed {
+        return Err(RuleError::BuildingLimit);
+    }
+    let size = config.buildings.spec(kind).size;
+    check_area(state, x, y, size, None)?;
+    let done = start_construction(state, config, kind, 1, now)?;
+    state.buildings.push(Building {
+        id: state.next_building_id,
+        kind,
+        level: 0,
+        size,
+        x,
+        y,
+        busy_until: Some(done),
+    });
+    state.next_building_id += 1;
+    Ok(())
+}
+
+fn upgrade(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    id: BuildingId,
+    now: DateTime<Utc>,
+) -> Result<(), RuleError> {
+    let building = *state.building(id).ok_or(RuleError::BuildingNotFound)?;
+    let level = building.level.checked_add(1).ok_or(RuleError::MaxLevel)?;
+    let done = start_construction(state, config, building.kind, level, now)?;
+    for building in &mut state.buildings {
+        if building.id == id {
+            building.busy_until = Some(done);
+        }
+    }
+    Ok(())
+}
+
+fn move_building(state: &mut PlayerState, id: BuildingId, x: u8, y: u8) -> Result<(), RuleError> {
+    let building = *state.building(id).ok_or(RuleError::BuildingNotFound)?;
+    check_area(state, x, y, building.size, Some(id))?;
+    for building in &mut state.buildings {
+        if building.id == id {
+            (building.x, building.y) = (x, y);
+        }
+    }
+    Ok(())
+}
+
+fn train(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    branch: Branch,
+    level: u8,
+    now: DateTime<Utc>,
+) -> Result<(), RuleError> {
+    let slots = state.training_slots(branch);
+    if slots == 0 {
+        return Err(RuleError::TrainingBuildingRequired);
+    }
+    if level == 0 || level > state.trainable_level(config, branch) {
+        return Err(RuleError::LevelNotTrainable);
+    }
+    if state.training_count(branch) >= slots {
+        return Err(RuleError::TrainingFull);
+    }
+    let cost = config.training.cost(branch, level);
+    if !state.resources.can_pay(&cost) {
+        return Err(RuleError::NotEnoughResources);
+    }
+    state.resources.pay(&cost);
+    let seconds = config.training.seconds(branch, level).ceil() as i64;
+    state.training.push(Training {
+        troop: Troop {
+            id: state.next_unit_id,
+            branch,
+            level,
+            special: false,
+        },
+        done_at: now + Duration::seconds(seconds),
+    });
+    state.next_unit_id += 1;
     Ok(())
 }
 
@@ -962,5 +1200,353 @@ mod tests {
             assert_eq!(serde_json::to_string(&command).unwrap(), json);
             assert_eq!(serde_json::from_str::<Command>(json).unwrap(), command);
         }
+    }
+    // --- Buildings and training --------------------------------------------------
+
+    fn rich(state: &mut PlayerState) {
+        state.resources.gold = 1_000_000;
+        state.resources.food = 1_000_000;
+        state.resources.oil = 1_000_000;
+        state.resources.build_tools = 1_000;
+        state.xp = 1_000_000;
+    }
+
+    fn later(seconds: i64) -> DateTime<Utc> {
+        now() + Duration::seconds(seconds)
+    }
+
+    /// Starts a building at `at` and lets it finish. Returns its id.
+    fn built(
+        state: &mut PlayerState,
+        config: &GameConfig,
+        kind: BuildingKind,
+        (x, y): (u8, u8),
+        at: DateTime<Utc>,
+    ) -> BuildingId {
+        apply(state, config, &Command::Build { kind, x, y }, at, 1).unwrap();
+        let done = state.construction().unwrap().busy_until.unwrap();
+        assert!(settle(state, config, done));
+        state.buildings.last().unwrap().id
+    }
+
+    #[test]
+    fn the_hq_costs_resources_takes_time_and_then_grows_the_island() {
+        let (mut state, config) = setup();
+        let build = Command::Build {
+            kind: BuildingKind::Hq,
+            x: 0,
+            y: 3,
+        };
+        assert_eq!(
+            refusal(&state, &config, build.clone()),
+            Some(RuleError::PlayerLevelTooLow)
+        );
+        state.xp = 30;
+        assert_eq!(
+            refusal(&state, &config, build.clone()),
+            Some(RuleError::NotEnoughResources)
+        );
+        state.resources.gold = 200;
+        state.resources.oil = 50;
+        let unit = state.units[0];
+        let camp = state.camps[0];
+        run(&mut state, &config, build).unwrap();
+
+        // Paid for, standing on its tiles, but not yet an HQ.
+        assert_eq!((state.resources.gold, state.resources.oil), (50, 10));
+        assert_eq!(state.hq_level(), 0);
+        assert!(!state.tile_free(1, 4) && state.tile_free(2, 4));
+        assert_eq!(state.next_timer(), Some(later(60)));
+        assert!(!settle(&mut state, &config, later(59)));
+        assert_eq!((state.grid_size, state.force_size(&config)), (12, 8));
+
+        assert!(settle(&mut state, &config, later(60)));
+        assert_eq!(state.hq_level(), 1);
+        assert_eq!((state.grid_size, state.force_size(&config)), (14, 10));
+        // Everything moved one tile inwards with the larger grid.
+        assert_eq!(state.unit(unit.id).unwrap().x, unit.x + 1);
+        assert_eq!(
+            (state.camps[0].x, state.camps[0].y),
+            (camp.x + 1, camp.y + 1)
+        );
+        assert_eq!((state.buildings[0].x, state.buildings[0].y), (1, 4));
+        assert_eq!(state.next_timer(), None);
+    }
+
+    #[test]
+    fn buildings_need_free_tiles_inside_the_island() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        let hq = |x, y| Command::Build {
+            kind: BuildingKind::Hq,
+            x,
+            y,
+        };
+        // The HQ covers two tiles each way.
+        assert_eq!(
+            refusal(&state, &config, hq(11, 5)),
+            Some(RuleError::OutOfBounds)
+        );
+        assert_eq!(
+            refusal(&state, &config, hq(255, 255)),
+            Some(RuleError::OutOfBounds)
+        );
+        let unit = state.units[0];
+        assert_eq!(
+            refusal(&state, &config, hq(unit.x - 1, unit.y - 1)),
+            Some(RuleError::TileOccupied)
+        );
+        let camp = state.camps[0];
+        assert_eq!(
+            refusal(&state, &config, hq(camp.x, camp.y)),
+            Some(RuleError::TileOccupied)
+        );
+
+        let id = built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        // Units cannot move onto a building, and it can move to free tiles,
+        // overlapping only itself.
+        let unit = state.units[0].id;
+        assert_eq!(
+            refusal(&state, &config, Command::Move { unit, x: 2, y: 5 }),
+            Some(RuleError::TileOccupied)
+        );
+        let moved = |x, y| Command::MoveBuilding { building: id, x, y };
+        assert_eq!(
+            refusal(&state, &config, moved(13, 0)),
+            Some(RuleError::OutOfBounds)
+        );
+        assert_eq!(
+            refusal(
+                &state,
+                &config,
+                Command::MoveBuilding {
+                    building: 99,
+                    x: 0,
+                    y: 0
+                }
+            ),
+            Some(RuleError::BuildingNotFound)
+        );
+        run(&mut state, &config, moved(2, 4)).unwrap();
+        assert_eq!((state.buildings[0].x, state.buildings[0].y), (2, 4));
+    }
+
+    #[test]
+    fn the_hq_gates_every_other_building() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        let build = |kind, x, y| Command::Build { kind, x, y };
+        assert_eq!(
+            refusal(&state, &config, build(BuildingKind::Camp, 0, 3)),
+            Some(RuleError::HqRequired)
+        );
+        run(&mut state, &config, build(BuildingKind::Hq, 0, 3)).unwrap();
+        // Still under construction: not an HQ yet, and the builder is busy.
+        assert_eq!(
+            refusal(&state, &config, build(BuildingKind::Camp, 0, 6)),
+            Some(RuleError::HqRequired)
+        );
+        assert_eq!(
+            refusal(&state, &config, Command::Upgrade { building: 0 }),
+            Some(RuleError::BuilderBusy)
+        );
+        settle(&mut state, &config, later(60));
+        assert_eq!(
+            refusal(&state, &config, build(BuildingKind::Hq, 8, 0)),
+            Some(RuleError::BuildingLimit)
+        );
+
+        let camp = built(&mut state, &config, BuildingKind::Camp, (0, 7), later(60));
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 10),
+            later(200),
+        );
+        assert_eq!(
+            refusal(&state, &config, build(BuildingKind::Camp, 3, 0)),
+            Some(RuleError::BuildingLimit)
+        );
+        // HQ level 1 allows one Barracks, and no building above level 1.
+        assert_eq!(
+            refusal(&state, &config, build(BuildingKind::Barracks, 3, 0)),
+            Some(RuleError::BuildingLimit)
+        );
+        assert_eq!(
+            refusal(&state, &config, Command::Upgrade { building: camp }),
+            Some(RuleError::HqLevelTooLow)
+        );
+        assert_eq!(
+            refusal(&state, &config, Command::Upgrade { building: 99 }),
+            Some(RuleError::BuildingNotFound)
+        );
+    }
+
+    #[test]
+    fn upgrades_cost_build_tools_and_need_the_player_level() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        let hq = built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        let upgrade = Command::Upgrade { building: hq };
+
+        state.xp = 30; // level 2; HQ level 2 needs level 4
+        assert_eq!(
+            refusal(&state, &config, upgrade.clone()),
+            Some(RuleError::PlayerLevelTooLow)
+        );
+        state.xp = 160;
+        state.resources.build_tools = 1;
+        assert_eq!(
+            refusal(&state, &config, upgrade.clone()),
+            Some(RuleError::NotEnoughResources)
+        );
+        state.resources.build_tools = 2;
+        let gold = state.resources.gold;
+        apply(&mut state, &config, &upgrade, later(100), 1).unwrap();
+        assert_eq!(state.resources.build_tools, 0);
+        assert_eq!(state.resources.gold, gold - 300);
+        // It keeps working at its old level until the upgrade is done.
+        assert_eq!(state.hq_level(), 1);
+        settle(&mut state, &config, later(100 + 120));
+        assert_eq!((state.hq_level(), state.grid_size), (2, 16));
+
+        // The table ends at level 10.
+        rich(&mut state);
+        for building in &mut state.buildings {
+            building.level = 10;
+        }
+        assert_eq!(refusal(&state, &config, upgrade), Some(RuleError::MaxLevel));
+    }
+
+    #[test]
+    fn the_camp_raises_the_level_cap() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        assert_eq!(state.level_cap(&config, Branch::Army), 4);
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        built(&mut state, &config, BuildingKind::Camp, (1, 8), later(60));
+        assert_eq!(state.level_cap(&config, Branch::Army), 5);
+        assert_eq!(state.level_cap(&config, Branch::Navy), 4);
+
+        // Two level-4 units can now merge.
+        let (a, b) = (state.units[0].id, state.units[1].id);
+        for unit in &mut state.units[..2] {
+            unit.level = 4;
+        }
+        run(&mut state, &config, Command::Merge { from: a, to: b }).unwrap();
+        assert_eq!(state.unit(b).unwrap().level, 5);
+    }
+
+    #[test]
+    fn training_needs_a_barracks_a_free_place_and_the_price() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        let train = |branch, level| Command::Train { branch, level };
+        assert_eq!(
+            refusal(&state, &config, train(Branch::Army, 1)),
+            Some(RuleError::TrainingBuildingRequired)
+        );
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 6),
+            later(60),
+        );
+        let start = later(1_000);
+        let run_at =
+            |state: &mut PlayerState, command: Command| apply(state, &config, &command, start, 1);
+
+        // No navy buildings exist yet; levels run from 1 to the cap less 2.
+        assert_eq!(
+            run_at(&mut state, train(Branch::Navy, 1)),
+            Err(RuleError::TrainingBuildingRequired)
+        );
+        for level in [0, 3] {
+            assert_eq!(
+                run_at(&mut state, train(Branch::Army, level)),
+                Err(RuleError::LevelNotTrainable)
+            );
+        }
+        state.resources.food = 99;
+        assert_eq!(
+            run_at(&mut state, train(Branch::Army, 2)),
+            Err(RuleError::NotEnoughResources)
+        );
+        state.resources.food = 100;
+        let gold = state.resources.gold;
+        let next_id = state.next_unit_id;
+        run_at(&mut state, train(Branch::Army, 2)).unwrap();
+        assert_eq!(
+            (state.resources.food, state.resources.gold),
+            (0, gold - 100)
+        );
+
+        // One Barracks of level 1 trains one unit at a time.
+        state.resources.food = 1_000;
+        assert_eq!(
+            run_at(&mut state, train(Branch::Army, 1)),
+            Err(RuleError::TrainingFull)
+        );
+
+        // A level-2 soldier takes 120 seconds, then waits in the reserve.
+        let done = start + Duration::seconds(120);
+        assert_eq!(state.next_timer(), Some(done));
+        assert!(!settle(&mut state, &config, done - Duration::seconds(1)));
+        assert!(settle(&mut state, &config, done));
+        assert!(state.training.is_empty());
+        let troop = *state.reserve.last().unwrap();
+        assert_eq!(
+            (troop.id, troop.branch, troop.level),
+            (next_id, Branch::Army, 2)
+        );
+        apply(&mut state, &config, &train(Branch::Army, 1), done, 1).unwrap();
+    }
+
+    #[test]
+    fn everything_due_is_settled_at_once_however_late() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 6),
+            later(60),
+        );
+        let start = later(1_000);
+        let train = Command::Train {
+            branch: Branch::Army,
+            level: 1,
+        };
+        apply(&mut state, &config, &train, start, 1).unwrap();
+        let camp = Command::Build {
+            kind: BuildingKind::Camp,
+            x: 1,
+            y: 9,
+        };
+        apply(&mut state, &config, &camp, start, 1).unwrap();
+
+        // A month later, one settle finishes both.
+        assert!(settle(&mut state, &config, start + Duration::days(30)));
+        assert_eq!(state.reserve.len(), 1);
+        assert_eq!(state.built_levels(BuildingKind::Camp), 1);
+        assert_eq!(state.next_timer(), None);
+        assert!(!settle(&mut state, &config, start + Duration::days(31)));
+    }
+
+    #[test]
+    fn building_commands_survive_json() {
+        let command = Command::Build {
+            kind: BuildingKind::Hq,
+            x: 1,
+            y: 2,
+        };
+        let json = serde_json::to_string(&command).unwrap();
+        assert_eq!(json, r#"{"type":"build","kind":"hq","x":1,"y":2}"#);
+        assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), command);
     }
 }

@@ -131,13 +131,39 @@ Decisions made while building:
 | 3.11 | Client: resource bar, bandit camps, force picker, battle playback, reserve tray, wounded panel. | By hand: the M3 exit scenario. |
 | 3.12 | Bot: clear the island repeatedly; print resources and level over simulated hours. | The run completes; output is used for a first balance look. |
 
-## M4–M8 — Outline
+## M4 — HQ, buildings and training
+
+Status (2026-12-23): rules, server tests and the client are built. The exit check passes: `training_started_before_logging_out_is_done_at_the_next_login` starts a training job, logs out, moves the test clock a week, shows that the stored island was not touched, and finds the unit in the reserve at the next login.
+
+What was built:
+
+- Buildings in state and config: HQ, Camp and Barracks. Commands `build`, `upgrade`, `move_building` and `train`; `settle` finishes construction and training.
+- The HQ level sets the grid size, the force size, the highest level of other buildings and how many Barracks are allowed. Its own upgrade needs a player level.
+- The Camp's level adds to the army level cap; units can be trained at any level up to the cap less 2. Each Barracks level is one training place.
+- Client: a build menu in the corner window, a panel per building (upgrade, move, train), countdowns for construction and training.
+
+Decisions made while building:
+
+- **No tech tree yet, so the HQ alone unlocks the Camp and the Barracks.** Research will gate them in M5.
+- **Only the army can be trained.** The navy and air buildings come with M5; the rules already ask "which building caps or trains this branch", so adding them is config and one table.
+- A building covers a square of tiles (HQ and Camp 2×2, Barracks 1×1) and stores its own size, so a later config change does not reshape buildings that already stand.
+- When the HQ finishes a level the grid grows on all sides and everything shifts inwards, so the island stays centred. Bandit camps therefore end up away from the edge.
+- A building keeps working at its old level while it is upgraded. A building under first construction does nothing.
+- **The first construction of a building needs no build tools; upgrades do** (the design says both do). Build tools are a random drop, and needing one for the first HQ could block a new player on bad luck alone.
+- Building cost and time double with each level, like training.
+- Training has no waiting queue: a unit starts at once or is refused when every place is taken.
+- New fields in the stored island and the stored config have defaults, so M3 islands and configs keep working. No island reset this time.
+- The HQ's march slots (design table) are left for M6, where marches exist.
+- Checked by hand in the browser client: the build menu, placing the HQ with its outline, the construction countdown, the island growing to 14×14 when the HQ finished, a refusal for an occupied tile, building a Barracks, its panel (upgrade blocked until the HQ is upgraded) and starting a training job. Not checked by hand: the Camp, upgrades, moving a building, and the desktop build.
+- Known rough edges in the client: grid lines are drawn over building sprites; and a click that lands on a menu entry in the same frame as the pointer arrives there (a touch tap, or automation) is also taken as a click on the island, which cancels the placement just started. A mouse does not trigger it. Fix both when the client gets real art and touch input.
+- **Balance finding from the building bot:** in 8 simulated hours it reaches player level 15, HQ 4, Camp 4 and a level-8 unit, winning 102 of 102 fights and training 79 units. Food is the bottleneck (it ends each half hour near 0), while oil piles up past 11,000 because only buildings use it until the navy and air force exist. Look at food income and oil sinks again in M5.
+
+## M5–M8 — Outline
 
 Detailed when reached. The main pieces and the one check that matters most for each:
 
 | Milestone | Main pieces | Key check |
 |---|---|---|
-| M4 | Buildings in state and config; `Build`, `Upgrade`, `Train` rules; HQ gating and grid growth; timers in `settle`; build UI. | Offline completion proven with the test clock. |
 | M5 | Tech nodes in config; `Research`; generic branch pattern; counter triangle; `ConvertSpecial`; `HireHero`, `AssignHero`; tech tree screen. | The bot reaches every building and node from a new account. |
 | M6 | `world_objects`, `marches`; placement; populator; visibility; march loop; WebSocket hub; world view screen. | Restart-safe marches; a fog test that asserts nothing outside the radius is ever returned. |
 | M7 | Raid resolution with two-player locking; loot limits; shields; offline defence reports. | Two bots raid each other; concurrent raids on one target stay consistent. |

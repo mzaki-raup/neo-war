@@ -53,6 +53,9 @@ pub struct GameConfig {
     pub healing: HealingConfig,
     pub bandits: BanditConfig,
     pub progression: ProgressionConfig,
+    /// Absent in configs stored before buildings existed.
+    #[serde(default)]
+    pub buildings: BuildingsConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -252,6 +255,159 @@ impl ProgressionConfig {
     /// The player level that `xp` amounts to. Levels start at 1.
     pub fn level(&self, xp: u64) -> u32 {
         1 + self.level_xp.iter().filter(|needed| xp >= **needed).count() as u32
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildingKind {
+    Hq,
+    Camp,
+    Barracks,
+}
+
+impl BuildingKind {
+    pub const ALL: [BuildingKind; 3] =
+        [BuildingKind::Hq, BuildingKind::Camp, BuildingKind::Barracks];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BuildingKind::Hq => "HQ",
+            BuildingKind::Camp => "Camp",
+            BuildingKind::Barracks => "Barracks",
+        }
+    }
+
+    /// The building whose level raises the level cap of `branch`, once
+    /// that branch has one.
+    pub fn cap_of(branch: Branch) -> Option<BuildingKind> {
+        (branch == Branch::Army).then_some(BuildingKind::Camp)
+    }
+
+    /// The building that trains units of `branch`, once that branch has one.
+    pub fn capacity_of(branch: Branch) -> Option<BuildingKind> {
+        (branch == Branch::Army).then_some(BuildingKind::Barracks)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BuildingsConfig {
+    /// Cost and time are multiplied by this for each level above 1.
+    pub level_factor: f64,
+    /// What each HQ level gives; first entry for level 1. Its length is the
+    /// highest HQ level.
+    pub hq_levels: Vec<HqLevel>,
+    pub hq: BuildingSpec,
+    pub camp: BuildingSpec,
+    pub barracks: BuildingSpec,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HqLevel {
+    /// The player level needed to start building this HQ level.
+    pub min_player_level: u32,
+    /// Side of the island's grid at this HQ level.
+    pub grid_size: u8,
+    /// How many units one force may hold.
+    pub force_size: u16,
+    /// How many training buildings of each kind are allowed.
+    pub capacity_buildings: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildingSpec {
+    /// Side of the square of tiles it stands on.
+    pub size: u8,
+    /// Cost of level 1.
+    pub base_cost: Cost,
+    /// Build tools for an upgrade: this many for each level already built.
+    /// The first construction needs none.
+    pub build_tools: u64,
+    /// Seconds to build level 1.
+    pub base_seconds: u32,
+}
+
+impl BuildingsConfig {
+    pub fn spec(&self, kind: BuildingKind) -> &BuildingSpec {
+        match kind {
+            BuildingKind::Hq => &self.hq,
+            BuildingKind::Camp => &self.camp,
+            BuildingKind::Barracks => &self.barracks,
+        }
+    }
+
+    fn scale(&self, level: u8) -> f64 {
+        self.level_factor.powi(i32::from(level) - 1)
+    }
+
+    /// The price of building `kind` up to `level` from the level below.
+    pub fn cost(&self, kind: BuildingKind, level: u8) -> Cost {
+        let base = self.spec(kind).base_cost;
+        let scaled = |amount: u64| (amount as f64 * self.scale(level)).round() as u64;
+        Cost {
+            gold: scaled(base.gold),
+            food: scaled(base.food),
+            oil: scaled(base.oil),
+        }
+    }
+
+    pub fn build_tools(&self, kind: BuildingKind, level: u8) -> u64 {
+        self.spec(kind).build_tools * u64::from(level.saturating_sub(1))
+    }
+
+    pub fn seconds(&self, kind: BuildingKind, level: u8) -> i64 {
+        (f64::from(self.spec(kind).base_seconds) * self.scale(level)).ceil() as i64
+    }
+
+    /// What HQ `level` gives; nothing at level 0.
+    pub fn hq_level(&self, level: u8) -> Option<&HqLevel> {
+        self.hq_levels.get(usize::from(level).checked_sub(1)?)
+    }
+}
+
+impl Default for BuildingsConfig {
+    fn default() -> Self {
+        Self {
+            level_factor: 2.0,
+            hq_levels: (1..=10u8)
+                .map(|level| HqLevel {
+                    min_player_level: 2 * u32::from(level),
+                    grid_size: (12 + 2 * level).min(24),
+                    force_size: 8 + 2 * u16::from(level),
+                    capacity_buildings: level.div_ceil(2),
+                })
+                .collect(),
+            hq: BuildingSpec {
+                size: 2,
+                base_cost: Cost {
+                    gold: 150,
+                    food: 0,
+                    oil: 40,
+                },
+                build_tools: 2,
+                base_seconds: 60,
+            },
+            camp: BuildingSpec {
+                size: 2,
+                base_cost: Cost {
+                    gold: 100,
+                    food: 0,
+                    oil: 20,
+                },
+                build_tools: 1,
+                base_seconds: 45,
+            },
+            barracks: BuildingSpec {
+                size: 1,
+                base_cost: Cost {
+                    gold: 80,
+                    food: 0,
+                    oil: 20,
+                },
+                build_tools: 1,
+                base_seconds: 30,
+            },
+        }
     }
 }
 
@@ -486,6 +642,7 @@ impl Default for GameConfig {
                     7_000, 9_000, 11_500, 14_500, 18_000, 22_000,
                 ],
             },
+            buildings: BuildingsConfig::default(),
         }
     }
 }
@@ -544,6 +701,44 @@ impl GameConfig {
         self.validate_bandits()?;
         if !self.progression.level_xp.is_sorted_by(|a, b| a < b) {
             return Err("progression.level_xp must rise with every level".into());
+        }
+        self.validate_buildings()
+    }
+
+    fn validate_buildings(&self) -> Result<(), String> {
+        let buildings = &self.buildings;
+        if !(buildings.level_factor >= 1.0 && buildings.level_factor.is_finite()) {
+            return Err("buildings.level_factor must be at least 1".into());
+        }
+        if buildings.hq_levels.is_empty() || buildings.hq_levels.len() > 255 {
+            return Err("buildings.hq_levels needs between 1 and 255 levels".into());
+        }
+        let mut grid = self.grid.start_size;
+        for (index, level) in buildings.hq_levels.iter().enumerate() {
+            // Tiles are numbered with one byte, and the island is shifted to
+            // stay centred when it grows.
+            if level.grid_size < grid || level.grid_size > 64 {
+                return Err(format!(
+                    "buildings.hq_levels[{}].grid_size must not shrink and must be at most 64",
+                    index + 1
+                ));
+            }
+            grid = level.grid_size;
+            if level.force_size == 0 {
+                return Err(format!(
+                    "buildings.hq_levels[{}].force_size must be at least 1",
+                    index + 1
+                ));
+            }
+        }
+        for kind in BuildingKind::ALL {
+            let spec = buildings.spec(kind);
+            if spec.size == 0 || spec.size > self.grid.start_size {
+                return Err(format!("the {} must fit on the start grid", kind.name()));
+            }
+            if spec.base_seconds == 0 {
+                return Err(format!("building the {} must take time", kind.name()));
+            }
         }
         Ok(())
     }
@@ -698,6 +893,52 @@ mod tests {
         let mut config = GameConfig::default();
         config.start.units[0].level = 5;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn a_config_stored_before_buildings_existed_still_loads() {
+        let mut json = serde_json::to_value(GameConfig::default()).unwrap();
+        json.as_object_mut().unwrap().remove("buildings");
+        let config: GameConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(config, GameConfig::default());
+    }
+
+    #[test]
+    fn the_buildings_section_is_validated() {
+        type Breaker = (&'static str, fn(&mut GameConfig));
+        let breakers: [Breaker; 7] = [
+            ("factor", |c| c.buildings.level_factor = 0.5),
+            ("no hq levels", |c| c.buildings.hq_levels.clear()),
+            ("shrinking grid", |c| {
+                c.buildings.hq_levels[1].grid_size = 12
+            }),
+            ("huge grid", |c| c.buildings.hq_levels[9].grid_size = 65),
+            ("empty force", |c| c.buildings.hq_levels[0].force_size = 0),
+            ("no footprint", |c| c.buildings.camp.size = 0),
+            ("instant building", |c| {
+                c.buildings.barracks.base_seconds = 0
+            }),
+        ];
+        for (name, breaker) in breakers {
+            let mut config = GameConfig::default();
+            breaker(&mut config);
+            assert!(config.validate().is_err(), "{name} was accepted");
+        }
+    }
+
+    #[test]
+    fn building_prices_double_with_each_level_and_the_first_needs_no_tools() {
+        let buildings = GameConfig::default().buildings;
+        let hq = BuildingKind::Hq;
+        assert_eq!(buildings.cost(hq, 1).gold, 150);
+        assert_eq!(buildings.cost(hq, 3).gold, 600);
+        assert_eq!(buildings.seconds(hq, 3), 240);
+        assert_eq!(buildings.build_tools(hq, 1), 0);
+        assert_eq!(buildings.build_tools(hq, 3), 4);
+        assert_eq!(buildings.hq_level(0), None);
+        assert_eq!(buildings.hq_level(1).unwrap().grid_size, 14);
+        assert_eq!(buildings.hq_level(6).unwrap().grid_size, 24);
+        assert_eq!(buildings.hq_level(10).unwrap().grid_size, 24);
     }
 
     /// Each closure breaks one thing in a valid config.

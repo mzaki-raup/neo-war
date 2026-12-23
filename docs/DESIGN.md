@@ -91,7 +91,7 @@ Newly trained and newly healed units go to the reserve, an off-grid pool. The pl
 
 ## 4. Buildings
 
-Building and upgrading cost gold, oil and build tools, and take time. One building is constructed or upgraded at a time. Every building's level is limited by the HQ level.
+Building and upgrading cost gold and oil and take time; upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). One building is constructed or upgraded at a time. Every building's level is limited by the HQ level.
 
 | Building | Effect of its level |
 |---|---|

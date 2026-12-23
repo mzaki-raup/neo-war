@@ -35,6 +35,10 @@ then the fix.
 - **Forgejo runs `.github/workflows/` when there is no `.forgejo/workflows/`.**
   The GitHub workflow therefore also ran, and failed, on the Forgejo runner.
   Forgejo now has its own workflow; the two are kept in step by hand.
+- **`on: push:` with only `tags-ignore` never runs for a branch push.** The
+  first Forgejo workflow was pushed and nothing started. A push filter that
+  names only tags leaves branches unmatched; give it `branches: ['**']`.
+
 
 ## Rust and lints
 

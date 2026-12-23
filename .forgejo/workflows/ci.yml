@@ -10,7 +10,9 @@ name: CI
 # branch.
 on:
   push:
-    tags-ignore: ['v*']
+    # A branch filter is needed: with only a tag filter, a push to a branch
+    # does not start the workflow at all.
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 

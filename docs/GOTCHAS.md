@@ -1,0 +1,76 @@
+# Gotchas
+
+Every trap this project has already fallen into, so nobody falls into it
+twice. Read the section for your area before fixing a bug. Add an entry for
+each new mistake: a bold lead naming the trap, the symptom as it appeared,
+then the fix.
+
+## Local environment and database
+
+- **PostgreSQL on this machine answers on `localhost`, not `127.0.0.1`.**
+  Connections to `127.0.0.1` failed authentication while the same credentials
+  worked through `localhost`. `PG_HOST` in `db/.env` is `localhost`; keep it.
+- **`db/.env` had CRLF line endings.** Values read with `cut` carried a
+  trailing `\r` and the password was refused. Strip it when reading:
+  `tr -d '\r' < db/.env | grep '^NAME=' | cut -d= -f2-`.
+- **`psql` is not on `PATH`.** It is at
+  `C:\Program Files\PostgreSQL\18\bin\psql.exe`.
+
+## Build and tools
+
+- **`wasm-bindgen` is not on `PATH` after `cargo install`.**
+  `scripts/build-web.ps1` falls back to `~/.cargo/bin/wasm-bindgen.exe`. Its
+  version must match the `wasm-bindgen` version in `Cargo.lock`.
+- **A running server locks its own exe.** A rebuild fails with "Access is
+  denied" until the server started earlier is stopped.
+- **The browser shows the old client after a code change.** The server serves
+  `web/pkg`, which only `scripts/build-web.ps1` updates.
+
+## Rust and lints
+
+- **Clippy `type_complexity` on table-shaped test or default data.** A long
+  tuple type in a `let` fails `-D warnings`. Name it with a local `type`.
+- **Clippy `large_enum_variant` on client state enums.** Box the large
+  payloads.
+- **A closure that needs `&mut self` while a field of `self` is borrowed**
+  (egui screens). Clone the small value out first, or set a flag inside the
+  closure and act on it after.
+
+## Game client (Bevy and egui)
+
+- **Countdowns must use `Time<Real>`.** With the default game-frame `Time`,
+  countdowns ran slow whenever the browser throttled frames.
+- **A click on an egui button is also seen by the island in the same frame**
+  when the pointer arrives and clicks at once (a touch tap, or automation):
+  it cancels a placement that the button just started. A mouse does not
+  trigger it. Not fixed yet; noted in `docs/PLAN.md` under M4.
+- **Grid lines are drawn over building sprites.** Cosmetic; waits for real
+  art.
+
+## Driving the browser client from automation
+
+- **Typed keys are dropped until a frame is forced.** Click the field, take a
+  zoom or screenshot, then send the keys; check the field before submitting.
+- **Hover a button before clicking it**, for the same-frame reason above.
+- **A single wait is capped at 10 seconds.** Chain several for a longer one.
+
+## Patch scripts and text editing
+
+- **A snippet copied before `cargo fmt` may not match after it.** A patch
+  script aborted on a test line that formatting had reflowed. Assert every
+  snippet occurs exactly once and write the file only if all do, so a failed
+  run changes nothing.
+- **Python writes CRLF on Windows** unless the file is opened with
+  `newline='\n'`.
+
+## Testing
+
+- **`Option` fields of state moved out by a comparison in a test.** Compare by
+  reference (`as_ref()`), or the state cannot be used afterwards.
+
+## Stored state and config
+
+- **A config or island saved by an earlier build must still load.** Every new
+  field has needed `#[serde(default)]`; when building specs moved from named
+  fields to a map in M5, an M4 config fell back to the default table by the
+  same mechanism.

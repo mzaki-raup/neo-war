@@ -1,0 +1,155 @@
+# Neo War
+
+A persistent, real-time merge-strategy game written in Rust. You command an
+island: merge identical units into stronger ones, fight bandit camps for loot,
+build and upgrade a base, research a tech tree, and (from M6) march across a
+shared world map.
+
+The server decides everything. The clients — a game client for desktop and
+browser, and an admin client — send commands and show the state they get back.
+
+> **Status: in development.** Milestones M0–M5 of nine are built. There is no
+> world map or player-versus-player yet, and the art is placeholder squares.
+
+## What works today
+
+| | Milestone | What you can do |
+|---|---|---|
+| ✅ | M0 Foundation | Workspace, CI, server with a health check against PostgreSQL |
+| ✅ | M1 Accounts and admin | Log in from desktop or browser; one session per user; an admin creates and manages accounts |
+| ✅ | M2 Island and merge | See your island and merge units, every merge decided by the server |
+| ✅ | M3 Bandits, loot and config | Attack bandit camps, read the battle report, heal the wounded; the admin retunes the game live |
+| ✅ | M4 HQ, buildings and training | Build an HQ, Camp and Barracks; train units that finish while you are offline |
+| ✅ | M5 Tech tree and all branches | Research 18 tech nodes; navy and air force; Hospital and Repair Center; special forces; heroes |
+| ⬜ | M6 World map and PvE | A fogged world, marches on pirates, gathering |
+| ⬜ | M7 PvP | Raids between players, shields, offline defence |
+| ⬜ | M8 Hardening and release | Balance, deployment, backup and restore |
+
+Each milestone ends with an automated check. M5's is a bot that starts from a
+new account and, using only game commands, owns all 13 buildings and has
+researched all 18 tech nodes after about six simulated hours.
+
+## Screenshots
+
+Taken from the browser client at the end of M5. The squares are placeholders:
+green for your units (the number is the level), red for bandit camps, yellow
+for buildings.
+
+**The island** — units, bandit camps, the HQ and a Command Center.
+
+![The island at M5](docs/screenshots/m5-island.jpg)
+
+**Research** — every tech node with its effect, price and time.
+
+![The research window](docs/screenshots/m5-research.jpg)
+
+**Command Center** — hire heroes and choose who leads your attacks.
+
+![The Command Center panel](docs/screenshots/m5-command-center.jpg)
+
+**Attacking a bandit camp** — pick a force and see what it faces.
+
+![The attack window](docs/screenshots/m5-attack.jpg)
+
+## Layout
+
+| Crate | What it is |
+|---|---|
+| `crates/neowar-shared` | Game rules, state and config. Pure: time and random seed are arguments, so the client can preview a command and a battle report replays exactly. |
+| `crates/neowar-server` | The authoritative server: accounts, sessions, the command pipeline, storage, the admin API. Tokio, Axum, SQLx. |
+| `crates/neowar-client` | The game client, for desktop and for the browser (WebAssembly). Bevy and egui. |
+| `crates/neowar-admin` | The admin client: accounts, live game config with history and rollback, player inspector. eframe and egui. |
+| `crates/neowar-net` | HTTP for both clients, on desktop and in the browser. |
+
+`migrations/` holds the database schema, `web/` the page that hosts the browser
+client, `scripts/` the browser build, `docs/` the design.
+
+## Running it
+
+You need Rust (stable, edition 2024) and PostgreSQL.
+
+1. Create `db/.env` (it is git-ignored) with your database settings and the
+   first admin account:
+
+   ```
+   PG_HOST=localhost
+   PG_PORT=5432
+   POSTGRES_USER=...
+   POSTGRES_PASSWORD=...
+   POSTGRES_DB=neowar
+   NEOWAR_ADMIN_USERNAME=...
+   NEOWAR_ADMIN_PASSWORD=...
+   ```
+
+2. Start the server. It applies the migrations, creates the admin account on
+   first start and listens on `127.0.0.1:8080` (change with `NEOWAR_LISTEN`).
+
+   ```powershell
+   cargo run -p neowar-server
+   ```
+
+3. Play from the desktop:
+
+   ```powershell
+   cargo run -p neowar-client
+   ```
+
+   or build the browser client once and open <http://127.0.0.1:8080/>:
+
+   ```powershell
+   ./scripts/build-web.ps1
+   ```
+
+   The browser build needs `rustup target add wasm32-unknown-unknown` and the
+   `wasm-bindgen` CLI at the version in `Cargo.lock`. It takes about five
+   minutes.
+
+4. Manage accounts and tune the game with the admin client:
+
+   ```powershell
+   cargo run -p neowar-admin
+   ```
+
+The admin must change the bootstrap password at first login, and creates the
+player accounts; there is no self-registration.
+
+## Developing
+
+The definition of done is four commands, all green:
+
+```powershell
+cargo fmt --all --check
+```
+
+```powershell
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+```powershell
+cargo clippy -p neowar-client --target wasm32-unknown-unknown -- -D warnings
+```
+
+```powershell
+cargo test --workspace
+```
+
+The server tests need the PostgreSQL from `db/.env`; each test creates and
+uses its own database.
+
+## Documents
+
+| | |
+|---|---|
+| [docs/PROPOSAL.md](docs/PROPOSAL.md) | What the game is and why |
+| [docs/DESIGN.md](docs/DESIGN.md) | The game design |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the system is built |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | The milestones |
+| [docs/PLAN.md](docs/PLAN.md) | How each milestone was built, with decisions and findings |
+| [docs/GOTCHAS.md](docs/GOTCHAS.md) | Traps already found |
+
+`Ideas.md` and `Proposal.md` in this folder are the original notes the design
+grew from.
+
+## License
+
+[MIT](LICENSE)

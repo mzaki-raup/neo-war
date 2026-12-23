@@ -67,3 +67,49 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 ## Project-specific instructions: Neo War
+
+Neo War is a persistent real-time merge-strategy game: an authoritative server
+(`neowar-server`), a game client for desktop and browser (`neowar-client`), an
+admin client (`neowar-admin`), and two library crates (`neowar-shared` for
+rules, state and config; `neowar-net` for HTTP from both clients).
+
+The documents in `docs/` are the requirements: `PROPOSAL.md` (what and why),
+`DESIGN.md` (the game), `ARCHITECTURE.md` (the system), `ROADMAP.md` (the
+milestones M0–M8) and `PLAN.md` (how each milestone is built, with its status
+and the decisions made while building it). A change that forces a design
+change updates its document in the same commit.
+
+### Non-negotiables
+
+- **The server decides everything.** A client sends a command and shows the
+  state it gets back. A rule checked only in a client is not a rule.
+- **Game rules are pure and live in `neowar-shared`.** `settle`, `check` and
+  `apply` take the time and the seed as arguments; they never read a clock,
+  a random source, a file or the network. That is what lets the client preview
+  a command and a battle report replay exactly.
+- **Every number a designer might tune is in `GameConfig`**, not in code, and
+  is validated when a config is saved.
+- **New fields in stored state or config get `#[serde(default)]`**, so islands
+  and configs saved by an earlier build still load.
+- **One command, one transaction, one player row lock.** Timers are settled
+  lazily when a command or a read arrives, not by a background job.
+- **Passwords and tokens never reach a log, a document, a commit or chat.**
+  Local credentials live only in the git-ignored `db/.env`.
+- **Commit only when the owner asks.** Never push; there is no remote yet.
+
+### Where the rules are
+
+Read the one for what you are about to do:
+
+| File | Read it before you… |
+|---|---|
+| [.claude/rules/workflow.md](.claude/rules/workflow.md) | start a task or a milestone, or script an edit |
+| [.claude/rules/testing.md](.claude/rules/testing.md) | run the gate, write a test, or call something done |
+| [.claude/rules/build-and-run.md](.claude/rules/build-and-run.md) | build, run a server, or try the game in a browser |
+| [.claude/rules/security.md](.claude/rules/security.md) | touch accounts, sessions, admin routes, commands or credentials |
+| [docs/GOTCHAS.md](docs/GOTCHAS.md) | fix a bug or hit something odd: it may already be recorded |
+
+Commands: [`/gate`](.claude/commands/gate.md) runs the definition of done and
+reports; [`/milestone`](.claude/commands/milestone.md) starts, continues or
+finishes a milestone. The [`rust-reviewer`](.claude/agents/rust-reviewer.md)
+agent reviews a diff against the rules above.

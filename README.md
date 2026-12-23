@@ -26,8 +26,9 @@ browser, and an admin client — send commands and show the state they get back.
 | ⬜ | M8 Hardening and release | Balance, deployment, backup and restore |
 
 Each milestone ends with an automated check. M5's is a bot that starts from a
-new account and, using only game commands, owns all 13 buildings and has
-researched all 18 tech nodes after about six simulated hours.
+new account and, using only game commands, owns all 13 buildings, has
+researched all 18 tech nodes and fields a unit of every branch within a
+simulated day (usually three to twelve hours; every run differs).
 
 ## Screenshots
 

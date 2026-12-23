@@ -96,7 +96,7 @@ Last updated: 2026-12-23
 ## M5 — Tech tree and all branches
 > **Exit:** Research unlocks navy and air; hospital, repair, tech upgrades, special forces and heroes work.
 >
-> **Met 2026-12-23.** `a_bot_reaches_every_building_and_researches_every_node`: all 13 buildings and all 18 nodes after 6.1 simulated hours, 77 of 77 fights won.
+> **Met 2026-12-23.** `a_bot_reaches_every_building_and_researches_every_node`: all 13 buildings, all 18 nodes and a unit of every branch on the island. Every run differs, because the server draws a new seed per command: 20 of 20 runs passed, in 3.2 to 11.7 simulated hours against a limit of 24. The first version of this test passed locally by luck and failed in CI (BUG-0003).
 
 | Item | State | Notes |
 |---|---|---|

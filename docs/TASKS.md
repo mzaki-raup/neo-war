@@ -102,7 +102,7 @@ Refs: FEAT-0004
 ```
 Version : v0.0.2
 Features : FEAT-0011
-Bugs : BUG-0003
+Bugs : BUG-0004
 Change Request : CR-0003
 ```
 
@@ -229,6 +229,16 @@ that would otherwise be forgotten is listed here.
 - [ ] App: browser client — a building shows no lines across it
 - [ ] Docs: CHANGELOG · GOTCHAS
 - **Notes:** Found in M4. Cosmetic; may disappear with real art.
+
+### BUG-0003 · The M5 exit bot passed or failed by luck
+- **State:** Completed · **Milestone:** M5 · **Source:** the first GitHub CI run to reach the tests, 2026-12-23
+- [x] The bot goes on until a unit of every branch is on the island, instead of asserting it after stopping
+- [x] The bot trains a unit of any branch it has none of before spending on research, buildings and upgrades
+- [x] Test: the bot test itself, run 20 times in a row — 20 passed, 3.2 to 11.7 simulated hours
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — a test only
+- [x] Docs: CHECKLIST · README · GOTCHAS
+- **Notes:** Two faults in the test, none in the game. It stopped as soon as every building and node was done and then asserted a unit of every branch was on the island; when a navy or air building finished last, none was yet. With that fixed, about one run in three never finished: the bot spent every coin on research, upgrades and army training, and never had gold left for a first navy or air unit. Before both fixes, 6 of 19 local runs failed. The M4 bot test may share the pattern of asserting on a random outcome; not examined.
 
 ### CR-0001 · The login limit behind a reverse proxy
 - **State:** Pending · **Milestone:** M8

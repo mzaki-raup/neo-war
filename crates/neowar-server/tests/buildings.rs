@@ -7,7 +7,7 @@ use neowar_server::clock::Clock;
 use neowar_shared::config::{Branch, BuildingKind, GameConfig};
 use neowar_shared::protocol::Role;
 use neowar_shared::rules::{self, Command};
-use neowar_shared::state::{PlayerState, Resources, UnitId};
+use neowar_shared::state::{PlayerState, Resources, Troop, UnitId};
 
 /// A player who has beaten two camps (enough XP for the HQ) and was
 /// granted plenty of resources.
@@ -250,7 +250,8 @@ async fn attempt(
 /// minutes, using only game actions: place, merge, fight what can be beaten
 /// without losses, heal, research, build and upgrade whatever is allowed, and
 /// train the best unit of every branch there is a place for. It must own
-/// every building and have researched every tech node within a simulated day.
+/// every building, have researched every tech node and have a unit of every
+/// branch on the island within a simulated day.
 /// Run with `--nocapture` to see how the island grows.
 #[tokio::test]
 async fn a_bot_reaches_every_building_and_researches_every_node() {
@@ -312,6 +313,20 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
             attempt(&app, &bot, &config, &mut state, Command::Heal { unit }).await;
         }
 
+        // A branch with no unit at all comes before everything else that
+        // costs gold, or research and upgrades would take every coin.
+        for branch in Branch::ALL {
+            let has = |troop: &Troop| troop.branch == branch;
+            let owned = state.units.iter().any(|unit| unit.branch == branch)
+                || state.reserve.iter().any(has)
+                || state.wounded.iter().any(|wounded| has(&wounded.troop))
+                || state.training.iter().any(|training| has(&training.troop));
+            let train = Command::Train { branch, level: 1 };
+            if !owned && attempt(&app, &bot, &config, &mut state, train).await {
+                trained += 1;
+            }
+        }
+
         // Research first: unlocks are listed before upgrades. Then build
         // what is missing, then upgrade, the HQ before the others.
         for node in &config.tech.nodes {
@@ -351,7 +366,12 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
         let built = built.count();
         let nodes = config.tech.nodes.iter();
         let researched = nodes.filter(|node| state.tech_level(&node.id) > 0).count();
-        let done = built == kinds.len() && researched == config.tech.nodes.len();
+        // The last building to finish may be a navy or air one, so the bot
+        // goes on until a unit of every branch has been trained and placed.
+        let fielded = |branch| state.units.iter().any(|unit| unit.branch == branch);
+        let done = built == kinds.len()
+            && researched == config.tech.nodes.len()
+            && Branch::ALL.into_iter().all(fielded);
         if step % 12 == 0 || done {
             let r = state.resources;
             println!(
@@ -381,9 +401,5 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
 
     assert_eq!(wins, fights);
     let hours = finished_at.expect("the bot did not get everything within a simulated day");
-    println!("every building and every tech node after {hours:.1} hours");
-    for branch in Branch::ALL {
-        let owned = state.units.iter().any(|unit| unit.branch == branch);
-        assert!(owned, "no {branch:?} unit on the island");
-    }
+    println!("every building, tech node and branch after {hours:.1} hours");
 }

@@ -79,6 +79,15 @@ then the fix.
 
 ## Testing
 
+- **A bot test's outcome is random, so one green run proves little.** The
+  server draws a new seed for every command. The M5 exit bot passed locally
+  and failed in CI with "no Air unit on the island"; run 19 times it failed 6.
+  Run a bot test twenty times before trusting it, and make its goal something
+  the bot works towards, never something asserted after it stops.
+- **Running a bot test in a tight loop exhausts Windows' network ports.**
+  After about twenty runs every test failed with "Only one usage of each
+  socket address … (os error 10048)": each request opens a new connection.
+  It clears by itself in a couple of minutes; pause ten seconds between runs.
 - **`Option` fields of state moved out by a comparison in a test.** Compare by
   reference (`as_ref()`), or the state cannot be used afterwards.
 

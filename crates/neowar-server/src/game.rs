@@ -1,5 +1,5 @@
 //! The live game config, player state, and the command pipeline:
-//! lock the player's row, apply the rule, save.
+//! lock the player's row, settle its timers, apply the rule, save.
 
 use anyhow::Context;
 use axum::Json;
@@ -7,9 +7,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use neowar_shared::config::GameConfig;
-use neowar_shared::protocol::{ConfigResponse, StateResponse};
-use neowar_shared::rules::{self, Command};
-use neowar_shared::state::PlayerState;
+use neowar_shared::protocol::{ConfigResponse, ReportEntry, StateResponse};
+use neowar_shared::rules::{self, Battle, Command};
+use neowar_shared::state::{PlayerState, SCHEMA_VERSION};
 use sqlx::types::Json as Stored;
 use sqlx::{PgPool, Postgres, Transaction};
 
@@ -17,7 +17,10 @@ use crate::AppState;
 use crate::auth::Active;
 use crate::error::{ApiError, ApiResult};
 
-/// The config version in force, loaded once at startup.
+/// How many of a player's newest battle reports `GET /api/reports` returns.
+const REPORTS_LISTED: i64 = 50;
+
+/// One stored version of the game config.
 pub struct LiveConfig {
     pub version: i32,
     pub config: GameConfig,
@@ -37,11 +40,17 @@ impl LiveConfig {
         .execute(db)
         .await?;
 
-        let (version, Stored(config)): (i32, Stored<GameConfig>) = sqlx::query_as(
+        let (version, config): (i32, serde_json::Value) = sqlx::query_as(
             "SELECT version, config FROM game_configs ORDER BY version DESC LIMIT 1",
         )
         .fetch_one(db)
         .await?;
+        let config: GameConfig = serde_json::from_value(config).with_context(|| {
+            format!(
+                "stored game config version {version} does not fit this build; \
+                 delete the rows of game_configs to start again from the defaults"
+            )
+        })?;
         config
             .validate()
             .map_err(anyhow::Error::msg)
@@ -50,14 +59,15 @@ impl LiveConfig {
     }
 }
 
-/// Locks the player's row until the transaction ends and returns their state.
+/// Locks the player's row until the transaction ends and returns their
+/// state, settled at `now`, and whether it differs from what is stored.
 /// A user who has never played gets a new island first.
-async fn lock_state(
+pub async fn lock_state(
     tx: &mut Transaction<'_, Postgres>,
     user_id: i64,
     config: &GameConfig,
     now: DateTime<Utc>,
-) -> ApiResult<PlayerState> {
+) -> ApiResult<(PlayerState, bool)> {
     sqlx::query(
         "INSERT INTO players (user_id, state, updated_at) VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO NOTHING",
@@ -67,26 +77,54 @@ async fn lock_state(
     .bind(now)
     .execute(&mut **tx)
     .await?;
-    let Stored(state): Stored<PlayerState> =
+    let stored: serde_json::Value =
         sqlx::query_scalar("SELECT state FROM players WHERE user_id = $1 FOR UPDATE")
             .bind(user_id)
             .fetch_one(&mut **tx)
             .await?;
-    Ok(state)
+
+    // Before the first release, an island saved by an older build is
+    // replaced by a new one rather than converted.
+    let outdated = stored["schema_version"]
+        .as_u64()
+        .is_some_and(|version| version < u64::from(SCHEMA_VERSION));
+    let mut state = if outdated {
+        tracing::warn!("user {user_id}: island from an older build replaced by a new one");
+        PlayerState::new(config)
+    } else {
+        serde_json::from_value(stored).map_err(|error| {
+            tracing::error!("user {user_id}: stored state is unreadable: {error}");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Something went wrong on the server.",
+            )
+        })?
+    };
+    let settled = rules::settle(&mut state, config, now);
+    Ok((state, outdated || settled))
 }
 
-fn respond(state: &AppState, player: PlayerState) -> Json<StateResponse> {
-    Json(StateResponse {
-        state: player,
-        server_time: state.clock.now(),
-        config_version: state.config.version,
-    })
+pub async fn save_state(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: i64,
+    state: &PlayerState,
+    now: DateTime<Utc>,
+) -> ApiResult<()> {
+    sqlx::query("UPDATE players SET state = $1, updated_at = $2 WHERE user_id = $3")
+        .bind(Stored(state))
+        .bind(now)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 pub async fn config(State(state): State<AppState>, _: Active) -> Json<ConfigResponse> {
+    let live = state.config();
     Json(ConfigResponse {
-        version: state.config.version,
-        config: state.config.config.clone(),
+        version: live.version,
+        config: live.config.clone(),
     })
 }
 
@@ -94,10 +132,25 @@ pub async fn state(
     State(state): State<AppState>,
     Active(user): Active,
 ) -> ApiResult<Json<StateResponse>> {
+    let (live, now) = (state.config(), state.clock.now());
     let mut tx = state.db.begin().await?;
-    let player = lock_state(&mut tx, user.id, &state.config.config, state.clock.now()).await?;
+    let (player, changed) = lock_state(&mut tx, user.id, &live.config, now).await?;
+    if changed {
+        save_state(&mut tx, user.id, &player, now).await?;
+    }
     tx.commit().await?;
-    Ok(respond(&state, player))
+    Ok(Json(StateResponse {
+        state: player,
+        server_time: now,
+        config_version: live.version,
+        battle: None,
+    }))
+}
+
+fn random_seed() -> u64 {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).expect("the operating system provides randomness");
+    u64::from_le_bytes(bytes)
 }
 
 /// Applies one command. The row lock makes commands of one player run one
@@ -107,22 +160,56 @@ pub async fn command(
     Active(user): Active,
     Json(command): Json<Command>,
 ) -> ApiResult<Json<StateResponse>> {
-    let now = state.clock.now();
+    let (live, now) = (state.config(), state.clock.now());
     let mut tx = state.db.begin().await?;
-    let mut player = lock_state(&mut tx, user.id, &state.config.config, now).await?;
-    rules::apply(&mut player, &state.config.config, command).map_err(|error| {
-        ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            error.code(),
-            error.to_string(),
+    let (mut player, _) = lock_state(&mut tx, user.id, &live.config, now).await?;
+    let battle =
+        rules::apply(&mut player, &live.config, &command, now, random_seed()).map_err(|error| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                error.code(),
+                error.to_string(),
+            )
+        })?;
+    if let Some(battle) = &battle {
+        sqlx::query(
+            "INSERT INTO battle_reports (attacker_id, report, created_at) VALUES ($1, $2, $3)",
         )
-    })?;
-    sqlx::query("UPDATE players SET state = $1, updated_at = $2 WHERE user_id = $3")
-        .bind(Stored(&player))
-        .bind(now)
         .bind(user.id)
+        .bind(Stored(battle))
+        .bind(now)
         .execute(&mut *tx)
         .await?;
+    }
+    save_state(&mut tx, user.id, &player, now).await?;
     tx.commit().await?;
-    Ok(respond(&state, player))
+    Ok(Json(StateResponse {
+        state: player,
+        server_time: now,
+        config_version: live.version,
+        battle,
+    }))
+}
+
+/// The caller's battle reports, newest first.
+pub async fn reports(
+    State(state): State<AppState>,
+    Active(user): Active,
+) -> ApiResult<Json<Vec<ReportEntry>>> {
+    let rows: Vec<(i64, DateTime<Utc>, Stored<Battle>)> = sqlx::query_as(
+        "SELECT id, created_at, report FROM battle_reports
+         WHERE attacker_id = $1 ORDER BY id DESC LIMIT $2",
+    )
+    .bind(user.id)
+    .bind(REPORTS_LISTED)
+    .fetch_all(&state.db)
+    .await?;
+    let entries = rows
+        .into_iter()
+        .map(|(id, created_at, Stored(battle))| ReportEntry {
+            id,
+            created_at,
+            battle,
+        });
+    Ok(Json(entries.collect()))
 }

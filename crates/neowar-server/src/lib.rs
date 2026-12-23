@@ -7,10 +7,10 @@ pub mod rate_limit;
 pub mod settings;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::extract::State;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use neowar_shared::protocol::HealthResponse;
 use sqlx::PgPool;
@@ -28,19 +28,30 @@ pub struct AppState {
     pub db: PgPool,
     pub clock: Arc<dyn Clock>,
     pub login_limiter: Arc<LoginLimiter>,
-    pub config: Arc<LiveConfig>,
+    /// The config in force. Saving a new version swaps it; see [`AppState::config`].
+    live_config: Arc<RwLock<Arc<LiveConfig>>>,
 }
 
 impl AppState {
     /// Loads the live game config, storing the default one in an empty database.
     pub async fn load(db: PgPool, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
-        let config = Arc::new(LiveConfig::load(&db, clock.now()).await?);
+        let config = LiveConfig::load(&db, clock.now()).await?;
         Ok(Self {
             db,
             clock,
             login_limiter: Arc::default(),
-            config,
+            live_config: Arc::new(RwLock::new(Arc::new(config))),
         })
+    }
+
+    /// The config in force right now. A request keeps the one it started with.
+    pub fn config(&self) -> Arc<LiveConfig> {
+        self.live_config.read().unwrap().clone()
+    }
+
+    /// Puts a newly saved config in force for every request from now on.
+    pub fn set_config(&self, config: LiveConfig) {
+        *self.live_config.write().unwrap() = Arc::new(config);
     }
 }
 
@@ -54,11 +65,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/config", get(game::config))
         .route("/api/me/state", get(game::state))
         .route("/api/me/commands", post(game::command))
+        .route("/api/reports", get(game::reports))
         .route(
             "/api/admin/users",
             get(admin::list_users).post(admin::create_user),
         )
         .route("/api/admin/users/{id}", patch(admin::update_user))
+        .route("/api/admin/config", put(admin::save_config))
+        .route("/api/admin/config/history", get(admin::config_history))
+        .route("/api/admin/config/{version}", get(admin::config_version))
+        .route("/api/admin/players/{id}/state", get(admin::player_state))
+        .route("/api/admin/players/{id}/grant", post(admin::grant))
         // Everything else is the browser build of the game client, so the
         // page and the API share one origin.
         // The build script leaves a `.gz` next to the large game file; it is

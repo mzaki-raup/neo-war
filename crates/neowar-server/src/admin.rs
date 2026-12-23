@@ -3,11 +3,19 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use neowar_shared::protocol::{CreateUserRequest, UpdateUserRequest, UserInfo};
+use chrono::{DateTime, Utc};
+use neowar_shared::config::GameConfig;
+use neowar_shared::protocol::{
+    ConfigResponse, ConfigVersionInfo, CreateUserRequest, SaveConfigRequest, StateResponse,
+    UpdateUserRequest, UserInfo,
+};
+use neowar_shared::state::Resources;
+use sqlx::types::Json as Stored;
 
 use crate::AppState;
 use crate::auth::{Admin, User, check_password_strength, hash_password, normalize_username};
 use crate::error::{ApiError, ApiResult};
+use crate::game::{self, LiveConfig};
 
 pub async fn list_users(State(state): State<AppState>, _: Admin) -> ApiResult<Json<Vec<UserInfo>>> {
     let users: Vec<User> = sqlx::query_as(
@@ -97,4 +105,146 @@ pub async fn update_user(
     }
     tx.commit().await?;
     Ok(Json(user.info()))
+}
+
+// --- Game config -----------------------------------------------------------
+
+/// Every stored config version, newest first.
+pub async fn config_history(
+    State(state): State<AppState>,
+    _: Admin,
+) -> ApiResult<Json<Vec<ConfigVersionInfo>>> {
+    let rows: Vec<(i32, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT c.version, u.username, c.updated_at
+         FROM game_configs c LEFT JOIN users u ON u.id = c.updated_by
+         ORDER BY c.version DESC",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let history = rows
+        .into_iter()
+        .map(|(version, updated_by, updated_at)| ConfigVersionInfo {
+            version,
+            updated_by,
+            updated_at,
+        });
+    Ok(Json(history.collect()))
+}
+
+/// The content of one stored version, for looking at it or rolling back to it.
+pub async fn config_version(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(version): Path<i32>,
+) -> ApiResult<Json<ConfigResponse>> {
+    let config: Option<Stored<GameConfig>> =
+        sqlx::query_scalar("SELECT config FROM game_configs WHERE version = $1")
+            .bind(version)
+            .fetch_optional(&state.db)
+            .await?;
+    let Stored(config) = config.ok_or_else(not_found)?;
+    Ok(Json(ConfigResponse { version, config }))
+}
+
+/// Saves a new config version and puts it in force at once.
+pub async fn save_config(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Json(request): Json<SaveConfigRequest>,
+) -> ApiResult<Json<ConfigResponse>> {
+    request
+        .config
+        .validate()
+        .map_err(|problem| ApiError::invalid("invalid_config", problem))?;
+
+    // The insert only happens while `base_version` is still the newest; the
+    // primary key settles two saves racing from the same base.
+    let version = request.base_version + 1;
+    let inserted = sqlx::query(
+        "INSERT INTO game_configs (version, config, updated_by, updated_at)
+         SELECT $1, $2, $3, $4
+         WHERE (SELECT max(version) FROM game_configs) = $5
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(version)
+    .bind(Stored(&request.config))
+    .bind(admin.id)
+    .bind(state.clock.now())
+    .bind(request.base_version)
+    .execute(&state.db)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "config_conflict",
+            "Someone saved a newer config. Reload it and apply your change again.",
+        ));
+    }
+    state.set_config(LiveConfig {
+        version,
+        config: request.config.clone(),
+    });
+    Ok(Json(ConfigResponse {
+        version,
+        config: request.config,
+    }))
+}
+
+// --- Players ---------------------------------------------------------------
+
+fn not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "There is no such entry.",
+    )
+}
+
+/// Loads a player's island for an admin, adding `grant` to it if given.
+async fn inspect(
+    state: &AppState,
+    user_id: i64,
+    grant: Option<Resources>,
+) -> ApiResult<Json<StateResponse>> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await?;
+    if !exists {
+        return Err(not_found());
+    }
+    let (live, now) = (state.config(), state.clock.now());
+    let mut tx = state.db.begin().await?;
+    let (mut player, changed) = game::lock_state(&mut tx, user_id, &live.config, now).await?;
+    if let Some(grant) = &grant {
+        player.resources.add(grant);
+    }
+    if changed || grant.is_some() {
+        game::save_state(&mut tx, user_id, &player, now).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(StateResponse {
+        state: player,
+        server_time: now,
+        config_version: live.version,
+        battle: None,
+    }))
+}
+
+pub async fn player_state(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<StateResponse>> {
+    inspect(&state, id, None).await
+}
+
+/// Adds resources and items to a player, for testing and support.
+pub async fn grant(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<i64>,
+    Json(grant): Json<Resources>,
+) -> ApiResult<Json<StateResponse>> {
+    inspect(&state, id, Some(grant)).await
 }

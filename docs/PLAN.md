@@ -97,6 +97,25 @@ Decisions made while building:
 
 ## M3 — Bandits, loot and config
 
+Status (2026-12-23): 3.1–3.9 and 3.12 are done and covered by tests. 3.10 and 3.11 are built. Checked by hand in the browser client: camps on the grid, the attack panel, a won and a lost fight with their reports, healing with its countdown, the healed unit arriving in the reserve by itself, and placing it on a free tile. Not checked by hand: the admin client's new screens (they compile; the routes behind them are tested), and the desktop build of the game client.
+
+Decisions made while building:
+
+- `apply` now takes the time and a random seed, and `settle` exists. The server draws a fresh seed for every command and stores it in the battle report.
+- A bandit camp's respawn level is `player level + the slot's first level − 3`, kept within the defined bandit levels. On a new island the slots have levels 1–6, so the six camps always spread from two levels below the player to three above.
+- Bandit strength was set so that the start army (two level-4 units after merging) can clear a new island whatever the dice say; a test checks 200 different seeds.
+- **Balance finding from the bot (3.12):** after about six simulated hours the player reaches level 9, every camp is then level 7 or higher, and two level-4 units cannot beat any of them. Progress stops until units can be trained (M4). This is expected for M3 and should be looked at again once training exists.
+- Healing cost and time are a share (25%) of a unit's training cost and time. The training numbers are therefore in the config already, although training itself is M4.
+- The wounded pools hold 10 units each without buildings: one for army, one shared by navy and air.
+- "A marching unit cannot be picked" (3.4) has nothing to test until marches exist in M6. A unit in the reserve or wounded cannot be picked, and that is tested.
+- Player level is not stored; it is derived from XP and the config's XP table.
+- An island saved by an older build (lower `schema_version`) is replaced by a new island when it is next loaded. Acceptable before the first release only; revisit in M8.
+- The live config is swapped in memory on save. Clients notice through `config_version` in every state response and fetch the config again; the `ConfigChanged` push waits for the WebSocket.
+- Config JSON must be read with exact float parsing (`serde_json`'s `float_roundtrip`), or a stored battle report would not compare equal to its replay.
+- **Admin config editor (3.10):** the editor is the whole config as JSON text, checked on save, with history and "load an old version into the editor" for rollback. Typed forms per section were planned; the text editor covers every number with far less code. Revisit if editing JSON proves error-prone.
+- The client's countdowns use the real clock, not the game-frame clock, which falls behind when a browser throttles a tab.
+- **Client (3.11):** camps are red tiles with their level. Clicking one opens the attack panel with the bandit force and a force picker (the strongest units are pre-picked). The battle result is a round-by-round text report, not an animation. The reserve and the wounded are lists in the corner window; "Place" then a click on a free tile puts a reserve unit on the grid.
+
 | # | Task | Verify |
 |---|---|---|
 | 3.1 | Config: combat constants, loot tables, XP table, bandit settings, wounded ratios, healing cost. | `validate()` tests for each new section. |

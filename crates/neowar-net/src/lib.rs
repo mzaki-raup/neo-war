@@ -6,10 +6,12 @@ use std::sync::mpsc;
 
 use ehttp::{Method, Request};
 use neowar_shared::protocol::{
-    ChangePasswordRequest, ConfigResponse, CreateUserRequest, ErrorResponse, HealthResponse,
-    LoginRequest, LoginResponse, StateResponse, UpdateUserRequest, UserInfo,
+    ChangePasswordRequest, ConfigResponse, ConfigVersionInfo, CreateUserRequest, ErrorResponse,
+    HealthResponse, LoginRequest, LoginResponse, ReportEntry, SaveConfigRequest, StateResponse,
+    UpdateUserRequest, UserInfo,
 };
 use neowar_shared::rules::Command;
+use neowar_shared::state::Resources;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -124,6 +126,11 @@ impl Client {
         )
     }
 
+    /// The caller's battle reports, newest first.
+    pub async fn get_reports(&self) -> Result<Vec<ReportEntry>> {
+        self.get("/api/reports").await
+    }
+
     pub async fn list_users(&self) -> Result<Vec<UserInfo>> {
         self.get("/api/admin/users").await
     }
@@ -141,6 +148,41 @@ impl Client {
                 Method::PATCH,
                 &format!("/api/admin/users/{id}"),
                 Some(request),
+            )
+            .await?,
+        )
+    }
+
+    /// Every stored config version, newest first.
+    pub async fn config_history(&self) -> Result<Vec<ConfigVersionInfo>> {
+        self.get("/api/admin/config/history").await
+    }
+
+    /// The content of one stored config version.
+    pub async fn config_version(&self, version: i32) -> Result<ConfigResponse> {
+        self.get(&format!("/api/admin/config/{version}")).await
+    }
+
+    /// Saves a new config version, which takes effect at once.
+    pub async fn save_config(&self, request: &SaveConfigRequest) -> Result<ConfigResponse> {
+        parse(
+            self.send(Method::PUT, "/api/admin/config", Some(request))
+                .await?,
+        )
+    }
+
+    pub async fn player_state(&self, user_id: i64) -> Result<StateResponse> {
+        self.get(&format!("/api/admin/players/{user_id}/state"))
+            .await
+    }
+
+    /// Adds resources and items to a player.
+    pub async fn grant(&self, user_id: i64, grant: &Resources) -> Result<StateResponse> {
+        parse(
+            self.send(
+                Method::POST,
+                &format!("/api/admin/players/{user_id}/grant"),
+                Some(grant),
             )
             .await?,
         )

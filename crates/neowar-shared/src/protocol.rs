@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::config::GameConfig;
+use crate::rules::Battle;
 use crate::state::PlayerState;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -110,6 +111,35 @@ pub struct StateResponse {
     /// The config version the server applied. A client holding another
     /// version should fetch the config again.
     pub config_version: i32,
+    /// The fight this command caused, if it was an attack.
+    #[serde(default)]
+    pub battle: Option<Battle>,
+}
+
+/// One entry of `GET /api/reports`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReportEntry {
+    pub id: i64,
+    pub created_at: DateTime<Utc>,
+    pub battle: Battle,
+}
+
+/// One entry of `GET /api/admin/config/history`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConfigVersionInfo {
+    pub version: i32,
+    /// The admin who saved it; none for the built-in first version.
+    pub updated_by: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Body of `PUT /api/admin/config`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveConfigRequest {
+    /// The version this config was edited from. The save is refused if a
+    /// newer one exists, so two admins cannot overwrite each other.
+    pub base_version: i32,
+    pub config: GameConfig,
 }
 
 #[cfg(test)]

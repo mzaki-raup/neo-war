@@ -237,6 +237,9 @@ fn session_ui(
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
         });
+    if matches!(session.screen, Screen::Home) {
+        island.windows(ctx);
+    }
     island.pointer_over_ui = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     Ok(())
 }
@@ -310,16 +313,7 @@ fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island) {
             me.role.as_str()
         ));
     }
-    ui.label("Drag a unit onto an identical one to merge them.");
-    ui.label("Right-drag moves the view; the wheel zooms.");
-    ui.label(island.hover.as_deref().unwrap_or(" "));
-    if let Some(message) = &island.message {
-        ui.colored_label(ui.visuals().warn_fg_color, message);
-    }
-    if island.load_failed && ui.button("Try again").clicked() {
-        island.load_failed = false;
-        island.message = None;
-    }
+    island.summary(ui);
     if ui.button("Sign out").clicked() {
         session.sign_out();
     }

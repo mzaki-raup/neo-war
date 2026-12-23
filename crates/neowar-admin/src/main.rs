@@ -1,12 +1,17 @@
-//! Neo War admin client: sign in as an administrator and manage accounts.
+//! Neo War admin client: sign in as an administrator, manage accounts, edit
+//! the game config and inspect players.
+
+mod game;
 
 use std::sync::mpsc::Receiver;
 
 use eframe::egui;
 use neowar_net::{Client, Error};
 use neowar_shared::protocol::{
-    CreateUserRequest, LoginResponse, Role, UpdateUserRequest, UserInfo,
+    ConfigResponse, ConfigVersionInfo, CreateUserRequest, LoginResponse, Role, StateResponse,
+    UpdateUserRequest, UserInfo,
 };
+use neowar_shared::state::{PlayerState, Resources};
 
 fn main() -> eframe::Result {
     eframe::run_native(
@@ -22,8 +27,22 @@ enum Screen {
     Users,
 }
 
+/// The pages of the signed-in screen.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Accounts,
+    Config,
+    Player,
+}
+
 /// What a finished background call hands back to the user interface.
 enum Outcome {
+    /// The live config and the list of versions.
+    Config(Result<(ConfigResponse, Vec<ConfigVersionInfo>), Error>),
+    /// An old version, to put in the editor.
+    OldConfig(Result<ConfigResponse, Error>),
+    ConfigSaved(Result<ConfigResponse, Error>),
+    Player(Result<StateResponse, Error>),
     LoggedIn(Result<LoginResponse, Error>),
     PasswordChanged(Result<(), Error>),
     Users(Result<Vec<UserInfo>, Error>),
@@ -49,6 +68,19 @@ struct AdminApp {
     new_user: CreateUserRequest,
     /// The user whose password is being reset, and the new temporary password.
     reset: Option<(i64, String)>,
+
+    tab: Tab,
+    /// The newest config version the server has, once loaded.
+    live_version: Option<i32>,
+    /// The config being edited, as text.
+    config_text: String,
+    config_note: Option<String>,
+    history: Vec<ConfigVersionInfo>,
+    /// The player being inspected: who is asked for, then their state.
+    player: Option<(i64, PlayerState)>,
+    player_text: String,
+    inspecting: i64,
+    grant: Resources,
 }
 
 impl Default for AdminApp {
@@ -68,8 +100,21 @@ impl Default for AdminApp {
             users: Vec::new(),
             new_user: blank_user(),
             reset: None,
+            tab: Tab::Accounts,
+            live_version: None,
+            config_text: String::new(),
+            config_note: None,
+            history: Vec::new(),
+            player: None,
+            player_text: String::new(),
+            inspecting: 0,
+            grant: Resources::default(),
         }
     }
+}
+
+fn pretty(value: &impl serde::Serialize) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
 fn blank_user() -> CreateUserRequest {
@@ -96,7 +141,7 @@ impl eframe::App for AdminApp {
             ui.add_enabled_ui(self.pending.is_none(), |ui| match self.screen {
                 Screen::Login => self.login_screen(ui),
                 Screen::ChangePassword => self.change_password_screen(ui),
-                Screen::Users => self.users_screen(ui),
+                Screen::Users => self.signed_in_screen(ui),
             });
             if self.pending.is_some() {
                 ui.spinner();
@@ -175,7 +220,29 @@ impl AdminApp {
                 self.reset = None;
                 self.load_users();
             }
-            Outcome::LoggedIn(Err(error))
+            Outcome::Config(Ok((live, history))) => {
+                self.live_version = Some(live.version);
+                self.config_text = pretty(&live.config);
+                self.config_note = Some(format!("Editing version {}.", live.version));
+                self.history = history;
+            }
+            Outcome::OldConfig(Ok(old)) => {
+                self.config_text = pretty(&old.config);
+                self.config_note = Some(format!(
+                    "Editing a copy of version {}. Save to make it the live version.",
+                    old.version
+                ));
+            }
+            Outcome::ConfigSaved(Ok(_)) => self.load_config(),
+            Outcome::Player(Ok(response)) => {
+                self.player_text = pretty(&response.state);
+                self.player = Some((self.inspecting, response.state));
+            }
+            Outcome::Config(Err(error))
+            | Outcome::OldConfig(Err(error))
+            | Outcome::ConfigSaved(Err(error))
+            | Outcome::Player(Err(error))
+            | Outcome::LoggedIn(Err(error))
             | Outcome::PasswordChanged(Err(error))
             | Outcome::Users(Err(error))
             | Outcome::UserSaved(Err(error)) => self.error = Some(error.to_string()),
@@ -238,23 +305,39 @@ impl AdminApp {
         });
     }
 
-    fn users_screen(&mut self, ui: &mut egui::Ui) {
-        let my_id = self.me.as_ref().map(|me| me.id);
+    fn signed_in_screen(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if let Some(me) = &self.me {
                 ui.label(format!("Signed in as {}", me.username));
             }
-            if ui.button("Refresh").clicked() {
-                self.load_users();
+            let before = self.tab;
+            ui.selectable_value(&mut self.tab, Tab::Accounts, "Accounts");
+            ui.selectable_value(&mut self.tab, Tab::Config, "Game config");
+            ui.selectable_value(&mut self.tab, Tab::Player, "Player");
+            if self.tab == Tab::Config && before != Tab::Config && self.live_version.is_none() {
+                self.load_config();
             }
             if ui.button("Sign out").clicked() {
                 self.sign_out();
             }
         });
         ui.separator();
+        match self.tab {
+            Tab::Accounts => self.users_screen(ui),
+            Tab::Config => self.config_screen(ui),
+            Tab::Player => self.player_screen(ui),
+        }
+    }
+
+    fn users_screen(&mut self, ui: &mut egui::Ui) {
+        let my_id = self.me.as_ref().map(|me| me.id);
+        if ui.button("Refresh").clicked() {
+            self.load_users();
+        }
 
         // Collected here and applied after the table, which borrows `self.users`.
         let mut update: Option<(i64, UpdateUserRequest)> = None;
+        let mut inspect = None;
         egui::Grid::new("users")
             .num_columns(5)
             .striped(true)
@@ -300,6 +383,9 @@ impl AdminApp {
                         if ui.button("Reset password").clicked() {
                             self.reset = Some((user.id, String::new()));
                         }
+                        if ui.button("Inspect").clicked() {
+                            inspect = Some(user.id);
+                        }
                     });
                     ui.end_row();
                 }
@@ -332,6 +418,9 @@ impl AdminApp {
         }
         if let Some((id, request)) = update {
             self.update_user(id, request);
+        }
+        if let Some(id) = inspect {
+            self.inspect(id);
         }
 
         ui.separator();

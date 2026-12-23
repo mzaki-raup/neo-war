@@ -4964,6 +4964,8 @@ dependencies = [
  "eframe",
  "neowar-net",
  "neowar-shared",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4972,6 +4974,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_egui",
+ "chrono",
  "neowar-net",
  "neowar-shared",
  "web-sys",
@@ -5001,6 +5004,7 @@ dependencies = [
  "getrandom 0.4.4",
  "neowar-net",
  "neowar-shared",
+ "serde_json",
  "sha2",
  "sqlx",
  "tokio",

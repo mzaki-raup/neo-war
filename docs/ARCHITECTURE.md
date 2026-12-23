@@ -57,7 +57,7 @@ neowar-shared  <──  neowar-net  <──  neowar-client
 - `state`: `PlayerState` — the whole of one player's island (grid, units, buildings, reserve, wounded, queues, tech, heroes, resources, items, level, shield).
 - `rules`: pure functions. The two central ones:
   - `settle(&mut PlayerState, &GameConfig, now)` completes every timer that is due.
-  - `apply(&mut PlayerState, &GameConfig, Command, now, &mut Rng) -> Result<Vec<Event>, RuleError>` validates and performs one player command.
+  - `apply(&mut PlayerState, &GameConfig, &Command, now, seed) -> Result<Option<Battle>, RuleError>` validates and performs one player command. The seed drives every random outcome, so a fight can be replayed.
 - `combat`: `resolve(attacker, defender, &GameConfig, seed) -> BattleReport`.
 - `world`: distance, travel time, visibility.
 - `protocol`: request and response bodies, the `Command` enum, the `ServerEvent` enum.
@@ -174,6 +174,7 @@ JSON over HTTP for requests, JSON over WebSocket for server push. All types live
 | `GET /api/admin/users`, `POST /api/admin/users` | List and create accounts. |
 | `PATCH /api/admin/users/{id}` | Disable, enable, reset password, set role. An admin cannot disable or demote themselves. |
 | `GET /api/admin/config/history` | Config versions. |
+| `GET /api/admin/config/{version}` | The content of one version, to look at or roll back to. |
 | `PUT /api/admin/config` | Save a new version. Carries the version it was edited from; rejected if that is no longer the latest. |
 | `GET /api/admin/players/{id}/state` | Inspect a player. |
 | `POST /api/admin/players/{id}/grant` | Grant resources or items. |

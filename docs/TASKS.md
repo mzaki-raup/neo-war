@@ -273,7 +273,7 @@ that would otherwise be forgotten is listed here.
 - **State:** In-Progress · **Milestone:** M8
 - [ ] A Docker Compose file for PostgreSQL and the server (task 0.2, moved from M0)
 - [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
-- [ ] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7)
+- [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests
 - [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
 - [ ] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB)
 - [ ] The Forgejo workflow green for a pushed commit

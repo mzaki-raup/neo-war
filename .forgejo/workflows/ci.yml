@@ -28,18 +28,22 @@ env:
   # no two projects share a target folder.
   CARGO_HOME: C:\nw-ci\cargo
   CARGO_TARGET_DIR: C:\nw-ci\target
-  # The server tests create and drop their own neowar_test_<uuid> databases
-  # on the runner's PostgreSQL. The account comes from repository secrets and
-  # needs CREATEDB. localhost, not 127.0.0.1: see docs/GOTCHAS.md.
-  PG_HOST: localhost
-  PG_PORT: 5432
-  POSTGRES_DB: postgres
-  POSTGRES_USER: ${{ secrets.NEOWAR_CI_PG_USER }}
-  POSTGRES_PASSWORD: ${{ secrets.NEOWAR_CI_PG_PASSWORD }}
 
 jobs:
   check:
     runs-on: windows-latest
+    env:
+      # The server tests create and drop their own neowar_test_<uuid>
+      # databases on the runner's PostgreSQL. The account comes from
+      # repository secrets and needs CREATEDB. localhost, not 127.0.0.1: see
+      # docs/GOTCHAS.md. On this job only: Docker Compose takes a variable
+      # from the shell before infra/.env, so set for every job these became
+      # the production database's name and account in the deploy job.
+      PG_HOST: localhost
+      PG_PORT: 5432
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${{ secrets.NEOWAR_CI_PG_USER }}
+      POSTGRES_PASSWORD: ${{ secrets.NEOWAR_CI_PG_PASSWORD }}
     steps:
       # No published actions: the runner cannot fetch them from
       # code.forgejo.org and has no Node. A manual checkout is a few lines and
@@ -209,4 +213,6 @@ jobs:
             sleep 5
           done
           echo "::error::nw-server is $state after the deploy."
+          # Why: the server's own last lines (it never logs a password).
+          docker logs --tail 40 nw-server 2>&1 || true
           exit 1

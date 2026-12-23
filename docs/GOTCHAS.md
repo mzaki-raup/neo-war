@@ -147,3 +147,10 @@ then the fix.
 - **`git.zacx.net` is behind Cloudflare, which refuses uploads over 100 MB.**
   An image layer larger than that cannot be pushed through it; my-money-flow
   pushes to Forgejo's container address instead.
+- **Docker Compose takes a variable from the shell before `infra/.env`.** The
+  Forgejo workflow once set the test database's `POSTGRES_DB`, `POSTGRES_USER`
+  and `POSTGRES_PASSWORD` for every job, so the first deploy created the
+  production PostgreSQL with the test account and no `neowar` database, while
+  the server (which reads `env_file`) asked for `neowar`. Those settings now
+  sit on the `check` job only. The official image reads them only when its
+  volume is empty, so a volume created wrongly has to be removed.

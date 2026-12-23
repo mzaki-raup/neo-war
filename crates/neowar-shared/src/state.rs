@@ -3,7 +3,10 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Branch, BuildingKind, Cost, GameConfig};
+use std::collections::BTreeMap;
+
+use crate::combat::Bonuses;
+use crate::config::{Branch, BuildingKind, Cost, GameConfig, PerBranch, Stat, TechEffect};
 
 pub type UnitId = u32;
 pub type BuildingId = u32;
@@ -81,6 +84,20 @@ pub struct Training {
     pub done_at: DateTime<Utc>,
 }
 
+/// The tech node being researched. It gains a level when done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Research {
+    pub node: String,
+    pub done_at: DateTime<Utc>,
+}
+
+/// A hired hero, named by the id of its template in the config.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hero {
+    pub template: String,
+    pub xp: u64,
+}
+
 /// Everything a player can own in bulk: basic resources (gold, food, oil),
 /// special resources (gems, pearls) and items (build tools, tech crates).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -141,6 +158,17 @@ pub struct PlayerState {
     pub next_building_id: BuildingId,
     #[serde(default)]
     pub training: Vec<Training>,
+    /// The level researched of each tech node, by node id.
+    #[serde(default)]
+    pub tech: BTreeMap<String, u8>,
+    #[serde(default)]
+    pub research: Option<Research>,
+    #[serde(default)]
+    pub heroes: Vec<Hero>,
+    /// The hero who leads attacks, by template id. Its bonuses apply to
+    /// the units of its branch in the force.
+    #[serde(default)]
+    pub leader: Option<String>,
 }
 
 /// The tiles a new island's start units stand on: a block at the centre of
@@ -191,6 +219,10 @@ impl PlayerState {
             buildings: Vec::new(),
             next_building_id: 0,
             training: Vec::new(),
+            tech: BTreeMap::new(),
+            research: None,
+            heroes: Vec::new(),
+            leader: None,
         };
         let kinds = config
             .start
@@ -290,7 +322,7 @@ impl PlayerState {
     /// The highest level a unit of `branch` may reach by merging: the base
     /// cap plus the level of the branch's cap building.
     pub fn level_cap(&self, config: &GameConfig, branch: Branch) -> u8 {
-        let bonus = BuildingKind::cap_of(branch).map_or(0, |kind| self.built_levels(kind));
+        let bonus = self.built_levels(BuildingKind::cap_of(branch));
         config
             .units
             .base_level_cap
@@ -305,7 +337,7 @@ impl PlayerState {
 
     /// How many units of `branch` can be in training at once.
     pub fn training_slots(&self, branch: Branch) -> usize {
-        BuildingKind::capacity_of(branch).map_or(0, |kind| usize::from(self.built_levels(kind)))
+        usize::from(self.built_levels(BuildingKind::capacity_of(branch)))
     }
 
     pub fn training_count(&self, branch: Branch) -> usize {
@@ -325,15 +357,83 @@ impl PlayerState {
     }
 
     /// Whether another wounded unit of `branch` fits. Army units use one
-    /// pool; navy and air units share the other.
+    /// pool, enlarged by the Hospital; navy and air units share the other,
+    /// enlarged by the Repair Center.
     pub fn wounded_space(&self, config: &GameConfig, branch: Branch) -> bool {
-        let same_pool = |other: Branch| (other == Branch::Army) == (branch == Branch::Army);
+        let pool = BuildingKind::heals(branch);
         let used = self
             .wounded
             .iter()
-            .filter(|wounded| same_pool(wounded.troop.branch))
+            .filter(|wounded| BuildingKind::heals(wounded.troop.branch) == pool)
             .count();
-        used < usize::from(config.healing.base_capacity)
+        used < config.healing.capacity(self.built_levels(pool))
+    }
+
+    /// The level researched of a tech node; 0 if never.
+    pub fn tech_level(&self, id: &str) -> u8 {
+        self.tech.get(id).copied().unwrap_or(0)
+    }
+
+    /// Whether research allows building `kind`. A building that no tech
+    /// node names needs none.
+    pub fn unlocked(&self, config: &GameConfig, kind: BuildingKind) -> bool {
+        let mut nodes = config.tech.unlocks(kind).peekable();
+        nodes.peek().is_none() || nodes.any(|node| self.tech_level(&node.id) > 0)
+    }
+
+    /// What research adds to `stat` of `branch`, as a share.
+    pub fn tech_bonus(&self, config: &GameConfig, branch: Branch, stat: Stat) -> f64 {
+        let bonus = |node: &crate::config::TechNode| match node.effect {
+            TechEffect::Upgrade {
+                branch: of,
+                stat: raises,
+                per_level,
+                ..
+            } if (of, raises) == (branch, stat) => per_level * f64::from(self.tech_level(&node.id)),
+            _ => 0.0,
+        };
+        config.tech.nodes.iter().map(bonus).sum()
+    }
+
+    pub fn hero(&self, id: &str) -> Option<&Hero> {
+        self.heroes.iter().find(|hero| hero.template == id)
+    }
+
+    /// What the hero `id` adds to `stat` of `branch`, as a share. Nothing
+    /// if the player does not own it or it belongs to another branch.
+    pub fn hero_bonus(&self, config: &GameConfig, id: &str, branch: Branch, stat: Stat) -> f64 {
+        let (Some(hero), Some(template)) = (self.hero(id), config.heroes.template(id)) else {
+            return 0.0;
+        };
+        if template.branch != branch {
+            return 0.0;
+        }
+        template.bonus(stat) * config.heroes.growth(hero.xp)
+    }
+
+    /// How much faster units of `branch` train, as a share: research plus
+    /// every hero, since all of them are at base.
+    pub fn training_bonus(&self, config: &GameConfig, branch: Branch) -> f64 {
+        let stat = Stat::TrainingSpeed;
+        let heroes = self.heroes.iter();
+        let heroes = heroes.map(|hero| self.hero_bonus(config, &hero.template, branch, stat));
+        self.tech_bonus(config, branch, stat) + heroes.sum::<f64>()
+    }
+
+    /// What this player's units get in a fight they start: research plus
+    /// the leading hero.
+    pub fn attack_bonuses(&self, config: &GameConfig) -> Bonuses {
+        let of = |stat: Stat| {
+            PerBranch::from_fn(|branch| {
+                let leader = self.leader.as_deref();
+                let hero = leader.map_or(0.0, |id| self.hero_bonus(config, id, branch, stat));
+                self.tech_bonus(config, branch, stat) + hero
+            })
+        };
+        Bonuses {
+            attack: of(Stat::Attack),
+            hp: of(Stat::Hp),
+        }
     }
 
     /// The earliest moment at which [`crate::rules::settle`] would change
@@ -343,7 +443,13 @@ impl PlayerState {
         let healing = self.wounded.iter().filter_map(|unit| unit.healing_until);
         let building = self.buildings.iter().filter_map(|b| b.busy_until);
         let training = self.training.iter().map(|job| job.done_at);
-        camps.chain(healing).chain(building).chain(training).min()
+        let research = self.research.iter().map(|research| research.done_at);
+        camps
+            .chain(healing)
+            .chain(building)
+            .chain(training)
+            .chain(research)
+            .min()
     }
 }
 
@@ -398,7 +504,15 @@ mod tests {
     fn an_island_stored_before_buildings_existed_still_loads() {
         let state = PlayerState::new(&GameConfig::default());
         let mut json = serde_json::to_value(&state).unwrap();
-        for field in ["buildings", "next_building_id", "training"] {
+        for field in [
+            "buildings",
+            "next_building_id",
+            "training",
+            "tech",
+            "research",
+            "heroes",
+            "leader",
+        ] {
             json.as_object_mut().unwrap().remove(field);
         }
         assert_eq!(serde_json::from_value::<PlayerState>(json).unwrap(), state);

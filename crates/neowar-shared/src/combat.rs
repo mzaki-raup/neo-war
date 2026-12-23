@@ -3,8 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{GameConfig, Stack};
+use crate::config::{GameConfig, PerBranch, Stack};
 use crate::rng::Rng;
+
+/// What research and a hero add to one side's units, per branch, as
+/// shares: 0.1 is 10% more.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Bonuses {
+    pub attack: PerBranch<f64>,
+    pub hp: PerBranch<f64>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BattleReport {
@@ -12,6 +20,11 @@ pub struct BattleReport {
     pub seed: u64,
     pub attacker: Vec<Stack>,
     pub defender: Vec<Stack>,
+    /// Absent in reports stored before bonuses existed.
+    #[serde(default)]
+    pub attacker_bonus: Bonuses,
+    #[serde(default)]
+    pub defender_bonus: Bonuses,
     pub rounds: Vec<Round>,
     pub attacker_won: bool,
     /// Units lost from each stack, in the order of `attacker` / `defender`.
@@ -69,13 +82,13 @@ impl Fighter {
     }
 }
 
-fn side(stacks: &[Stack], config: &GameConfig) -> Vec<Fighter> {
+fn side(stacks: &[Stack], bonus: &Bonuses, config: &GameConfig) -> Vec<Fighter> {
     stacks
         .iter()
         .map(|stack| Fighter {
             stack: *stack,
-            unit_hp: unit_hp(config, stack),
-            unit_attack: unit_attack(config, stack),
+            unit_hp: unit_hp(config, stack) * (1.0 + bonus.hp.get(stack.branch)),
+            unit_attack: unit_attack(config, stack) * (1.0 + bonus.attack.get(stack.branch)),
             damage_taken: 0.0,
         })
         .collect()
@@ -117,16 +130,38 @@ fn strike(
     taken
 }
 
-/// Resolves a fight. Empty stacks are allowed and never matter.
+/// Resolves a fight between forces without bonuses.
 pub fn resolve(
     attacker: &[Stack],
     defender: &[Stack],
     config: &GameConfig,
     seed: u64,
 ) -> BattleReport {
+    let none = Bonuses::default();
+    resolve_with(attacker, defender, (&none, &none), config, seed)
+}
+
+impl BattleReport {
+    /// Fights the same fight again. With the config it was fought under,
+    /// the result equals this report.
+    pub fn replay(&self, config: &GameConfig) -> BattleReport {
+        let bonuses = (&self.attacker_bonus, &self.defender_bonus);
+        resolve_with(&self.attacker, &self.defender, bonuses, config, self.seed)
+    }
+}
+
+/// Resolves a fight. `bonuses` are the attacker's and the defender's.
+/// Empty stacks are allowed and never matter.
+pub fn resolve_with(
+    attacker: &[Stack],
+    defender: &[Stack],
+    bonuses: (&Bonuses, &Bonuses),
+    config: &GameConfig,
+    seed: u64,
+) -> BattleReport {
     let mut rng = Rng::new(seed);
-    let mut attackers = side(attacker, config);
-    let mut defenders = side(defender, config);
+    let mut attackers = side(attacker, bonuses.0, config);
+    let mut defenders = side(defender, bonuses.1, config);
     let mut rounds = Vec::new();
 
     for _ in 0..config.combat.max_rounds {
@@ -170,6 +205,8 @@ pub fn resolve(
         seed,
         attacker: attacker.to_vec(),
         defender: defender.to_vec(),
+        attacker_bonus: *bonuses.0,
+        defender_bonus: *bonuses.1,
         attacker_won,
         attacker_losses: losses(&attackers, attacker_standing),
         defender_losses: losses(&defenders, defender_standing),
@@ -294,5 +331,25 @@ mod tests {
             let damage = report.rounds[0].attacker_damage;
             assert!((95.0..=105.0).contains(&damage), "{damage}");
         }
+    }
+    #[test]
+    fn bonuses_make_units_stronger_and_are_kept_for_the_replay() {
+        let config = GameConfig::default();
+        let mut bonus = Bonuses::default();
+        bonus.attack.army = 0.5;
+        bonus.hp.army = 1.0;
+        let none = Bonuses::default();
+        // Even forces: the defender wins the tie without bonuses...
+        let plain = resolve(&[army(1, 10)], &[army(1, 10)], &config, 7);
+        assert!(!plain.attacker_won);
+        // ...and loses to an attacker with better weapons and armour.
+        let boosted = resolve_with(&[army(1, 10)], &[army(1, 10)], (&bonus, &none), &config, 7);
+        assert!(boosted.attacker_won);
+        assert!(boosted.rounds[0].attacker_damage > plain.rounds[0].attacker_damage * 1.4);
+        assert_eq!(boosted.replay(&config), boosted);
+        // A report stored before bonuses existed reads as having none.
+        let mut json = serde_json::to_value(&plain).unwrap();
+        json.as_object_mut().unwrap().remove("attacker_bonus");
+        assert_eq!(serde_json::from_value::<BattleReport>(json).unwrap(), plain);
     }
 }

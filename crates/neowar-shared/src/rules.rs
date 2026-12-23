@@ -6,10 +6,11 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::combat::{self, BattleReport};
-use crate::config::{Branch, BuildingKind, GameConfig, LootTable, Stack};
+use crate::config::{Branch, BuildingKind, GameConfig, LootTable, Stack, TechEffect};
 use crate::rng::Rng;
 use crate::state::{
-    Building, BuildingId, PlayerState, Resources, Training, Troop, Unit, UnitId, Wounded,
+    Building, BuildingId, Hero, PlayerState, Research, Resources, Training, Troop, Unit, UnitId,
+    Wounded,
 };
 
 /// One island action a player asks for.
@@ -34,6 +35,14 @@ pub enum Command {
     MoveBuilding { building: BuildingId, x: u8, y: u8 },
     /// Start training one unit. It joins the reserve when done.
     Train { branch: Branch, level: u8 },
+    /// Start researching the next level of a tech node.
+    Research { node: String },
+    /// Turn an army unit on the grid into a special-force unit.
+    ConvertSpecial { unit: UnitId },
+    /// Hire a hero from the config's templates.
+    HireHero { template: String },
+    /// Choose the hero who leads attacks, or none.
+    AssignHero { hero: Option<String> },
 }
 
 /// Why a command was refused. Nothing changes when one is.
@@ -61,6 +70,16 @@ pub enum RuleError {
     TrainingBuildingRequired,
     TrainingFull,
     LevelNotTrainable,
+    ResearchRequired,
+    TechNotFound,
+    ResearchBusy,
+    TechCenterTooLow,
+    SpecialCenterRequired,
+    CannotConvert,
+    UnitLevelTooHigh,
+    HeroNotFound,
+    HeroOwned,
+    HeroLimit,
 }
 
 impl RuleError {
@@ -89,6 +108,16 @@ impl RuleError {
             RuleError::TrainingBuildingRequired => "training_building_required",
             RuleError::TrainingFull => "training_full",
             RuleError::LevelNotTrainable => "level_not_trainable",
+            RuleError::ResearchRequired => "research_required",
+            RuleError::TechNotFound => "tech_not_found",
+            RuleError::ResearchBusy => "research_busy",
+            RuleError::TechCenterTooLow => "tech_center_too_low",
+            RuleError::SpecialCenterRequired => "special_center_required",
+            RuleError::CannotConvert => "cannot_convert",
+            RuleError::UnitLevelTooHigh => "unit_level_too_high",
+            RuleError::HeroNotFound => "hero_not_found",
+            RuleError::HeroOwned => "hero_owned",
+            RuleError::HeroLimit => "hero_limit",
         }
     }
 }
@@ -118,6 +147,18 @@ impl std::fmt::Display for RuleError {
             RuleError::TrainingBuildingRequired => "There is no building to train that unit in.",
             RuleError::TrainingFull => "Every training place is taken.",
             RuleError::LevelNotTrainable => "Units of that level cannot be trained yet.",
+            RuleError::ResearchRequired => "That needs research first.",
+            RuleError::TechNotFound => "There is no such research.",
+            RuleError::ResearchBusy => "Other research is still under way.",
+            RuleError::TechCenterTooLow => "Build or upgrade the Tech Center first.",
+            RuleError::SpecialCenterRequired => "That needs a Special Force Center.",
+            RuleError::CannotConvert => "Only ordinary army units can become special forces.",
+            RuleError::UnitLevelTooHigh => {
+                "Upgrade the Special Force Center to convert units of that level."
+            }
+            RuleError::HeroNotFound => "There is no such hero.",
+            RuleError::HeroOwned => "That hero already works for you.",
+            RuleError::HeroLimit => "Build or upgrade the Command Center to hire another hero.",
         })
     }
 }
@@ -165,6 +206,12 @@ pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) 
         changed = true;
     }
     state.training.retain(|job| job.done_at > now);
+
+    if state.research.as_ref().is_some_and(|r| r.done_at <= now) {
+        let research = state.research.take().expect("checked just above");
+        *state.tech.entry(research.node).or_insert(0) += 1;
+        changed = true;
+    }
 
     let mut hq_finished = false;
     for building in &mut state.buildings {
@@ -224,6 +271,10 @@ pub fn apply(
         Command::Upgrade { building } => upgrade(state, config, building, now)?,
         Command::MoveBuilding { building, x, y } => move_building(state, building, x, y)?,
         Command::Train { branch, level } => train(state, config, branch, level, now)?,
+        Command::Research { ref node } => research(state, config, node, now)?,
+        Command::ConvertSpecial { unit } => convert_special(state, config, unit)?,
+        Command::HireHero { ref template } => hire_hero(state, config, template)?,
+        Command::AssignHero { ref hero } => assign_hero(state, hero.as_deref())?,
     }
     Ok(None)
 }
@@ -323,7 +374,10 @@ fn heal(
         return Err(RuleError::NotEnoughResources);
     }
     state.resources.pay(&cost);
-    let seconds = config.healing.seconds(&config.training, branch, level);
+    let pool = state.built_levels(BuildingKind::heals(branch));
+    let seconds = config
+        .healing
+        .seconds(&config.training, branch, level, pool);
     state.wounded[index].healing_until = Some(now + Duration::seconds(seconds));
     Ok(())
 }
@@ -386,9 +440,10 @@ fn build(
     y: u8,
     now: DateTime<Utc>,
 ) -> Result<(), RuleError> {
-    let allowed = match kind {
-        BuildingKind::Hq | BuildingKind::Camp => 1,
-        BuildingKind::Barracks => {
+    // Training buildings come in numbers set by the HQ; the rest are single.
+    let allowed = match kind.trains() {
+        None => 1,
+        Some(_) => {
             let hq = config.buildings.hq_level(state.hq_level());
             hq.map_or(0, |hq| usize::from(hq.capacity_buildings))
         }
@@ -396,6 +451,9 @@ fn build(
     let owned = state.buildings.iter().filter(|b| b.kind == kind).count();
     if kind != BuildingKind::Hq && state.hq_level() == 0 {
         return Err(RuleError::HqRequired);
+    }
+    if !state.unlocked(config, kind) {
+        return Err(RuleError::ResearchRequired);
     }
     if owned >= allowed {
         return Err(RuleError::BuildingLimit);
@@ -466,7 +524,8 @@ fn train(
         return Err(RuleError::NotEnoughResources);
     }
     state.resources.pay(&cost);
-    let seconds = config.training.seconds(branch, level).ceil() as i64;
+    let speed = 1.0 + state.training_bonus(config, branch);
+    let seconds = (config.training.seconds(branch, level) / speed).ceil() as i64;
     state.training.push(Training {
         troop: Troop {
             id: state.next_unit_id,
@@ -477,6 +536,115 @@ fn train(
         done_at: now + Duration::seconds(seconds),
     });
     state.next_unit_id += 1;
+    Ok(())
+}
+
+fn research(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    id: &str,
+    now: DateTime<Utc>,
+) -> Result<(), RuleError> {
+    let node = config.tech.node(id).ok_or(RuleError::TechNotFound)?;
+    if state.hq_level() == 0 {
+        return Err(RuleError::HqRequired);
+    }
+    if state.hq_level() < node.hq_level {
+        return Err(RuleError::HqLevelTooLow);
+    }
+    if !node.requires.iter().all(|id| state.tech_level(id) > 0) {
+        return Err(RuleError::ResearchRequired);
+    }
+    let level = state.tech_level(id) + 1;
+    if level > node.max_level() {
+        return Err(RuleError::MaxLevel);
+    }
+    let upgrade = matches!(node.effect, TechEffect::Upgrade { .. });
+    if upgrade && level > state.built_levels(BuildingKind::TechCenter) {
+        return Err(RuleError::TechCenterTooLow);
+    }
+    if state.research.is_some() {
+        return Err(RuleError::ResearchBusy);
+    }
+    let cost = config.tech.cost(node, level);
+    let crates = config.tech.tech_crates(node, level);
+    if !state.resources.can_pay(&cost) || state.resources.tech_crates < crates {
+        return Err(RuleError::NotEnoughResources);
+    }
+    state.resources.pay(&cost);
+    state.resources.tech_crates -= crates;
+    state.research = Some(Research {
+        node: id.to_owned(),
+        done_at: now + Duration::seconds(config.tech.seconds(node, level)),
+    });
+    Ok(())
+}
+
+fn convert_special(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    id: UnitId,
+) -> Result<(), RuleError> {
+    let unit = *state.unit(id).ok_or(RuleError::UnitNotFound)?;
+    let center = state.built_levels(BuildingKind::SpecialForceCenter);
+    if center == 0 {
+        return Err(RuleError::SpecialCenterRequired);
+    }
+    if unit.branch != Branch::Army || unit.special {
+        return Err(RuleError::CannotConvert);
+    }
+    let special = &config.special;
+    if unit.level > center.saturating_mul(special.levels_per_center_level) {
+        return Err(RuleError::UnitLevelTooHigh);
+    }
+    let cost = special.cost(unit.level);
+    let gems = special.gems * u64::from(unit.level);
+    let pearls = special.pearls * u64::from(unit.level);
+    let resources = &mut state.resources;
+    if !resources.can_pay(&cost) || resources.gems < gems || resources.pearls < pearls {
+        return Err(RuleError::NotEnoughResources);
+    }
+    resources.pay(&cost);
+    resources.gems -= gems;
+    resources.pearls -= pearls;
+    for unit in &mut state.units {
+        if unit.id == id {
+            unit.special = true;
+        }
+    }
+    Ok(())
+}
+
+fn hire_hero(state: &mut PlayerState, config: &GameConfig, id: &str) -> Result<(), RuleError> {
+    let template = config.heroes.template(id).ok_or(RuleError::HeroNotFound)?;
+    if state.hero(id).is_some() {
+        return Err(RuleError::HeroOwned);
+    }
+    if state.heroes.len() >= usize::from(state.built_levels(BuildingKind::CommandCenter)) {
+        return Err(RuleError::HeroLimit);
+    }
+    let resources = &mut state.resources;
+    if resources.gold < template.gold || resources.gems < template.gems {
+        return Err(RuleError::NotEnoughResources);
+    }
+    resources.gold -= template.gold;
+    resources.gems -= template.gems;
+    state.heroes.push(Hero {
+        template: id.to_owned(),
+        xp: 0,
+    });
+    // The first hero leads until the player says otherwise.
+    if state.leader.is_none() {
+        state.leader = Some(id.to_owned());
+    }
+    Ok(())
+}
+
+fn assign_hero(state: &mut PlayerState, hero: Option<&str>) -> Result<(), RuleError> {
+    if hero.is_some_and(|id| state.hero(id).is_none()) {
+        return Err(RuleError::HeroNotFound);
+    }
+    state.leader = hero.map(str::to_owned);
     Ok(())
 }
 
@@ -555,7 +723,8 @@ fn attack_bandits(
     }
 
     let stacks: Vec<Stack> = force.iter().map(|(stack, _)| *stack).collect();
-    let report = combat::resolve(&stacks, &bandits.force, config, seed);
+    let bonuses = (&state.attack_bonuses(config), &combat::Bonuses::default());
+    let report = combat::resolve_with(&stacks, &bandits.force, bonuses, config, seed);
 
     // Casualties: the first units picked of each kind are the ones lost.
     let (mut wounded, mut dead) = (0, 0);
@@ -590,6 +759,13 @@ fn attack_bandits(
         xp = bandits.xp;
         state.resources.add(&loot);
         state.xp = state.xp.saturating_add(xp);
+        // The leading hero learns from the fight too.
+        let leader = state.leader.clone();
+        for hero in &mut state.heroes {
+            if Some(&hero.template) == leader.as_ref() {
+                hero.xp = hero.xp.saturating_add(xp);
+            }
+        }
         let respawn = Duration::seconds(i64::from(config.bandits.respawn_seconds));
         state.camps[camp_index].respawn_at = Some(now + respawn);
     }
@@ -871,10 +1047,7 @@ mod tests {
             .unwrap();
         let report = &battle.report;
         assert_eq!(report.seed, 77);
-        assert_eq!(
-            &combat::resolve(&report.attacker, &report.defender, &config, report.seed),
-            report
-        );
+        assert_eq!(&report.replay(&config), report);
     }
 
     #[test]
@@ -1208,7 +1381,16 @@ mod tests {
         state.resources.food = 1_000_000;
         state.resources.oil = 1_000_000;
         state.resources.build_tools = 1_000;
+        state.resources.tech_crates = 1_000;
+        state.resources.gems = 1_000;
+        state.resources.pearls = 1_000;
         state.xp = 1_000_000;
+        // Every building is unlocked; upgrade research is left to the tests.
+        for node in GameConfig::default().tech.nodes {
+            if matches!(node.effect, TechEffect::Unlock { .. }) {
+                state.tech.insert(node.id, 1);
+            }
+        }
     }
 
     fn later(seconds: i64) -> DateTime<Utc> {
@@ -1548,5 +1730,405 @@ mod tests {
         let json = serde_json::to_string(&command).unwrap();
         assert_eq!(json, r#"{"type":"build","kind":"hq","x":1,"y":2}"#);
         assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), command);
+    }
+    // --- Research, branches, special forces and heroes ----------------------------
+
+    /// A rich player with an HQ of `level` and no research at all.
+    fn with_hq(level: u8) -> (PlayerState, GameConfig) {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        state.tech.clear();
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        state.buildings[0].level = level;
+        (state, config)
+    }
+
+    fn research_of(node: &str) -> Command {
+        Command::Research { node: node.into() }
+    }
+
+    /// Researches one level of `node` and waits for it.
+    fn researched(state: &mut PlayerState, config: &GameConfig, node: &str) {
+        apply(state, config, &research_of(node), later(5_000), 1).unwrap();
+        let done = state.research.as_ref().unwrap().done_at;
+        assert!(settle(state, config, done));
+    }
+
+    #[test]
+    fn buildings_wait_for_their_research() {
+        let (mut state, config) = with_hq(1);
+        let camp = Command::Build {
+            kind: BuildingKind::Camp,
+            x: 1,
+            y: 8,
+        };
+        assert_eq!(
+            refusal(&state, &config, camp.clone()),
+            Some(RuleError::ResearchRequired)
+        );
+
+        let gold = state.resources.gold;
+        run(&mut state, &config, research_of("army")).unwrap();
+        assert_eq!(state.resources.gold, gold - 100);
+        assert_eq!(state.next_timer(), Some(later(30)));
+        // One node at a time, and not finished until its time has passed.
+        assert_eq!(
+            refusal(&state, &config, research_of("command")),
+            Some(RuleError::ResearchBusy)
+        );
+        assert!(!settle(&mut state, &config, later(29)));
+        assert_eq!(
+            refusal(&state, &config, camp.clone()),
+            Some(RuleError::ResearchRequired)
+        );
+        assert!(settle(&mut state, &config, later(30)));
+        assert_eq!(state.tech_level("army"), 1);
+        apply(&mut state, &config, &camp, later(30), 1).unwrap();
+    }
+
+    #[test]
+    fn research_refusals() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        state.tech.clear();
+        assert_eq!(
+            refusal(&state, &config, research_of("army")),
+            Some(RuleError::HqRequired)
+        );
+        let (mut state, config) = with_hq(1);
+        assert_eq!(
+            refusal(&state, &config, research_of("warp_drive")),
+            Some(RuleError::TechNotFound)
+        );
+        // Medicine needs the army node; the navy node needs HQ level 2 too.
+        assert_eq!(
+            refusal(&state, &config, research_of("medicine")),
+            Some(RuleError::ResearchRequired)
+        );
+        researched(&mut state, &config, "army");
+        assert_eq!(
+            refusal(&state, &config, research_of("navy")),
+            Some(RuleError::HqLevelTooLow)
+        );
+        assert_eq!(
+            refusal(&state, &config, research_of("army")),
+            Some(RuleError::MaxLevel)
+        );
+        state.resources.gold = 149;
+        assert_eq!(
+            refusal(&state, &config, research_of("medicine")),
+            Some(RuleError::NotEnoughResources)
+        );
+    }
+
+    #[test]
+    fn upgrade_research_follows_the_tech_center_and_strengthens_units() {
+        let (mut state, config) = with_hq(3);
+        for node in ["army", "medicine", "engineering"] {
+            researched(&mut state, &config, node);
+        }
+        assert_eq!(
+            refusal(&state, &config, research_of("army_attack")),
+            Some(RuleError::TechCenterTooLow)
+        );
+        built(
+            &mut state,
+            &config,
+            BuildingKind::TechCenter,
+            (0, 6),
+            later(9_000),
+        );
+
+        state.resources.tech_crates = 0;
+        assert_eq!(
+            refusal(&state, &config, research_of("army_attack")),
+            Some(RuleError::NotEnoughResources)
+        );
+        state.resources.tech_crates = 1;
+        researched(&mut state, &config, "army_attack");
+        assert_eq!(state.resources.tech_crates, 0);
+        // Level 2 needs a level-2 Tech Center.
+        state.resources.tech_crates = 10;
+        assert_eq!(
+            refusal(&state, &config, research_of("army_attack")),
+            Some(RuleError::TechCenterTooLow)
+        );
+
+        researched(&mut state, &config, "army_training");
+        let bonuses = state.attack_bonuses(&config);
+        assert!((bonuses.attack.army - 0.05).abs() < 1e-9);
+        assert_eq!((bonuses.hp.army, bonuses.attack.navy), (0.0, 0.0));
+        assert!((state.training_bonus(&config, Branch::Army) - 0.05).abs() < 1e-9);
+
+        // The bonus is in the fight and in its report.
+        let attack = Command::AttackBandits {
+            camp: camp(&state, 1),
+            units: ids(&state, 4),
+        };
+        let battle = run(&mut state, &config, attack).unwrap().unwrap();
+        assert_eq!(battle.report.attacker_bonus, bonuses);
+        assert_eq!(battle.report.replay(&config), battle.report);
+    }
+
+    #[test]
+    fn navy_and_air_follow_the_army_pattern() {
+        let (mut state, config) = with_hq(3);
+        rich(&mut state);
+        let tiles = [(0, 6), (0, 9), (3, 0), (6, 0), (9, 0), (9, 3)];
+        for ((branch, cap, capacity), pair) in [
+            (Branch::Navy, BuildingKind::Shipyard, BuildingKind::Dock),
+            (Branch::Air, BuildingKind::Airfield, BuildingKind::Hangar),
+        ]
+        .into_iter()
+        .zip(tiles.chunks(2))
+        {
+            let train = Command::Train { branch, level: 1 };
+            assert_eq!(
+                refusal(&state, &config, train.clone()),
+                Some(RuleError::TrainingBuildingRequired)
+            );
+            built(&mut state, &config, cap, pair[0], later(100));
+            built(&mut state, &config, capacity, pair[1], later(1_000));
+            assert_eq!(state.level_cap(&config, branch), 5);
+            assert_eq!(state.training_slots(branch), 1);
+
+            let oil = state.resources.oil;
+            apply(&mut state, &config, &train, later(2_000), 1).unwrap();
+            assert!(state.resources.oil < oil);
+            assert!(settle(&mut state, &config, later(2_000 + 90)));
+            assert_eq!(state.reserve.last().unwrap().branch, branch);
+        }
+        // The army cap is untouched by the other branches' buildings.
+        assert_eq!(state.level_cap(&config, Branch::Army), 4);
+    }
+
+    #[test]
+    fn the_hospital_and_repair_center_hold_more_wounded_and_heal_faster() {
+        let (mut state, config) = with_hq(2);
+        rich(&mut state);
+        let wounded = |id, branch| Wounded {
+            troop: Troop {
+                id,
+                branch,
+                level: 2,
+                special: false,
+            },
+            healing_until: None,
+        };
+        state.wounded = (0..10).map(|id| wounded(900 + id, Branch::Army)).collect();
+        assert!(!state.wounded_space(&config, Branch::Army));
+        assert!(state.wounded_space(&config, Branch::Navy));
+
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Hospital,
+            (0, 6),
+            later(100),
+        );
+        assert!(state.wounded_space(&config, Branch::Army));
+        // A level-2 soldier heals in 30 seconds; a level-1 Hospital makes
+        // that 10% faster.
+        let start = later(1_000);
+        apply(&mut state, &config, &Command::Heal { unit: 900 }, start, 1).unwrap();
+        assert_eq!(
+            state.wounded[0].healing_until,
+            Some(start + Duration::seconds(28))
+        );
+
+        // Navy and air share the Repair Center's pool.
+        state.wounded = (0..10).map(|id| wounded(900 + id, Branch::Air)).collect();
+        assert!(!state.wounded_space(&config, Branch::Navy));
+        assert!(state.wounded_space(&config, Branch::Army));
+        built(
+            &mut state,
+            &config,
+            BuildingKind::RepairCenter,
+            (0, 9),
+            later(2_000),
+        );
+        assert!(state.wounded_space(&config, Branch::Navy));
+    }
+
+    #[test]
+    fn special_forces_are_converted_at_the_center_for_a_price() {
+        let (mut state, config) = with_hq(4);
+        rich(&mut state);
+        let unit = state.units[0].id;
+        let convert = Command::ConvertSpecial { unit };
+        assert_eq!(
+            refusal(&state, &config, convert.clone()),
+            Some(RuleError::SpecialCenterRequired)
+        );
+        built(
+            &mut state,
+            &config,
+            BuildingKind::SpecialForceCenter,
+            (0, 6),
+            later(100),
+        );
+
+        // A level-1 center converts units up to level 3.
+        state.units[1].level = 4;
+        state.units[2].branch = Branch::Navy;
+        let (high, navy) = (state.units[1].id, state.units[2].id);
+        assert_eq!(
+            refusal(&state, &config, Command::ConvertSpecial { unit: high }),
+            Some(RuleError::UnitLevelTooHigh)
+        );
+        assert_eq!(
+            refusal(&state, &config, Command::ConvertSpecial { unit: navy }),
+            Some(RuleError::CannotConvert)
+        );
+        assert_eq!(
+            refusal(&state, &config, Command::ConvertSpecial { unit: 9_999 }),
+            Some(RuleError::UnitNotFound)
+        );
+        state.resources.pearls = 0;
+        assert_eq!(
+            refusal(&state, &config, convert.clone()),
+            Some(RuleError::NotEnoughResources)
+        );
+        state.resources.pearls = 5;
+        let before = state.resources;
+        run(&mut state, &config, convert.clone()).unwrap();
+        assert!(state.unit(unit).unwrap().special);
+        let after = state.resources;
+        assert_eq!(
+            (
+                before.gold - after.gold,
+                before.food - after.food,
+                before.oil - after.oil
+            ),
+            (200, 200, 100)
+        );
+        assert_eq!((before.gems - after.gems, after.pearls), (1, 4));
+        // Once is enough, and it merges only with its own kind.
+        assert_eq!(
+            refusal(&state, &config, convert),
+            Some(RuleError::CannotConvert)
+        );
+        let plain = state.units[3].id;
+        assert_eq!(
+            refusal(
+                &state,
+                &config,
+                Command::Merge {
+                    from: plain,
+                    to: unit
+                }
+            ),
+            Some(RuleError::UnitsDiffer)
+        );
+    }
+
+    #[test]
+    fn heroes_are_hired_lead_attacks_and_learn_from_them() {
+        let (mut state, config) = with_hq(2);
+        rich(&mut state);
+        let hire = |template: &str| Command::HireHero {
+            template: template.into(),
+        };
+        assert_eq!(
+            refusal(&state, &config, hire("sergeant")),
+            Some(RuleError::HeroLimit)
+        );
+        built(
+            &mut state,
+            &config,
+            BuildingKind::CommandCenter,
+            (0, 6),
+            later(100),
+        );
+        assert_eq!(
+            refusal(&state, &config, hire("nobody")),
+            Some(RuleError::HeroNotFound)
+        );
+        state.resources.gems = 2;
+        assert_eq!(
+            refusal(&state, &config, hire("sergeant")),
+            Some(RuleError::NotEnoughResources)
+        );
+        state.resources.gems = 10;
+        let gold = state.resources.gold;
+        run(&mut state, &config, hire("sergeant")).unwrap();
+        assert_eq!(
+            (state.resources.gems, state.resources.gold),
+            (7, gold - 500)
+        );
+        assert_eq!(state.leader.as_deref(), Some("sergeant"));
+        assert_eq!(
+            refusal(&state, &config, hire("sergeant")),
+            Some(RuleError::HeroOwned)
+        );
+        // A level-1 Command Center holds one hero.
+        assert_eq!(
+            refusal(&state, &config, hire("ace")),
+            Some(RuleError::HeroLimit)
+        );
+
+        // The sergeant gives the army 10% attack and 5% hit points.
+        let bonuses = state.attack_bonuses(&config);
+        assert!((bonuses.attack.army - 0.10).abs() < 1e-9);
+        assert!((bonuses.hp.army - 0.05).abs() < 1e-9);
+        assert_eq!(bonuses.attack.navy, 0.0);
+
+        // Winning against a level-5 camp gives the hero 50 XP: level 2,
+        // and bonuses 10% better.
+        state.units[0].level = 6;
+        let attack = Command::AttackBandits {
+            camp: camp(&state, 5),
+            units: vec![state.units[0].id],
+        };
+        let battle = run(&mut state, &config, attack).unwrap().unwrap();
+        assert!(battle.report.attacker_won);
+        assert_eq!(battle.report.attacker_bonus, bonuses);
+        assert_eq!(state.heroes[0].xp, 50);
+        assert!((state.attack_bonuses(&config).attack.army - 0.11).abs() < 1e-9);
+
+        // Without a leader only research counts.
+        assert_eq!(
+            refusal(
+                &state,
+                &config,
+                Command::AssignHero {
+                    hero: Some("ace".into())
+                }
+            ),
+            Some(RuleError::HeroNotFound)
+        );
+        run(&mut state, &config, Command::AssignHero { hero: None }).unwrap();
+        assert_eq!(state.attack_bonuses(&config).attack.army, 0.0);
+    }
+
+    #[test]
+    fn a_training_hero_shortens_training() {
+        let (mut state, config) = with_hq(2);
+        rich(&mut state);
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 6),
+            later(100),
+        );
+        built(
+            &mut state,
+            &config,
+            BuildingKind::CommandCenter,
+            (0, 8),
+            later(1_000),
+        );
+        let hire = Command::HireHero {
+            template: "quartermaster".into(),
+        };
+        apply(&mut state, &config, &hire, later(2_000), 1).unwrap();
+        let train = Command::Train {
+            branch: Branch::Army,
+            level: 1,
+        };
+        apply(&mut state, &config, &train, later(2_000), 1).unwrap();
+        // 60 seconds, 20% faster.
+        assert_eq!(state.training[0].done_at, later(2_000 + 50));
     }
 }

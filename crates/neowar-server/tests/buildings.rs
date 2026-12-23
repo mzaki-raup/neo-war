@@ -48,6 +48,15 @@ async fn built(app: &TestApp, player: &Client, command: Command) -> PlayerState 
     player.get_state().await.unwrap().state
 }
 
+/// Researches one level of a tech node and waits until it is done.
+async fn researched(app: &TestApp, player: &Client, node: &str) -> PlayerState {
+    let research = Command::Research { node: node.into() };
+    let state = player.send_command(&research).await.unwrap().state;
+    let done = state.research.unwrap().done_at;
+    app.clock.advance(done - app.clock.now());
+    player.get_state().await.unwrap().state
+}
+
 async fn stored(app: &TestApp) -> (PlayerState, DateTime<Utc>) {
     let (state, updated_at): (serde_json::Value, DateTime<Utc>) =
         sqlx::query_as("SELECT state, updated_at FROM players")
@@ -99,6 +108,7 @@ async fn training_started_before_logging_out_is_done_at_the_next_login() {
     let app = TestApp::spawn().await;
     let (player, _) = ready_player(&app).await;
     built(&app, &player, build(BuildingKind::Hq, 0, 3)).await;
+    researched(&app, &player, "army").await;
     built(&app, &player, build(BuildingKind::Camp, 1, 8)).await;
     built(&app, &player, build(BuildingKind::Barracks, 1, 12)).await;
 
@@ -149,6 +159,14 @@ async fn buildings_wait_for_the_hq_level_and_can_be_moved() {
     let app = TestApp::spawn().await;
     let (player, _) = ready_player(&app).await;
     let state = built(&app, &player, build(BuildingKind::Hq, 0, 3)).await;
+    assert_api_error(
+        player
+            .send_command(&build(BuildingKind::Barracks, 1, 12))
+            .await,
+        422,
+        "research_required",
+    );
+    researched(&app, &player, "army").await;
     let barracks = built(&app, &player, build(BuildingKind::Barracks, 1, 12)).await;
     let barracks = barracks.buildings[1].id;
     assert_api_error(
@@ -175,6 +193,36 @@ async fn buildings_wait_for_the_hq_level_and_can_be_moved() {
     assert_api_error(player.send_command(&onto_units).await, 422, "tile_occupied");
 }
 
+#[tokio::test]
+async fn research_started_before_logging_out_is_done_at_the_next_login() {
+    let app = TestApp::spawn().await;
+    let (player, _) = ready_player(&app).await;
+    built(&app, &player, build(BuildingKind::Hq, 0, 3)).await;
+    assert_api_error(
+        player
+            .send_command(&Command::Research {
+                node: "medicine".into(),
+            })
+            .await,
+        422,
+        "research_required",
+    );
+    let research = Command::Research {
+        node: "army".into(),
+    };
+    let state = player.send_command(&research).await.unwrap().state;
+    assert_eq!(state.research.as_ref().unwrap().node, "army");
+    assert_api_error(player.send_command(&research).await, 422, "research_busy");
+    player.logout().await.unwrap();
+
+    app.clock.advance(Duration::days(2));
+    assert!(stored(&app).await.0.research.is_some());
+    let player = app.login("alice", PASSWORD).await;
+    let state = player.get_state().await.unwrap().state;
+    assert_eq!((state.tech_level("army"), &state.research), (1, &None));
+    assert_eq!(stored(&app).await.0, state);
+}
+
 // --- A bot that builds -------------------------------------------------------------
 
 fn free_area(state: &PlayerState, size: u8) -> Option<(u8, u8)> {
@@ -198,21 +246,24 @@ async fn attempt(
     true
 }
 
-/// Plays like a careful player for eight simulated hours, in steps of five
-/// minutes: place, merge, fight what can be beaten, heal, build and upgrade
-/// whatever is allowed, and train the best unit there is a place for.
+/// The exit check of M5. Plays like a careful player in steps of five
+/// minutes, using only game actions: place, merge, fight what can be beaten
+/// without losses, heal, research, build and upgrade whatever is allowed, and
+/// train the best unit of every branch there is a place for. It must own
+/// every building and have researched every tech node within a simulated day.
 /// Run with `--nocapture` to see how the island grows.
 #[tokio::test]
-async fn a_bot_builds_and_trains_for_eight_simulated_hours() {
+async fn a_bot_reaches_every_building_and_researches_every_node() {
     let app = TestApp::spawn().await;
     let admin = app.admin().await;
     let (_, bot) = app.user(&admin, "bot", Role::Player).await;
     let config = bot.get_config().await.unwrap().config;
     let mut state = bot.get_state().await.unwrap().state;
     let (mut fights, mut wins, mut trained) = (0, 0, 0);
+    let mut finished_at = None;
 
-    println!("hour level   gold   food    oil tools  hq camp barracks units best");
-    for step in 0..=96 {
+    println!("hour level   gold   food    oil tools crates  hq buildings nodes units best");
+    for step in 0..=288 {
         for troop in state.reserve.clone() {
             if let Some((x, y)) = free_area(&state, 1) {
                 let unit = troop.id;
@@ -261,8 +312,12 @@ async fn a_bot_builds_and_trains_for_eight_simulated_hours() {
             attempt(&app, &bot, &config, &mut state, Command::Heal { unit }).await;
         }
 
-        // Build what is missing, then upgrade: HQ first, so it never holds
-        // the others back.
+        // Research first: unlocks are listed before upgrades. Then build
+        // what is missing, then upgrade, the HQ before the others.
+        for node in &config.tech.nodes {
+            let node = node.id.clone();
+            attempt(&app, &bot, &config, &mut state, Command::Research { node }).await;
+        }
         for kind in BuildingKind::ALL {
             let size = config.buildings.spec(kind).size;
             if let Some((x, y)) = free_area(&state, size) {
@@ -282,37 +337,42 @@ async fn a_bot_builds_and_trains_for_eight_simulated_hours() {
             };
             attempt(&app, &bot, &config, &mut state, upgrade).await;
         }
-        for level in (1..=state.trainable_level(&config, Branch::Army)).rev() {
-            let branch = Branch::Army;
-            while attempt(
-                &app,
-                &bot,
-                &config,
-                &mut state,
-                Command::Train { branch, level },
-            )
-            .await
-            {
-                trained += 1;
+        for branch in Branch::ALL {
+            for level in (1..=state.trainable_level(&config, branch)).rev() {
+                let train = Command::Train { branch, level };
+                while attempt(&app, &bot, &config, &mut state, train.clone()).await {
+                    trained += 1;
+                }
             }
         }
 
-        if step % 6 == 0 {
+        let kinds = BuildingKind::ALL;
+        let built = kinds.iter().filter(|kind| state.built_levels(**kind) > 0);
+        let built = built.count();
+        let nodes = config.tech.nodes.iter();
+        let researched = nodes.filter(|node| state.tech_level(&node.id) > 0).count();
+        let done = built == kinds.len() && researched == config.tech.nodes.len();
+        if step % 12 == 0 || done {
             let r = state.resources;
             println!(
-                "{:>4.1} {:>5} {:>6} {:>6} {:>6} {:>5} {:>3} {:>4} {:>8} {:>5} {:>4}",
+                "{:>4.1} {:>5} {:>6} {:>6} {:>6} {:>5} {:>6} {:>3} {:>9} {:>5} {:>5} {:>4}",
                 f64::from(step) / 12.0,
                 state.level(&config),
                 r.gold,
                 r.food,
                 r.oil,
                 r.build_tools,
+                r.tech_crates,
                 state.hq_level(),
-                state.built_levels(BuildingKind::Camp),
-                state.built_levels(BuildingKind::Barracks),
+                built,
+                researched,
                 state.units.len(),
                 state.units.iter().map(|unit| unit.level).max().unwrap_or(0),
             );
+        }
+        if done {
+            finished_at = Some(f64::from(step) / 12.0);
+            break;
         }
         app.clock.advance(Duration::minutes(5));
         state = bot.get_state().await.unwrap().state;
@@ -320,9 +380,10 @@ async fn a_bot_builds_and_trains_for_eight_simulated_hours() {
     println!("{wins} of {fights} fights won, {trained} units trained");
 
     assert_eq!(wins, fights);
-    assert!(state.hq_level() >= 2, "HQ level {}", state.hq_level());
-    assert!(state.built_levels(BuildingKind::Camp) >= 1);
-    assert!(trained >= 10, "only {trained} units trained");
-    let best = state.units.iter().map(|unit| unit.level).max().unwrap();
-    assert!(best >= 5, "best unit is only level {best}");
+    let hours = finished_at.expect("the bot did not get everything within a simulated day");
+    println!("every building and every tech node after {hours:.1} hours");
+    for branch in Branch::ALL {
+        let owned = state.units.iter().any(|unit| unit.branch == branch);
+        assert!(owned, "no {branch:?} unit on the island");
+    }
 }

@@ -12,7 +12,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use chrono::{DateTime, Utc};
 use neowar_net::Error;
-use neowar_shared::config::{Branch, BuildingKind, Cost, GameConfig, Stack};
+use neowar_shared::config::{Branch, BuildingKind, Cost, GameConfig, Stack, TechEffect, TechNode};
 use neowar_shared::protocol::{ConfigResponse, StateResponse};
 use neowar_shared::rules::{self, Battle, Command, RuleError};
 use neowar_shared::state::{Building, BuildingId, PlayerState, UnitId};
@@ -105,6 +105,8 @@ pub struct Island {
     /// The building whose panel is open, and the level picked for training.
     selected: Option<BuildingId>,
     train_level: u8,
+    /// The research window is open.
+    show_tech: bool,
     /// The camp whose attack panel is open, and the units picked for it.
     target: Option<usize>,
     picked: Vec<UnitId>,
@@ -329,7 +331,10 @@ fn pointer(
             let name = building.kind.name();
             format!("{name} (Lv {}): click to open", building.level)
         }),
-        (Some(unit), _) => Some(describe(config, unit.branch, unit.level)),
+        (Some(unit), _) => {
+            let elite = if unit.special { "Elite " } else { "" };
+            Some(elite.to_owned() + &describe(config, unit.branch, unit.level))
+        }
         (_, Some((_, camp))) if camp.respawn_at.is_none() => {
             Some(format!("Bandit camp (Lv {}): click to attack", camp.level))
         }
@@ -433,7 +438,11 @@ fn redraw(
                 iso::tile_center(unit.x, unit.y, size).extend(depth(unit.x, unit.y)),
             ),
             children![(
-                Text2d::new(unit.level.to_string()),
+                Text2d::new(if unit.special {
+                    format!("{}*", unit.level)
+                } else {
+                    unit.level.to_string()
+                }),
                 Transform::from_xyz(0.0, 0.0, 0.5),
             )],
         ));
@@ -460,10 +469,21 @@ fn redraw(
             0 => Color::srgb(0.4, 0.36, 0.3),
             _ => Color::srgb(0.75, 0.55, 0.2),
         };
+        // The single-tile buildings only have room for a letter.
         let short = match building.kind {
             BuildingKind::Hq => "HQ",
             BuildingKind::Camp => "Camp",
             BuildingKind::Barracks => "B",
+            BuildingKind::Shipyard => "Yard",
+            BuildingKind::Dock => "D",
+            BuildingKind::Airfield => "Air",
+            BuildingKind::Hangar => "H",
+            BuildingKind::Hospital => "Hosp",
+            BuildingKind::RepairCenter => "Rep",
+            BuildingKind::TechCenter => "Tech",
+            BuildingKind::CommandCenter => "Cmd",
+            BuildingKind::CommunicationCenter => "C",
+            BuildingKind::SpecialForceCenter => "SF",
         };
         commands.spawn((
             IslandSprite,
@@ -623,6 +643,87 @@ fn price(cost: &Cost, build_tools: u64) -> String {
     }
 }
 
+fn branch_name(branch: Branch) -> &'static str {
+    match branch {
+        Branch::Army => "army",
+        Branch::Navy => "navy",
+        Branch::Air => "air force",
+    }
+}
+
+fn percent(share: f64) -> String {
+    format!("{:.0}%", share * 100.0)
+}
+
+/// What a building does at its current level, in a sentence.
+fn building_effect(state: &PlayerState, config: &GameConfig, building: &Building) -> String {
+    let kind = building.kind;
+    let level = building.level;
+    if let Some(branch) = Branch::ALL
+        .into_iter()
+        .find(|branch| BuildingKind::cap_of(*branch) == kind)
+    {
+        return format!(
+            "Units of the {} can merge up to level {} and be trained up to level {}.",
+            branch_name(branch),
+            state.level_cap(config, branch),
+            state.trainable_level(config, branch)
+        );
+    }
+    if kind.trains().is_some() {
+        return format!("Training places: {level}");
+    }
+    match kind {
+        BuildingKind::Hq => format!(
+            "Island {0}×{0} · {1} units in a force · other buildings up to level {2}",
+            state.grid_size,
+            state.force_size(config),
+            state.hq_level()
+        ),
+        BuildingKind::Hospital | BuildingKind::RepairCenter => format!(
+            "Holds {} wounded units of the {}; healing is {} faster.",
+            config.healing.capacity(level),
+            if kind == BuildingKind::Hospital {
+                "army"
+            } else {
+                "navy and air force"
+            },
+            percent(config.healing.speed_per_level * f64::from(level))
+        ),
+        BuildingKind::TechCenter => format!("Allows upgrade research up to level {level}."),
+        BuildingKind::CommandCenter => {
+            format!("Heroes: {} of {level}.", state.heroes.len())
+        }
+        BuildingKind::CommunicationCenter => "Will widen your view of the world map.".to_owned(),
+        BuildingKind::SpecialForceCenter => format!(
+            "Turns army units up to level {} into special forces.",
+            level.saturating_mul(config.special.levels_per_center_level)
+        ),
+        _ => String::new(),
+    }
+}
+
+/// What a tech node gives, in a few words.
+fn tech_effect(node: &TechNode) -> String {
+    match &node.effect {
+        TechEffect::Unlock { buildings } => {
+            let names: Vec<_> = buildings.iter().map(|kind| kind.name()).collect();
+            format!("Unlocks {}", names.join(" and "))
+        }
+        TechEffect::Upgrade {
+            branch,
+            stat,
+            per_level,
+            ..
+        } => format!(
+            "+{} {} for the {} per level",
+            percent(*per_level),
+            stat.name(),
+            branch_name(*branch)
+        ),
+    }
+}
+
 /// The first place where a building of `size` could stand.
 fn free_area(state: &PlayerState, size: u8) -> Option<(u8, u8)> {
     (0..state.grid_size)
@@ -658,6 +759,20 @@ impl Island {
         ui.label("Drag a unit onto an identical one to merge them.");
         ui.label("Click a bandit camp to attack it, or a building to open it.");
         ui.label("Right-drag moves the view; the wheel zooms.");
+        if state.hq_level() > 0 {
+            let label = match &state.research {
+                Some(research) => {
+                    let node = config.tech.node(&research.node);
+                    format!(
+                        "Research: {} {}",
+                        node.map_or("?", |node| node.name.as_str()),
+                        countdown(research.done_at, now)
+                    )
+                }
+                None => "Research".to_owned(),
+            };
+            ui.toggle_value(&mut self.show_tech, label);
+        }
         ui.label(self.hover.as_deref().unwrap_or(" "));
         if let Some(message) = &self.message {
             ui.colored_label(ui.visuals().warn_fg_color, message);
@@ -749,6 +864,7 @@ impl Island {
                 RuleError::BuildingLimit,
                 RuleError::HqRequired,
                 RuleError::PlayerLevelTooLow,
+                RuleError::ResearchRequired,
             ];
             if !refusal.is_some_and(|refusal| hidden.contains(&refusal)) {
                 offers.push((kind, refusal));
@@ -808,6 +924,9 @@ impl Island {
         if let Some(index) = self.target {
             self.attack_window(ctx, &state, &config, index);
         }
+        if self.show_tech {
+            self.tech_window(ctx, &state, &config);
+        }
         if let Some(battle) = self.battle.clone() {
             let mut open = true;
             egui::Window::new(if battle.report.attacker_won {
@@ -843,22 +962,7 @@ impl Island {
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.label(match kind {
-                    BuildingKind::Hq => format!(
-                        "Island {0}×{0} · {1} units in a force · other buildings up to level {2}",
-                        state.grid_size,
-                        state.force_size(config),
-                        state.hq_level()
-                    ),
-                    BuildingKind::Camp => format!(
-                        "Soldiers can merge up to level {} and be trained up to level {}.",
-                        state.level_cap(config, Branch::Army),
-                        state.trainable_level(config, Branch::Army)
-                    ),
-                    BuildingKind::Barracks => {
-                        format!("Training places: {}", building.level)
-                    }
-                });
+                ui.label(building_effect(state, config, &building));
                 ui.separator();
                 if let Some(done) = building.busy_until {
                     let work = if building.level == 0 {
@@ -896,41 +1000,58 @@ impl Island {
                     self.placing = (!moving).then_some(Placing::Move(building.id));
                 }
 
-                if kind != BuildingKind::Barracks || building.level == 0 {
+                if building.level == 0 {
                     return;
                 }
-                let branch = Branch::Army;
-                ui.separator();
-                ui.strong(format!(
-                    "Training ({} of {} places taken)",
-                    state.training_count(branch),
-                    state.training_slots(branch)
-                ));
-                let highest = state.trainable_level(config, branch).max(1);
-                self.train_level = self.train_level.clamp(1, highest);
-                ui.horizontal(|ui| {
-                    ui.label("Level");
-                    ui.add(egui::DragValue::new(&mut self.train_level).range(1..=highest));
-                    ui.label(config.units.name(branch, self.train_level));
-                });
-                let level = self.train_level;
-                let train = Command::Train { branch, level };
-                let refusal = rules::check(state, config, &train, now).err();
-                let cost = config.training.cost(branch, level);
-                let seconds = config.training.seconds(branch, level).ceil() as i64;
-                let label = format!(
-                    "Train: {}, {}",
-                    price(&cost, 0),
-                    countdown(now + chrono::Duration::seconds(seconds), now)
-                );
-                if ui
-                    .add_enabled(refusal.is_none(), egui::Button::new(label))
-                    .clicked()
-                {
-                    command = Some(train);
+                if let Some(branch) = kind.trains() {
+                    ui.separator();
+                    ui.strong(format!(
+                        "Training ({} of {} places taken)",
+                        state.training_count(branch),
+                        state.training_slots(branch)
+                    ));
+                    let highest = state.trainable_level(config, branch).max(1);
+                    self.train_level = self.train_level.clamp(1, highest);
+                    ui.horizontal(|ui| {
+                        ui.label("Level");
+                        ui.add(egui::DragValue::new(&mut self.train_level).range(1..=highest));
+                        ui.label(config.units.name(branch, self.train_level));
+                    });
+                    let level = self.train_level;
+                    let train = Command::Train { branch, level };
+                    let refusal = rules::check(state, config, &train, now).err();
+                    let cost = config.training.cost(branch, level);
+                    let speed = 1.0 + state.training_bonus(config, branch);
+                    let seconds = (config.training.seconds(branch, level) / speed).ceil() as i64;
+                    let label = format!(
+                        "Train: {}, {}",
+                        price(&cost, 0),
+                        countdown(now + chrono::Duration::seconds(seconds), now)
+                    );
+                    if ui
+                        .add_enabled(refusal.is_none(), egui::Button::new(label))
+                        .clicked()
+                    {
+                        command = Some(train);
+                    }
+                    if let Some(refusal) = refusal {
+                        ui.label(refusal.to_string());
+                    }
                 }
-                if let Some(refusal) = refusal {
-                    ui.label(refusal.to_string());
+                match kind {
+                    BuildingKind::TechCenter => {
+                        ui.separator();
+                        ui.toggle_value(&mut self.show_tech, "Research");
+                    }
+                    BuildingKind::SpecialForceCenter => {
+                        ui.separator();
+                        command = command.take().or(convert_list(ui, state, config, now));
+                    }
+                    BuildingKind::CommandCenter => {
+                        ui.separator();
+                        command = command.take().or(hero_list(ui, state, config, now));
+                    }
+                    _ => {}
                 }
             });
         if let Some(command) = command {
@@ -938,6 +1059,85 @@ impl Island {
         }
         if !open {
             self.selected = None;
+        }
+    }
+
+    /// Every tech node with its state, price and what stands in its way.
+    fn tech_window(&mut self, ctx: &egui::Context, state: &PlayerState, config: &GameConfig) {
+        let now = self.now();
+        let mut open = true;
+        let mut command = None;
+        egui::Window::new("Research")
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -8.0))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                match &state.research {
+                    Some(research) => {
+                        let node = config.tech.node(&research.node);
+                        ui.label(format!(
+                            "Researching {}: {}",
+                            node.map_or("?", |node| node.name.as_str()),
+                            countdown(research.done_at, now)
+                        ));
+                    }
+                    None => {
+                        ui.label("Nothing is being researched.");
+                    }
+                }
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("tech").striped(true).show(ui, |ui| {
+                            for node in &config.tech.nodes {
+                                let level = state.tech_level(&node.id);
+                                let research = Command::Research {
+                                    node: node.id.clone(),
+                                };
+                                let refusal = rules::check(state, config, &research, now).err();
+                                ui.label(&node.name);
+                                ui.label(tech_effect(node));
+                                ui.label(match node.max_level() {
+                                    1 if level == 1 => "done".to_owned(),
+                                    1 => String::new(),
+                                    max => format!("level {level} of {max}"),
+                                });
+                                if refusal == Some(RuleError::MaxLevel) {
+                                    ui.label("");
+                                    ui.end_row();
+                                    continue;
+                                }
+                                let next = level + 1;
+                                let mut label = price(&config.tech.cost(node, next), 0);
+                                let crates = config.tech.tech_crates(node, next);
+                                if crates > 0 {
+                                    label += &format!(", {crates} tech crate(s)");
+                                }
+                                let seconds = config.tech.seconds(node, next);
+                                let time = now + chrono::Duration::seconds(seconds);
+                                label += &format!(", {}", countdown(time, now));
+                                let button =
+                                    ui.add_enabled(refusal.is_none(), egui::Button::new(label));
+                                if button.clicked() {
+                                    command = Some(research);
+                                }
+                                if let Some(refusal) = refusal {
+                                    button.on_disabled_hover_text(missing(
+                                        state, config, node, refusal,
+                                    ));
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    });
+            });
+        if let Some(command) = command {
+            self.request(command);
+        }
+        if !open {
+            self.show_tech = false;
         }
     }
 
@@ -965,6 +1165,11 @@ impl Island {
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
+                let leader = state.leader.as_deref();
+                if let Some(hero) = leader.and_then(|id| config.heroes.template(id)) {
+                    ui.label(format!("Led by {}.", hero.name));
+                    ui.separator();
+                }
                 ui.strong("Bandits");
                 for stack in &bandits.force {
                     ui.label(stack_line(config, stack, stack.count));
@@ -1006,6 +1211,142 @@ impl Island {
             self.target = None;
         }
     }
+}
+
+/// Why a tech node cannot be researched now, naming what is missing.
+fn missing(
+    state: &PlayerState,
+    config: &GameConfig,
+    node: &TechNode,
+    refusal: RuleError,
+) -> String {
+    match refusal {
+        RuleError::ResearchRequired => {
+            let needed = node.requires.iter();
+            let needed = needed.filter(|id| state.tech_level(id) == 0);
+            let names: Vec<_> = needed
+                .filter_map(|id| config.tech.node(id))
+                .map(|node| node.name.as_str())
+                .collect();
+            format!("Research first: {}.", names.join(", "))
+        }
+        RuleError::HqLevelTooLow => format!("Needs HQ level {}.", node.hq_level),
+        RuleError::TechCenterTooLow => format!(
+            "Needs a Tech Center of level {}.",
+            state.tech_level(&node.id) + 1
+        ),
+        other => other.to_string(),
+    }
+}
+
+/// The army units that could become special forces, one line per level.
+/// Returns the conversion the player asked for.
+fn convert_list(
+    ui: &mut egui::Ui,
+    state: &PlayerState,
+    config: &GameConfig,
+    now: DateTime<Utc>,
+) -> Option<Command> {
+    let mut candidates: Vec<_> = state
+        .units
+        .iter()
+        .filter(|unit| unit.branch == Branch::Army && !unit.special)
+        .collect();
+    candidates.sort_by_key(|unit| std::cmp::Reverse(unit.level));
+    candidates.dedup_by_key(|unit| unit.level);
+    if candidates.is_empty() {
+        ui.label("There are no ordinary army units on the island.");
+    }
+    let mut command = None;
+    for unit in candidates {
+        let special = &config.special;
+        let level = u64::from(unit.level);
+        let label = format!(
+            "Convert a {}: {}, {} gems, {} pearls",
+            describe(config, unit.branch, unit.level),
+            price(&special.cost(unit.level), 0),
+            special.gems * level,
+            special.pearls * level
+        );
+        let convert = Command::ConvertSpecial { unit: unit.id };
+        let refusal = rules::check(state, config, &convert, now).err();
+        let button = ui.add_enabled(refusal.is_none(), egui::Button::new(label));
+        if button.clicked() {
+            command = Some(convert);
+        }
+        if let Some(refusal) = refusal {
+            button.on_disabled_hover_text(refusal.to_string());
+        }
+    }
+    command
+}
+
+/// The heroes that can be hired and the ones already hired. Returns what
+/// the player asked for.
+fn hero_list(
+    ui: &mut egui::Ui,
+    state: &PlayerState,
+    config: &GameConfig,
+    now: DateTime<Utc>,
+) -> Option<Command> {
+    let mut command = None;
+    for template in &config.heroes.templates {
+        let bonuses = [
+            (template.attack, "attack"),
+            (template.hp, "hit points"),
+            (template.training_speed, "training speed"),
+        ];
+        let growth = state
+            .hero(&template.id)
+            .map_or(1.0, |hero| config.heroes.growth(hero.xp));
+        let bonuses: Vec<_> = bonuses
+            .iter()
+            .filter(|(share, _)| *share > 0.0)
+            .map(|(share, name)| format!("+{} {name}", percent(share * growth)))
+            .collect();
+        ui.horizontal(|ui| {
+            let Some(hero) = state.hero(&template.id) else {
+                let label = format!(
+                    "Hire {}: {} gold, {} gems",
+                    template.name, template.gold, template.gems
+                );
+                let hire = Command::HireHero {
+                    template: template.id.clone(),
+                };
+                let refusal = rules::check(state, config, &hire, now).err();
+                let button = ui.add_enabled(refusal.is_none(), egui::Button::new(label));
+                if button.clicked() {
+                    command = Some(hire);
+                }
+                if let Some(refusal) = refusal {
+                    button.on_disabled_hover_text(refusal.to_string());
+                }
+                return;
+            };
+            ui.label(format!(
+                "{} (Lv {})",
+                template.name,
+                config.heroes.level(hero.xp)
+            ));
+            let leads = state.leader.as_deref() == Some(template.id.as_str());
+            let label = if leads {
+                "Leads attacks"
+            } else {
+                "Lead attacks"
+            };
+            if ui.selectable_label(leads, label).clicked() {
+                command = Some(Command::AssignHero {
+                    hero: (!leads).then(|| template.id.clone()),
+                });
+            }
+        });
+        ui.label(format!(
+            "    {}: {}",
+            branch_name(template.branch),
+            bonuses.join(", ")
+        ));
+    }
+    command
 }
 
 /// The fight, round by round, and what it left behind.

@@ -144,8 +144,8 @@ What was built:
 
 Decisions made while building:
 
-- **No tech tree yet, so the HQ alone unlocks the Camp and the Barracks.** Research will gate them in M5.
-- **Only the army can be trained.** The navy and air buildings come with M5; the rules already ask "which building caps or trains this branch", so adding them is config and one table.
+- **No tech tree yet, so the HQ alone unlocks the Camp and the Barracks.** (Changed in M5: research gates them.)
+- **Only the army can be trained.** (Changed in M5: navy and air force follow the same pattern.)
 - A building covers a square of tiles (HQ and Camp 2×2, Barracks 1×1) and stores its own size, so a later config change does not reshape buildings that already stand.
 - When the HQ finishes a level the grid grows on all sides and everything shifts inwards, so the island stays centred. Bandit camps therefore end up away from the edge.
 - A building keeps working at its old level while it is upgraded. A building under first construction does nothing.
@@ -158,13 +158,37 @@ Decisions made while building:
 - Known rough edges in the client: grid lines are drawn over building sprites; and a click that lands on a menu entry in the same frame as the pointer arrives there (a touch tap, or automation) is also taken as a click on the island, which cancels the placement just started. A mouse does not trigger it. Fix both when the client gets real art and touch input.
 - **Balance finding from the building bot:** in 8 simulated hours it reaches player level 15, HQ 4, Camp 4 and a level-8 unit, winning 102 of 102 fights and training 79 units. Food is the bottleneck (it ends each half hour near 0), while oil piles up past 11,000 because only buildings use it until the navy and air force exist. Look at food income and oil sinks again in M5.
 
-## M5–M8 — Outline
+## M5 — Tech tree and all branches
+
+Status (2026-12-23): rules, server tests and the client are built. The exit check passes: `a_bot_reaches_every_building_and_researches_every_node` starts from a new account and, using only game actions, owns all 13 buildings and has researched all 18 tech nodes after 6.1 simulated hours (77 of 77 fights won, 67 units trained, units of all three branches on the island).
+
+What was built:
+
+- **Tech tree** in config: 9 unlock nodes (researched once, for gold and oil) and 9 upgrade nodes (attack, hit points and training speed for each branch; up to level 10; gold and tech crates; never above the Tech Center's level). Command `research`; one node at a time; finished in `settle`.
+- **Every building but the HQ now needs its unlock node.** This replaces the M4 stopgap where the HQ alone unlocked Camp and Barracks.
+- **Navy and air force** through the same pattern as the army: Shipyard and Dock, Airfield and Hangar.
+- **Hospital and Repair Center:** each level adds 10 to its wounded pool and makes healing 10% faster.
+- **Special Force Center:** command `convert_special` turns an ordinary army unit on the grid into a special-force unit for gold, food, oil, gems and pearls. Each center level allows units three levels higher.
+- **Command Center and heroes:** commands `hire_hero` and `assign_hero`. Four hero templates in config. The Command Center level is the number of heroes a player may own.
+- **Combat bonuses:** research and the leading hero raise attack and hit points per branch. The bonuses are stored in the battle report, so a report still replays exactly (`BattleReport::replay`).
+- Client: a Research window (every node with its state, effect, price, time and what is missing), panels for the new buildings (convert, hire, lead), training in Dock and Hangar, and "Elite" units marked with a star.
+
+Decisions made while building:
+
+- **One hero leads all attacks.** The design says a hero is assigned to a march or stationed at base; there are no marches until M6, so for now the player picks one leader whose bonuses apply to island attacks, and every hero's training bonus applies at base. The first hero hired leads by default. Revisit with marches in M6.
+- Heroes gain the same XP as the player from a won fight they lead; each hero level makes its bonuses 10% better.
+- **March speed research is left out** (the design lists it) until marches exist in M6. The Communication Center can be built and upgraded but does nothing until the world map exists.
+- A tech node may only require nodes listed before it in the config. That makes cycles impossible and is checked on save.
+- Research needs an HQ; a node can also ask for an HQ level. A building that no node names needs no research.
+- Building specs moved from three named fields to a table keyed by building kind. An M4 config stored in a database falls back to the default table.
+- **Balance finding from the bot:** gold is now the bottleneck (it ends most half hours near 0) and food piles up past 8,000, the reverse of M4, because research and thirteen buildings cost gold and oil but no food. Oil no longer piles up. Tune in M8.
+
+## M6–M8 — Outline
 
 Detailed when reached. The main pieces and the one check that matters most for each:
 
 | Milestone | Main pieces | Key check |
 |---|---|---|
-| M5 | Tech nodes in config; `Research`; generic branch pattern; counter triangle; `ConvertSpecial`; `HireHero`, `AssignHero`; tech tree screen. | The bot reaches every building and node from a new account. |
 | M6 | `world_objects`, `marches`; placement; populator; visibility; march loop; WebSocket hub; world view screen. | Restart-safe marches; a fog test that asserts nothing outside the radius is ever returned. |
 | M7 | Raid resolution with two-player locking; loot limits; shields; offline defence reports. | Two bots raid each other; concurrent raids on one target stay consistent. |
 | M8 | Balance simulation; deployment guide; backup and restore; reconnect handling; metrics. | Restore from a backup into a clean server and continue playing. |

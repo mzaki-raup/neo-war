@@ -1,6 +1,8 @@
 //! The game's tunable numbers. The server stores versions of this document;
 //! the rules read it and never hard-code a number of their own.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,7 +28,7 @@ impl Branch {
 }
 
 /// One value per branch.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct PerBranch<T> {
     pub army: T,
     pub navy: T,
@@ -34,6 +36,14 @@ pub struct PerBranch<T> {
 }
 
 impl<T> PerBranch<T> {
+    pub fn from_fn(value: impl Fn(Branch) -> T) -> Self {
+        Self {
+            army: value(Branch::Army),
+            navy: value(Branch::Navy),
+            air: value(Branch::Air),
+        }
+    }
+
     pub fn get(&self, branch: Branch) -> &T {
         match branch {
             Branch::Army => &self.army,
@@ -56,6 +66,12 @@ pub struct GameConfig {
     /// Absent in configs stored before buildings existed.
     #[serde(default)]
     pub buildings: BuildingsConfig,
+    #[serde(default)]
+    pub tech: TechConfig,
+    #[serde(default)]
+    pub special: SpecialConfig,
+    #[serde(default)]
+    pub heroes: HeroConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +190,22 @@ pub struct HealingConfig {
     /// Wounded units each pool holds without its building. Army units use
     /// one pool; navy and air units share the other.
     pub base_capacity: u16,
+    /// Extra capacity for each level of the pool's building (Hospital or
+    /// Repair Center).
+    #[serde(default = "default_capacity_per_level")]
+    pub capacity_per_level: u16,
+    /// Each level of the pool's building makes healing this much faster
+    /// (0.1 is 10%).
+    #[serde(default = "default_speed_per_level")]
+    pub speed_per_level: f64,
+}
+
+fn default_capacity_per_level() -> u16 {
+    10
+}
+
+fn default_speed_per_level() -> f64 {
+    0.1
 }
 
 impl HealingConfig {
@@ -187,8 +219,21 @@ impl HealingConfig {
         }
     }
 
-    pub fn seconds(&self, training: &TrainingConfig, branch: Branch, level: u8) -> i64 {
-        (training.seconds(branch, level) * self.time_fraction).ceil() as i64
+    /// Seconds to heal a unit when the pool's building has `building_level`.
+    pub fn seconds(
+        &self,
+        training: &TrainingConfig,
+        branch: Branch,
+        level: u8,
+        building_level: u8,
+    ) -> i64 {
+        let speed = 1.0 + self.speed_per_level * f64::from(building_level);
+        (training.seconds(branch, level) * self.time_fraction / speed).ceil() as i64
+    }
+
+    pub fn capacity(&self, building_level: u8) -> usize {
+        usize::from(self.base_capacity)
+            + usize::from(self.capacity_per_level) * usize::from(building_level)
     }
 }
 
@@ -258,48 +303,104 @@ impl ProgressionConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuildingKind {
     Hq,
     Camp,
     Barracks,
+    Shipyard,
+    Dock,
+    Airfield,
+    Hangar,
+    Hospital,
+    RepairCenter,
+    TechCenter,
+    CommandCenter,
+    CommunicationCenter,
+    SpecialForceCenter,
 }
 
 impl BuildingKind {
-    pub const ALL: [BuildingKind; 3] =
-        [BuildingKind::Hq, BuildingKind::Camp, BuildingKind::Barracks];
+    pub const ALL: [BuildingKind; 13] = [
+        BuildingKind::Hq,
+        BuildingKind::Camp,
+        BuildingKind::Barracks,
+        BuildingKind::Shipyard,
+        BuildingKind::Dock,
+        BuildingKind::Airfield,
+        BuildingKind::Hangar,
+        BuildingKind::Hospital,
+        BuildingKind::RepairCenter,
+        BuildingKind::TechCenter,
+        BuildingKind::CommandCenter,
+        BuildingKind::CommunicationCenter,
+        BuildingKind::SpecialForceCenter,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             BuildingKind::Hq => "HQ",
             BuildingKind::Camp => "Camp",
             BuildingKind::Barracks => "Barracks",
+            BuildingKind::Shipyard => "Shipyard",
+            BuildingKind::Dock => "Dock",
+            BuildingKind::Airfield => "Airfield",
+            BuildingKind::Hangar => "Hangar",
+            BuildingKind::Hospital => "Hospital",
+            BuildingKind::RepairCenter => "Repair Center",
+            BuildingKind::TechCenter => "Tech Center",
+            BuildingKind::CommandCenter => "Command Center",
+            BuildingKind::CommunicationCenter => "Communication Center",
+            BuildingKind::SpecialForceCenter => "Special Force Center",
         }
     }
 
-    /// The building whose level raises the level cap of `branch`, once
-    /// that branch has one.
-    pub fn cap_of(branch: Branch) -> Option<BuildingKind> {
-        (branch == Branch::Army).then_some(BuildingKind::Camp)
+    /// The building whose level raises the level cap of `branch`.
+    pub fn cap_of(branch: Branch) -> BuildingKind {
+        match branch {
+            Branch::Army => BuildingKind::Camp,
+            Branch::Navy => BuildingKind::Shipyard,
+            Branch::Air => BuildingKind::Airfield,
+        }
     }
 
-    /// The building that trains units of `branch`, once that branch has one.
-    pub fn capacity_of(branch: Branch) -> Option<BuildingKind> {
-        (branch == Branch::Army).then_some(BuildingKind::Barracks)
+    /// The building that trains units of `branch`. The HQ level sets how
+    /// many of these a player may have; every other building is single.
+    pub fn capacity_of(branch: Branch) -> BuildingKind {
+        match branch {
+            Branch::Army => BuildingKind::Barracks,
+            Branch::Navy => BuildingKind::Dock,
+            Branch::Air => BuildingKind::Hangar,
+        }
+    }
+
+    /// The branch this building trains, if it is a training building.
+    pub fn trains(self) -> Option<Branch> {
+        Branch::ALL
+            .into_iter()
+            .find(|branch| BuildingKind::capacity_of(*branch) == self)
+    }
+
+    /// The building that holds and heals the wounded of `branch`.
+    pub fn heals(branch: Branch) -> BuildingKind {
+        match branch {
+            Branch::Army => BuildingKind::Hospital,
+            Branch::Navy | Branch::Air => BuildingKind::RepairCenter,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BuildingsConfig {
     /// Cost and time are multiplied by this for each level above 1.
     pub level_factor: f64,
     /// What each HQ level gives; first entry for level 1. Its length is the
     /// highest HQ level.
     pub hq_levels: Vec<HqLevel>,
-    pub hq: BuildingSpec,
-    pub camp: BuildingSpec,
-    pub barracks: BuildingSpec,
+    /// One entry for every kind of building.
+    pub specs: BTreeMap<BuildingKind, BuildingSpec>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,12 +429,9 @@ pub struct BuildingSpec {
 }
 
 impl BuildingsConfig {
+    /// A valid config has a spec for every kind.
     pub fn spec(&self, kind: BuildingKind) -> &BuildingSpec {
-        match kind {
-            BuildingKind::Hq => &self.hq,
-            BuildingKind::Camp => &self.camp,
-            BuildingKind::Barracks => &self.barracks,
-        }
+        &self.specs[&kind]
     }
 
     fn scale(&self, level: u8) -> f64 {
@@ -377,36 +475,419 @@ impl Default for BuildingsConfig {
                     capacity_buildings: level.div_ceil(2),
                 })
                 .collect(),
-            hq: BuildingSpec {
-                size: 2,
-                base_cost: Cost {
-                    gold: 150,
-                    food: 0,
-                    oil: 40,
+            // (kind, size, gold, oil, build tools, seconds)
+            specs: [
+                (BuildingKind::Hq, 2, 150, 40, 2, 60),
+                (BuildingKind::Camp, 2, 100, 20, 1, 45),
+                (BuildingKind::Barracks, 1, 80, 20, 1, 30),
+                (BuildingKind::Shipyard, 2, 200, 80, 1, 60),
+                (BuildingKind::Dock, 1, 150, 60, 1, 45),
+                (BuildingKind::Airfield, 2, 300, 120, 1, 75),
+                (BuildingKind::Hangar, 1, 200, 100, 1, 60),
+                (BuildingKind::Hospital, 2, 150, 40, 1, 45),
+                (BuildingKind::RepairCenter, 2, 200, 80, 1, 60),
+                (BuildingKind::TechCenter, 2, 250, 100, 1, 60),
+                (BuildingKind::CommandCenter, 2, 200, 60, 1, 60),
+                (BuildingKind::CommunicationCenter, 1, 150, 60, 1, 45),
+                (BuildingKind::SpecialForceCenter, 2, 400, 150, 2, 90),
+            ]
+            .into_iter()
+            .map(|(kind, size, gold, oil, build_tools, base_seconds)| {
+                let base_cost = Cost { gold, food: 0, oil };
+                let spec = BuildingSpec {
+                    size,
+                    base_cost,
+                    build_tools,
+                    base_seconds,
+                };
+                (kind, spec)
+            })
+            .collect(),
+        }
+    }
+}
+
+// --- Tech tree -------------------------------------------------------------------
+
+/// A unit stat that research and heroes can raise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stat {
+    Attack,
+    Hp,
+    TrainingSpeed,
+}
+
+impl Stat {
+    pub fn name(self) -> &'static str {
+        match self {
+            Stat::Attack => "attack",
+            Stat::Hp => "hit points",
+            Stat::TrainingSpeed => "training speed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TechConfig {
+    /// Cost and time of an upgrade node are multiplied by this for each
+    /// level above 1.
+    pub level_factor: f64,
+    /// A node may only require nodes listed before it.
+    pub nodes: Vec<TechNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TechNode {
+    /// Stable key; players' research is stored under it.
+    pub id: String,
+    pub name: String,
+    /// Nodes that must be researched first.
+    pub requires: Vec<String>,
+    /// The HQ level needed to start it. Any research needs an HQ.
+    pub hq_level: u8,
+    pub effect: TechEffect,
+    /// Cost of the first level.
+    pub cost: Cost,
+    /// Tech crates for one level: this many times the level researched.
+    pub tech_crates: u64,
+    /// Seconds for the first level.
+    pub seconds: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TechEffect {
+    /// Researched once. These buildings cannot be built before it.
+    Unlock { buildings: Vec<BuildingKind> },
+    /// Researched level by level, never above the Tech Center's level.
+    /// Each level adds `per_level` (0.05 is 5%) to one stat of one branch.
+    Upgrade {
+        branch: Branch,
+        stat: Stat,
+        per_level: f64,
+        max_level: u8,
+    },
+}
+
+impl TechNode {
+    pub fn max_level(&self) -> u8 {
+        match self.effect {
+            TechEffect::Unlock { .. } => 1,
+            TechEffect::Upgrade { max_level, .. } => max_level,
+        }
+    }
+}
+
+impl TechConfig {
+    pub fn node(&self, id: &str) -> Option<&TechNode> {
+        self.nodes.iter().find(|node| node.id == id)
+    }
+
+    /// The nodes that unlock `kind`. A building no node names is free to build.
+    pub fn unlocks(&self, kind: BuildingKind) -> impl Iterator<Item = &TechNode> {
+        self.nodes.iter().filter(move |node| {
+            matches!(&node.effect, TechEffect::Unlock { buildings } if buildings.contains(&kind))
+        })
+    }
+
+    fn scale(&self, level: u8) -> f64 {
+        self.level_factor.powi(i32::from(level) - 1)
+    }
+
+    /// The price of researching `node` up to `level`.
+    pub fn cost(&self, node: &TechNode, level: u8) -> Cost {
+        let scaled = |amount: u64| (amount as f64 * self.scale(level)).round() as u64;
+        Cost {
+            gold: scaled(node.cost.gold),
+            food: scaled(node.cost.food),
+            oil: scaled(node.cost.oil),
+        }
+    }
+
+    pub fn tech_crates(&self, node: &TechNode, level: u8) -> u64 {
+        node.tech_crates * u64::from(level)
+    }
+
+    pub fn seconds(&self, node: &TechNode, level: u8) -> i64 {
+        (f64::from(node.seconds) * self.scale(level)).ceil() as i64
+    }
+}
+
+impl Default for TechConfig {
+    fn default() -> Self {
+        use BuildingKind as B;
+        // (id, name, requires, HQ level, buildings, gold, oil, seconds)
+        type Unlock<'a> = (&'a str, &'a str, &'a [&'a str], u8, &'a [B], u64, u64, u32);
+        let unlocks: [Unlock; 9] = [
+            ("army", "Army", &[], 1, &[B::Camp, B::Barracks], 100, 20, 30),
+            (
+                "command",
+                "Command",
+                &[],
+                1,
+                &[B::CommandCenter],
+                150,
+                40,
+                45,
+            ),
+            (
+                "medicine",
+                "Field Medicine",
+                &["army"],
+                1,
+                &[B::Hospital],
+                150,
+                40,
+                45,
+            ),
+            (
+                "navy",
+                "Navy",
+                &["army"],
+                2,
+                &[B::Shipyard, B::Dock],
+                300,
+                120,
+                90,
+            ),
+            (
+                "signals",
+                "Signals",
+                &["command"],
+                2,
+                &[B::CommunicationCenter],
+                200,
+                80,
+                60,
+            ),
+            (
+                "engineering",
+                "Engineering",
+                &["medicine"],
+                2,
+                &[B::TechCenter],
+                300,
+                120,
+                90,
+            ),
+            (
+                "repairs",
+                "Repairs",
+                &["navy"],
+                2,
+                &[B::RepairCenter],
+                300,
+                120,
+                90,
+            ),
+            (
+                "air",
+                "Air Force",
+                &["repairs"],
+                3,
+                &[B::Airfield, B::Hangar],
+                500,
+                250,
+                120,
+            ),
+            (
+                "special_forces",
+                "Special Forces",
+                &["engineering"],
+                3,
+                &[B::SpecialForceCenter],
+                600,
+                250,
+                120,
+            ),
+        ];
+        let mut nodes: Vec<TechNode> = unlocks
+            .into_iter()
+            .map(
+                |(id, name, requires, hq_level, buildings, gold, oil, seconds)| TechNode {
+                    id: id.into(),
+                    name: name.into(),
+                    requires: names(requires),
+                    hq_level,
+                    effect: TechEffect::Unlock {
+                        buildings: buildings.to_vec(),
+                    },
+                    cost: Cost { gold, food: 0, oil },
+                    tech_crates: 0,
+                    seconds,
                 },
-                build_tools: 2,
-                base_seconds: 60,
+            )
+            .collect();
+        // Three upgrades per branch, each behind the Tech Center and the
+        // branch's own unlock.
+        for (branch, key, title) in [
+            (Branch::Army, "army", "Army"),
+            (Branch::Navy, "navy", "Navy"),
+            (Branch::Air, "air", "Air Force"),
+        ] {
+            for (stat, suffix, word) in [
+                (Stat::Attack, "attack", "Weapons"),
+                (Stat::Hp, "hp", "Armour"),
+                (Stat::TrainingSpeed, "training", "Drill"),
+            ] {
+                nodes.push(TechNode {
+                    id: format!("{key}_{suffix}"),
+                    name: format!("{title} {word}"),
+                    requires: names(&["engineering", key]),
+                    hq_level: 1,
+                    effect: TechEffect::Upgrade {
+                        branch,
+                        stat,
+                        per_level: 0.05,
+                        max_level: 10,
+                    },
+                    cost: Cost {
+                        gold: 200,
+                        food: 0,
+                        oil: 0,
+                    },
+                    tech_crates: 1,
+                    seconds: 60,
+                });
+            }
+        }
+        Self {
+            level_factor: 2.0,
+            nodes,
+        }
+    }
+}
+
+// --- Special forces and heroes -------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpecialConfig {
+    /// Cost of converting a level-1 unit.
+    pub base_cost: Cost,
+    /// Gems and pearls for a conversion: this many times the unit's level.
+    pub gems: u64,
+    pub pearls: u64,
+    /// The basic cost is multiplied by this for each unit level above 1.
+    pub level_factor: f64,
+    /// Each level of the Special Force Center allows units this many
+    /// levels higher to be converted.
+    pub levels_per_center_level: u8,
+}
+
+impl SpecialConfig {
+    pub fn cost(&self, level: u8) -> Cost {
+        let scale = self.level_factor.powi(i32::from(level) - 1);
+        let scaled = |amount: u64| (amount as f64 * scale).round() as u64;
+        Cost {
+            gold: scaled(self.base_cost.gold),
+            food: scaled(self.base_cost.food),
+            oil: scaled(self.base_cost.oil),
+        }
+    }
+}
+
+impl Default for SpecialConfig {
+    fn default() -> Self {
+        Self {
+            base_cost: Cost {
+                gold: 200,
+                food: 200,
+                oil: 100,
             },
-            camp: BuildingSpec {
-                size: 2,
-                base_cost: Cost {
-                    gold: 100,
-                    food: 0,
-                    oil: 20,
-                },
-                build_tools: 1,
-                base_seconds: 45,
-            },
-            barracks: BuildingSpec {
-                size: 1,
-                base_cost: Cost {
-                    gold: 80,
-                    food: 0,
-                    oil: 20,
-                },
-                build_tools: 1,
-                base_seconds: 30,
-            },
+            gems: 1,
+            pearls: 1,
+            level_factor: 2.0,
+            levels_per_center_level: 3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeroConfig {
+    /// Total hero XP needed to reach level 2, level 3, and so on.
+    pub level_xp: Vec<u64>,
+    /// Each hero level above 1 adds this share to the hero's bonuses
+    /// (0.1 makes a level-3 hero 20% better than at level 1).
+    pub bonus_per_level: f64,
+    pub templates: Vec<HeroTemplate>,
+}
+
+/// A hero that can be hired. Bonuses are shares (0.1 is 10%) and apply to
+/// units of the hero's branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeroTemplate {
+    /// Stable key; a player's hero is stored under it.
+    pub id: String,
+    pub name: String,
+    pub branch: Branch,
+    pub attack: f64,
+    pub hp: f64,
+    pub training_speed: f64,
+    pub gold: u64,
+    pub gems: u64,
+}
+
+impl HeroTemplate {
+    pub fn bonus(&self, stat: Stat) -> f64 {
+        match stat {
+            Stat::Attack => self.attack,
+            Stat::Hp => self.hp,
+            Stat::TrainingSpeed => self.training_speed,
+        }
+    }
+}
+
+impl HeroConfig {
+    pub fn template(&self, id: &str) -> Option<&HeroTemplate> {
+        self.templates.iter().find(|template| template.id == id)
+    }
+
+    /// The hero level that `xp` amounts to. Levels start at 1.
+    pub fn level(&self, xp: u64) -> u32 {
+        1 + self.level_xp.iter().filter(|needed| xp >= **needed).count() as u32
+    }
+
+    /// What a hero's bonuses are multiplied by at this much XP.
+    pub fn growth(&self, xp: u64) -> f64 {
+        1.0 + self.bonus_per_level * f64::from(self.level(xp) - 1)
+    }
+}
+
+impl Default for HeroConfig {
+    fn default() -> Self {
+        // (id, name, branch, attack, hit points, training speed)
+        let templates = [
+            ("sergeant", "Sergeant Stone", Branch::Army, 0.10, 0.05, 0.0),
+            (
+                "quartermaster",
+                "Quartermaster Hale",
+                Branch::Army,
+                0.0,
+                0.05,
+                0.20,
+            ),
+            ("admiral", "Admiral Reyes", Branch::Navy, 0.10, 0.10, 0.0),
+            ("ace", "Ace Novak", Branch::Air, 0.15, 0.0, 0.05),
+        ];
+        Self {
+            level_xp: vec![50, 150, 300, 500, 800, 1_200, 1_700, 2_300, 3_000],
+            bonus_per_level: 0.1,
+            templates: templates
+                .into_iter()
+                .map(
+                    |(id, name, branch, attack, hp, training_speed)| HeroTemplate {
+                        id: id.into(),
+                        name: name.into(),
+                        branch,
+                        attack,
+                        hp,
+                        training_speed,
+                        gold: 500,
+                        gems: 3,
+                    },
+                )
+                .collect(),
         }
     }
 }
@@ -584,6 +1065,8 @@ impl Default for GameConfig {
                 cost_fraction: 0.25,
                 time_fraction: 0.25,
                 base_capacity: 10,
+                capacity_per_level: default_capacity_per_level(),
+                speed_per_level: default_speed_per_level(),
             },
             bandits: BanditConfig {
                 respawn_seconds: 30 * 60,
@@ -643,6 +1126,9 @@ impl Default for GameConfig {
                 ],
             },
             buildings: BuildingsConfig::default(),
+            tech: TechConfig::default(),
+            special: SpecialConfig::default(),
+            heroes: HeroConfig::default(),
         }
     }
 }
@@ -732,13 +1218,95 @@ impl GameConfig {
             }
         }
         for kind in BuildingKind::ALL {
-            let spec = buildings.spec(kind);
+            let Some(spec) = buildings.specs.get(&kind) else {
+                return Err(format!(
+                    "buildings.specs has no entry for the {}",
+                    kind.name()
+                ));
+            };
             if spec.size == 0 || spec.size > self.grid.start_size {
                 return Err(format!("the {} must fit on the start grid", kind.name()));
             }
             if spec.base_seconds == 0 {
                 return Err(format!("building the {} must take time", kind.name()));
             }
+        }
+        self.validate_tech()?;
+        self.validate_special_and_heroes()
+    }
+
+    fn validate_tech(&self) -> Result<(), String> {
+        let tech = &self.tech;
+        if !(tech.level_factor >= 1.0 && tech.level_factor.is_finite()) {
+            return Err("tech.level_factor must be at least 1".into());
+        }
+        for (index, node) in tech.nodes.iter().enumerate() {
+            let earlier = &tech.nodes[..index];
+            if node.id.trim().is_empty() || earlier.iter().any(|other| other.id == node.id) {
+                return Err(format!("tech node {} needs an id of its own", index + 1));
+            }
+            let name = &node.id;
+            if node.name.trim().is_empty() {
+                return Err(format!("tech node {name} needs a name"));
+            }
+            let known = |id: &String| earlier.iter().any(|other| other.id == *id);
+            if !node.requires.iter().all(known) {
+                return Err(format!(
+                    "tech node {name} may only require nodes listed before it"
+                ));
+            }
+            if node.seconds == 0 {
+                return Err(format!("tech node {name} must take time"));
+            }
+            if let TechEffect::Upgrade {
+                per_level,
+                max_level,
+                ..
+            } = node.effect
+                && !(max_level >= 1 && per_level > 0.0 && per_level.is_finite())
+            {
+                return Err(format!(
+                    "tech node {name} needs a max_level of at least 1 and a per_level above 0"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_special_and_heroes(&self) -> Result<(), String> {
+        let special = &self.special;
+        if !(special.level_factor >= 1.0 && special.level_factor.is_finite()) {
+            return Err("special.level_factor must be at least 1".into());
+        }
+        if special.levels_per_center_level == 0 {
+            return Err("special.levels_per_center_level must be at least 1".into());
+        }
+        let heroes = &self.heroes;
+        if !heroes.level_xp.is_sorted_by(|a, b| a < b) {
+            return Err("heroes.level_xp must rise with every level".into());
+        }
+        if !(heroes.bonus_per_level >= 0.0 && heroes.bonus_per_level.is_finite()) {
+            return Err("heroes.bonus_per_level must be at least 0".into());
+        }
+        for (index, hero) in heroes.templates.iter().enumerate() {
+            let earlier = &heroes.templates[..index];
+            if hero.id.trim().is_empty() || earlier.iter().any(|other| other.id == hero.id) {
+                return Err(format!("hero {} needs an id of its own", index + 1));
+            }
+            let bonuses = [hero.attack, hero.hp, hero.training_speed];
+            if hero.name.trim().is_empty()
+                || !bonuses
+                    .iter()
+                    .all(|bonus| *bonus >= 0.0 && bonus.is_finite())
+            {
+                return Err(format!(
+                    "hero {} needs a name and bonuses of at least 0",
+                    hero.id
+                ));
+            }
+        }
+        if !is_share(self.healing.speed_per_level) {
+            return Err("healing.speed_per_level must be between 0 and 1".into());
         }
         Ok(())
     }
@@ -898,7 +1466,9 @@ mod tests {
     #[test]
     fn a_config_stored_before_buildings_existed_still_loads() {
         let mut json = serde_json::to_value(GameConfig::default()).unwrap();
-        json.as_object_mut().unwrap().remove("buildings");
+        for section in ["buildings", "tech", "special", "heroes"] {
+            json.as_object_mut().unwrap().remove(section);
+        }
         let config: GameConfig = serde_json::from_value(json).unwrap();
         assert_eq!(config, GameConfig::default());
     }
@@ -906,7 +1476,31 @@ mod tests {
     #[test]
     fn the_buildings_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 7] = [
+        let breakers: [Breaker; 17] = [
+            ("missing spec", |c| {
+                c.buildings.specs.remove(&BuildingKind::Dock);
+            }),
+            ("tech factor", |c| c.tech.level_factor = 0.0),
+            ("twin tech id", |c| c.tech.nodes[1].id = "army".into()),
+            ("forward requirement", |c| {
+                c.tech.nodes[0].requires = vec!["navy".into()];
+            }),
+            ("instant research", |c| c.tech.nodes[0].seconds = 0),
+            ("upgrade without levels", |c| {
+                let node = c.tech.nodes.last_mut().unwrap();
+                node.effect = TechEffect::Upgrade {
+                    branch: Branch::Air,
+                    stat: Stat::Hp,
+                    per_level: 0.05,
+                    max_level: 0,
+                };
+            }),
+            ("special reach", |c| c.special.levels_per_center_level = 0),
+            ("hero xp", |c| c.heroes.level_xp = vec![5, 5]),
+            ("twin hero id", |c| {
+                c.heroes.templates[1].id = "sergeant".into()
+            }),
+            ("negative hero bonus", |c| c.heroes.templates[0].hp = -0.1),
             ("factor", |c| c.buildings.level_factor = 0.5),
             ("no hq levels", |c| c.buildings.hq_levels.clear()),
             ("shrinking grid", |c| {
@@ -914,9 +1508,12 @@ mod tests {
             }),
             ("huge grid", |c| c.buildings.hq_levels[9].grid_size = 65),
             ("empty force", |c| c.buildings.hq_levels[0].force_size = 0),
-            ("no footprint", |c| c.buildings.camp.size = 0),
+            ("no footprint", |c| {
+                c.buildings.specs.get_mut(&BuildingKind::Camp).unwrap().size = 0;
+            }),
             ("instant building", |c| {
-                c.buildings.barracks.base_seconds = 0
+                let spec = c.buildings.specs.get_mut(&BuildingKind::Barracks).unwrap();
+                spec.base_seconds = 0;
             }),
         ];
         for (name, breaker) in breakers {
@@ -939,6 +1536,36 @@ mod tests {
         assert_eq!(buildings.hq_level(1).unwrap().grid_size, 14);
         assert_eq!(buildings.hq_level(6).unwrap().grid_size, 24);
         assert_eq!(buildings.hq_level(10).unwrap().grid_size, 24);
+    }
+
+    #[test]
+    fn the_default_tech_tree_unlocks_every_building_but_the_hq() {
+        let config = GameConfig::default();
+        for kind in BuildingKind::ALL {
+            let unlocked_by = config.tech.unlocks(kind).count();
+            assert_eq!(
+                unlocked_by,
+                usize::from(kind != BuildingKind::Hq),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(config.tech.nodes.len(), 18);
+        let weapons = config.tech.node("navy_attack").unwrap();
+        assert_eq!(weapons.name, "Navy Weapons");
+        assert_eq!(config.tech.cost(weapons, 3).gold, 800);
+        assert_eq!(config.tech.tech_crates(weapons, 3), 3);
+        assert_eq!(config.tech.seconds(weapons, 3), 240);
+    }
+
+    #[test]
+    fn heroes_grow_with_their_level() {
+        let heroes = GameConfig::default().heroes;
+        assert_eq!(
+            (heroes.level(0), heroes.level(50), heroes.level(160)),
+            (1, 2, 3)
+        );
+        assert!((heroes.growth(160) - 1.2).abs() < 1e-9);
+        assert_eq!(heroes.template("ace").unwrap().branch, Branch::Air);
     }
 
     /// Each closure breaks one thing in a valid config.
@@ -1008,7 +1635,7 @@ mod tests {
             }
         );
         assert_eq!(
-            config.healing.seconds(&config.training, Branch::Army, 3),
+            config.healing.seconds(&config.training, Branch::Army, 3, 0),
             60
         );
     }

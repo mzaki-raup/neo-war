@@ -4,7 +4,6 @@ use chrono::Duration;
 use common::*;
 use neowar_net::Client;
 use neowar_server::clock::Clock;
-use neowar_shared::combat;
 use neowar_shared::config::GameConfig;
 use neowar_shared::protocol::{Role, SaveConfigRequest, UserInfo};
 use neowar_shared::rules::Command;
@@ -58,10 +57,7 @@ async fn a_won_fight_pays_out_and_is_stored_as_a_replayable_report() {
     // Anyone holding the report and the config can replay the fight exactly.
     let config = player.get_config().await.unwrap().config;
     let report = &reports[0].battle.report;
-    assert_eq!(
-        &combat::resolve(&report.attacker, &report.defender, &config, report.seed),
-        report
-    );
+    assert_eq!(&report.replay(&config), report);
 }
 
 #[tokio::test]

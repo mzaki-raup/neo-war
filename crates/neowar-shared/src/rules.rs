@@ -43,6 +43,8 @@ pub enum Command {
     HireHero { template: String },
     /// Choose the hero who leads attacks, or none.
     AssignHero { hero: Option<String> },
+    /// The player has opened the reports of the raids on their island.
+    ReadReports,
 }
 
 /// Why a command was refused. Nothing changes when one is.
@@ -176,10 +178,23 @@ impl std::fmt::Display for RuleError {
 
 impl std::error::Error for RuleError {}
 
-/// What a fight against a bandit camp, or a pirate camp on the world map,
-/// came to.
+/// The two players of a raid, and what the fight cost the defender.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Raid {
+    pub attacker: String,
+    pub defender: String,
+    pub defender_wounded: u32,
+    pub defender_dead: u32,
+}
+
+/// What a fight against a bandit camp, a pirate camp on the world map, or
+/// another player's island came to. Everything is from the attacker's side.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Battle {
+    /// Set when the fight was a raid on a player; `camp_level` is then 0
+    /// and `loot` is what was taken from the defender.
+    #[serde(default)]
+    pub raid: Option<Raid>,
     /// Whether the camp was a pirate camp on the world map.
     #[serde(default)]
     pub pirates: bool,
@@ -290,6 +305,7 @@ pub fn apply(
         Command::ConvertSpecial { unit } => convert_special(state, config, unit)?,
         Command::HireHero { ref template } => hire_hero(state, config, template)?,
         Command::AssignHero { ref hero } => assign_hero(state, hero.as_deref())?,
+        Command::ReadReports => state.unread_raids = 0,
     }
     Ok(None)
 }
@@ -744,6 +760,7 @@ fn attack_bandits(
         state.camps[camp_index].respawn_at = Some(now + respawn);
     }
     Ok(Battle {
+        raid: None,
         pirates: false,
         camp_level: camp.level,
         report,
@@ -933,11 +950,119 @@ pub fn fight_pirates(
         }
     }
     Some(Battle {
+        raid: None,
         pirates: true,
         camp_level: level,
         report,
         loot,
         xp,
+        wounded,
+        dead,
+    })
+}
+
+/// Sends `picked` units out as march `id` to raid a player. As
+/// [`start_march`], and whoever raids gives up their own shield.
+pub fn start_raid(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    id: MarchId,
+    picked: &[UnitId],
+    hero: Option<&str>,
+) -> Result<(), RuleError> {
+    start_march(state, config, id, picked, hero)?;
+    state.shield_until = None;
+    Ok(())
+}
+
+/// What a winning raid takes: `share` of the gold, food and oil in `have`,
+/// scaled down together when that is more than the raiders can `carry`.
+/// Gems, pearls and items are never taken.
+pub fn raid_loot(have: &Resources, share: f64, carry: u64) -> Resources {
+    let part = |amount: u64| (amount as f64 * share).floor() as u64;
+    let (gold, food, oil) = (part(have.gold), part(have.food), part(have.oil));
+    let total = gold.saturating_add(food).saturating_add(oil);
+    let fit = |amount: u64| match total > carry {
+        true => (amount as f64 * (carry as f64 / total as f64)).floor() as u64,
+        false => amount,
+    };
+    Resources {
+        gold: fit(gold),
+        food: fit(food),
+        oil: fit(oil),
+        ..Resources::default()
+    }
+}
+
+/// March `id` of `attacker` raids the island of `defender` at `at`. Every
+/// idle unit on the island defends, with its leader if at base. A winning
+/// raid takes its loot from the defender at once (it reaches the attacker
+/// when the march is home, [`finish_march`]) and leaves the island under a
+/// shield. `names` are the attacker's and the defender's, for the report.
+/// Nothing happens, and nothing is returned, when the island is shielded or
+/// the march has no units.
+pub fn fight_raid(
+    attacker: &mut PlayerState,
+    defender: &mut PlayerState,
+    config: &GameConfig,
+    id: MarchId,
+    names: (&str, &str),
+    at: DateTime<Utc>,
+    seed: u64,
+) -> Option<Battle> {
+    if defender.shielded(at) {
+        return None;
+    }
+    let members: Vec<UnitId> = attacker.march_units(id).map(|unit| unit.id).collect();
+    let force = group(attacker, &members, Some(id)).ok()?;
+    if force.is_empty() {
+        return None;
+    }
+    let idle = defender.units.iter().filter(|unit| unit.march.is_none());
+    let idle: Vec<UnitId> = idle.map(|unit| unit.id).collect();
+    let defence = group(defender, &idle, None).ok()?;
+
+    let stacks = |force: &[(Stack, Vec<UnitId>)]| -> Vec<Stack> {
+        force.iter().map(|(stack, _)| *stack).collect()
+    };
+    let bonuses = (
+        &attacker.march_bonuses(config, id),
+        &defender.attack_bonuses(config),
+    );
+    let report = combat::resolve_with(&stacks(&force), &stacks(&defence), bonuses, config, seed);
+    let pvp = &config.pvp;
+    let share = pvp.attacker_wounded_share;
+    let (wounded, dead) = take_losses(attacker, config, &force, &report.attacker_losses, share);
+    let share = pvp.defender_wounded_share;
+    let (defender_wounded, defender_dead) =
+        take_losses(defender, config, &defence, &report.defender_losses, share);
+
+    let mut loot = Resources::default();
+    if report.attacker_won {
+        // Only the survivors carry anything home.
+        let carry = march_carry(attacker, config, id);
+        loot = raid_loot(&defender.resources, pvp.loot_share, carry);
+        defender.resources.gold -= loot.gold;
+        defender.resources.food -= loot.food;
+        defender.resources.oil -= loot.oil;
+        let shield = at + Duration::hours(i64::from(pvp.defeat_shield_hours));
+        if shield > at {
+            defender.shield_until = Some(shield);
+        }
+    }
+    defender.unread_raids = defender.unread_raids.saturating_add(1);
+    Some(Battle {
+        raid: Some(Raid {
+            attacker: names.0.to_owned(),
+            defender: names.1.to_owned(),
+            defender_wounded,
+            defender_dead,
+        }),
+        pirates: false,
+        camp_level: 0,
+        report,
+        loot,
+        xp: 0,
         wounded,
         dead,
     })
@@ -2519,6 +2644,250 @@ mod tests {
         finish_march(&mut state, 1, &Resources::default());
         assert_eq!(state.march_hero(1), None);
         assert_eq!(state.attack_bonuses(&config).attack.army, 0.10);
+    }
+
+    /// An attacker with an HQ whose first `count` units, of `level`, are
+    /// out as march 1, and a defender with the start units and `gold`.
+    fn raid(count: usize, level: u8, gold: u64) -> (PlayerState, PlayerState, GameConfig) {
+        let (mut attacker, config) = with_hq(1);
+        attacker.resources = Resources::default();
+        let picked = ids(&attacker, count);
+        for unit in &mut attacker.units {
+            if picked.contains(&unit.id) {
+                unit.level = level;
+            }
+        }
+        start_raid(&mut attacker, &config, 1, &picked, None).unwrap();
+        let mut defender = PlayerState::new(&config);
+        defender.resources.gold = gold;
+        defender.resources.gems = 50;
+        (attacker, defender, config)
+    }
+
+    const NAMES: (&str, &str) = ("alice", "bob");
+
+    #[test]
+    fn raid_loot_is_a_share_of_the_basics_within_the_carry() {
+        let have = Resources {
+            gold: 1000,
+            food: 500,
+            oil: 99,
+            gems: 40,
+            pearls: 40,
+            build_tools: 4,
+            tech_crates: 4,
+        };
+        let basics = |gold, food, oil| Resources {
+            gold,
+            food,
+            oil,
+            ..Resources::default()
+        };
+        assert_eq!(raid_loot(&have, 0.2, 10_000), basics(200, 100, 19));
+        // 319 wanted, 160 carried: each is scaled down, never rounded up.
+        let limited = raid_loot(&have, 0.2, 160);
+        assert_eq!(limited, basics(100, 50, 9));
+        assert!(limited.gold + limited.food + limited.oil <= 160);
+        assert_eq!(raid_loot(&have, 0.2, 0), Resources::default());
+        assert_eq!(raid_loot(&have, 0.0, 10_000), Resources::default());
+        assert_eq!(
+            raid_loot(&Resources::default(), 0.2, 100),
+            Resources::default()
+        );
+    }
+
+    #[test]
+    fn a_winning_raid_takes_loot_and_leaves_a_shield() {
+        let (mut attacker, mut defender, config) = raid(8, 5, 10_000);
+        let before = attacker.clone();
+        let battle = fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, now(), 7).unwrap();
+        assert!(battle.report.attacker_won);
+        assert_eq!(battle.report, battle.report.replay(&config));
+        let sides = battle.raid.clone().unwrap();
+        assert_eq!((sides.attacker.as_str(), sides.defender.as_str()), NAMES);
+
+        // A fifth of the gold is gone from the island; gems are untouched.
+        assert_eq!(battle.loot.gold, 2000);
+        assert_eq!(defender.resources.gold, 8000);
+        assert_eq!(defender.resources.gems, 50);
+        // The attacker has it only once the march is home, and gains no XP.
+        assert_eq!(attacker.resources, before.resources);
+        assert_eq!((battle.xp, attacker.xp), (0, before.xp));
+        finish_march(&mut attacker, 1, &battle.loot);
+        assert_eq!(attacker.resources.gold, 2000);
+
+        // All sixteen defenders fought, more than a force may hold, and fell.
+        let defending: u32 = battle.report.defender.iter().map(|stack| stack.count).sum();
+        assert_eq!(defending, 16);
+        assert!(defending as usize > defender.force_size(&config));
+        assert!(defender.units.is_empty());
+        assert_eq!(sides.defender_wounded + sides.defender_dead, 16);
+        assert_eq!(defender.wounded.len() as u32, sides.defender_wounded);
+
+        let hours = i64::from(config.pvp.defeat_shield_hours);
+        assert_eq!(defender.shield_until, Some(now() + Duration::hours(hours)));
+        assert!(defender.shielded(now() + Duration::hours(hours) - Duration::seconds(1)));
+        assert!(!defender.shielded(now() + Duration::hours(hours)));
+        assert_eq!(defender.unread_raids, 1);
+    }
+
+    #[test]
+    fn a_raid_carries_no_more_than_its_survivors_can() {
+        let (mut attacker, mut defender, mut config) = raid(8, 5, 1_000_000);
+        config.world.carry_per_level = 10;
+        let battle = fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, now(), 7).unwrap();
+        let carry = march_carry(&attacker, &config, 1);
+        assert!(carry > 0 && carry <= 8 * 5 * 10);
+        assert_eq!(battle.loot.gold, carry);
+        assert_eq!(defender.resources.gold, 1_000_000 - carry);
+    }
+
+    #[test]
+    fn a_failed_raid_takes_nothing_and_leaves_no_shield() {
+        let (mut attacker, mut defender, config) = raid(2, 1, 10_000);
+        let battle = fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, now(), 7).unwrap();
+        assert!(!battle.report.attacker_won);
+        assert_eq!(battle.loot, Resources::default());
+        assert_eq!(defender.resources.gold, 10_000);
+        assert_eq!(defender.shield_until, None);
+        // The defender still hears of it.
+        assert_eq!(defender.unread_raids, 1);
+        // The raiders are lost: half wounded, half dead.
+        assert_eq!(attacker.march_units(1).count(), 0);
+        assert_eq!((battle.wounded, battle.dead), (1, 1));
+        apply(&mut defender, &config, &Command::ReadReports, now(), 0).unwrap();
+        assert_eq!(defender.unread_raids, 0);
+    }
+
+    #[test]
+    fn a_shielded_island_is_not_fought() {
+        let (mut attacker, mut defender, config) = raid(8, 5, 10_000);
+        defender = defender.with_peace_shield(&config, now());
+        let hours = i64::from(config.pvp.peace_shield_hours);
+        assert_eq!(defender.shield_until, Some(now() + Duration::hours(hours)));
+        let (a, d) = (attacker.clone(), defender.clone());
+        let during = now() + Duration::hours(hours) - Duration::seconds(1);
+        let fought = fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, during, 7);
+        assert_eq!(fought, None);
+        assert_eq!((&attacker, &defender), (&a, &d));
+        // The moment it ends, the island can be raided.
+        let after = now() + Duration::hours(hours);
+        assert!(fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, after, 7).is_some());
+
+        // With no peace shield in the config, a new island has none.
+        let mut open = config.clone();
+        open.pvp.peace_shield_hours = 0;
+        let island = PlayerState::new(&open).with_peace_shield(&open, now());
+        assert_eq!(island.shield_until, None);
+    }
+
+    #[test]
+    fn raiding_ends_the_raiders_own_shield_and_a_march_elsewhere_does_not() {
+        let (state, config) = with_hq(1);
+        let shielded = state.with_peace_shield(&config, now());
+        let picked = ids(&shielded, 2);
+
+        let mut marching = shielded.clone();
+        start_march(&mut marching, &config, 1, &picked, None).unwrap();
+        assert!(marching.shielded(now()));
+
+        let mut raiding = shielded.clone();
+        start_raid(&mut raiding, &config, 1, &picked, None).unwrap();
+        assert_eq!(raiding.shield_until, None);
+
+        // A refused raid changes nothing, the shield included.
+        let mut refused = shielded.clone();
+        assert_eq!(
+            start_raid(&mut refused, &config, 1, &[], None),
+            Err(RuleError::NoUnitsPicked)
+        );
+        assert_eq!(refused, shielded);
+    }
+
+    #[test]
+    fn only_idle_units_defend_and_an_empty_island_falls_without_a_fight() {
+        let (mut attacker, mut defender, config) = raid(8, 5, 10_000);
+        // Four are away, one is in the reserve, one is wounded.
+        let away = ids(&defender, 4);
+        for unit in &mut defender.units {
+            if away.contains(&unit.id) {
+                unit.march = Some(9);
+            }
+        }
+        let moved: Vec<Unit> = defender.units.iter().rev().take(2).copied().collect();
+        defender.units.retain(|unit| !moved.contains(unit));
+        let troop = |unit: &Unit| Troop {
+            id: unit.id,
+            branch: unit.branch,
+            level: unit.level,
+            special: unit.special,
+        };
+        defender.reserve.push(troop(&moved[0]));
+        defender.wounded.push(Wounded {
+            troop: troop(&moved[1]),
+            healing_until: None,
+        });
+
+        let mut island = defender.clone();
+        let battle = fight_raid(
+            &mut attacker.clone(),
+            &mut island,
+            &config,
+            1,
+            NAMES,
+            now(),
+            7,
+        );
+        let battle = battle.unwrap();
+        let defending: u32 = battle.report.defender.iter().map(|stack| stack.count).sum();
+        assert_eq!(defending, 10);
+        assert_eq!(island.march_units(9).count(), 4);
+        assert_eq!(island.reserve, defender.reserve);
+
+        // Nobody idle at all: the raid wins without a round.
+        defender.units.retain(|unit| unit.march.is_some());
+        let battle = fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, now(), 7).unwrap();
+        assert!(battle.report.attacker_won && battle.report.rounds.is_empty());
+        assert_eq!(battle.loot.gold, 2000);
+        assert!(defender.shielded(now()));
+    }
+
+    #[test]
+    fn the_islands_leader_defends_it_unless_away() {
+        let (mut attacker, mut defender, config) = raid(8, 5, 0);
+        defender.heroes.push(Hero {
+            template: "sergeant".into(),
+            xp: 0,
+            march: None,
+        });
+        defender.leader = Some("sergeant".into());
+        let mut island = defender.clone();
+        let battle = fight_raid(
+            &mut attacker.clone(),
+            &mut island,
+            &config,
+            1,
+            NAMES,
+            now(),
+            7,
+        );
+        assert_eq!(battle.unwrap().report.defender_bonus.attack.army, 0.10);
+
+        defender.heroes[0].march = Some(9);
+        let battle = fight_raid(&mut attacker, &mut defender, &config, 1, NAMES, now(), 7);
+        assert_eq!(battle.unwrap().report.defender_bonus.attack.army, 0.0);
+    }
+
+    #[test]
+    fn an_island_stored_before_raids_existed_loads_without_a_shield() {
+        let (state, _) = setup();
+        let mut json = serde_json::to_value(&state).unwrap();
+        for field in ["shield_until", "unread_raids"] {
+            json.as_object_mut().unwrap().remove(field);
+        }
+        let loaded: PlayerState = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded, state);
+        assert!(!loaded.shielded(now()));
     }
 
     #[test]

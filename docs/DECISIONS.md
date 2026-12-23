@@ -264,7 +264,7 @@ have had defaults instead, and no reset has been needed.
 
 ## ADR-019 · PvP takes resources, never buildings
 
-**Status:** Accepted (owner, 2026-12-22) · to be built in M7
+**Status:** Implemented M7 (accepted by the owner, 2026-12-22)
 
 **Decision.** A raid steals a share of gold, food and oil only. Buildings are
 never destroyed. The loser gets a shield.
@@ -393,3 +393,41 @@ own bandit camps, unless out on a march.
 
 **Consequences.** Every hero's training bonus still applies while the hero
 is away, as in M5; whether an absent hero should train is left for M8.
+
+---
+
+## ADR-027 · How a raid is resolved where the design is silent
+
+**Status:** Implemented M7 · interim · the owner has not been asked
+
+**Context.** The design gives the loot share, the shields and who defends.
+It does not say where the shield is stored, when the loot moves, whether a
+raid gives XP, or what happens when a shield appears while a raid is on
+its way.
+
+**Decision.**
+- The shield is `shield_until` in the island's state, so the shield rules
+  are pure and tested in `neowar-shared`. The architecture had planned a
+  column; the map reads the field from the state instead.
+- Any shield, peace or post-defeat, ends when its owner orders a raid. A
+  refused order ends nothing.
+- A raid is checked for a shield when ordered and again when it arrives;
+  one that arrives at a shielded island turns home without a fight.
+- The loot is a share of each of gold, food and oil, scaled down together
+  to what the surviving raiders can carry. It leaves the defender at the
+  fight and is the raider's when the march is home.
+- A raid gives no XP to either side.
+- Every idle unit on the island defends, with the island's leader if at
+  base. An island with no idle units loses without a round.
+- The defender's state counts raids not yet read; opening the reports
+  clears it with a `ReadReports` command.
+- An island replaced because it came from an older build (ADR-018) starts
+  under a new peace shield.
+
+**Consequences.** A player can be raided again and again by a stronger
+neighbour once each shield ends; whether that is too harsh is for M8.
+A lost defence can wipe out every idle unit (70% wounded while the
+hospital has room). Two players of the same age cannot raid each other
+for 48 hours. The M7 exit bots are given an HQ and stronger units in
+stored state, then use only game commands: reaching an HQ by commands
+alone is M4's exit check and takes simulated hours.

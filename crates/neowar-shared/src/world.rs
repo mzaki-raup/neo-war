@@ -203,10 +203,13 @@ pub fn restock(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ObjectKind {
-    /// A player's island.
+    /// A player's island. While `shield_until` is in the future it cannot
+    /// be raided.
     Island {
         owner: String,
         own: bool,
+        #[serde(default)]
+        shield_until: Option<DateTime<Utc>>,
     },
     Pirates {
         level: u8,
@@ -232,6 +235,8 @@ pub struct WorldObject {
 pub enum Mission {
     AttackPirates,
     Gather,
+    /// Attack another player's island and carry off a share of what it holds.
+    Raid,
 }
 
 impl Mission {
@@ -239,11 +244,12 @@ impl Mission {
         match self {
             Mission::AttackPirates => "attack_pirates",
             Mission::Gather => "gather",
+            Mission::Raid => "raid",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Mission::AttackPirates, Mission::Gather]
+        [Mission::AttackPirates, Mission::Gather, Mission::Raid]
             .into_iter()
             .find(|mission| mission.as_str() == text)
     }

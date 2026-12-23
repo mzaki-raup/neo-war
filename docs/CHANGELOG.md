@@ -20,6 +20,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added: the work ledger (`docs/TASKS.md`), this changelog, the milestone checklist (`docs/CHECKLIST.md`) and the decision log (`docs/DECISIONS.md`)
 - Added: a root `README.md` with screenshots, project rules for Claude in `.claude/`, and `docs/GOTCHAS.md`
 
+### M7 — PvP
+
+- Added: raids — send a march to another player's island; every idle unit there defends, and a win carries off up to 20% of its gold, food and oil (FEAT-0011, FEAT-0012)
+- Added: shields — a new island cannot be raided for 48 hours, and an island that lost a defence for 8; ordering a raid ends the raider's own shield (FEAT-0011)
+- Added: a raid's report goes to both players, and a player raided while away is told at the next login (FEAT-0013)
+- Added: in the game client, click another player's island to raid it, see who is shielded and for how long, and open a list of all your reports (FEAT-0014)
+- Added: a `pvp` section in the game config for the loot share, the wounded shares and both shields (FEAT-0011)
+- Changed: `GET /api/reports` also returns the raids on the caller's island (FEAT-0013)
+
 ### M6 — World map and PvE
 
 - Added: a shared world map of 256×256 cells; every player's island is placed on it, at least six cells from any other (FEAT-0001)

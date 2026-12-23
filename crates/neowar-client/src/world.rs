@@ -13,14 +13,16 @@ use chrono::{DateTime, Utc};
 use neowar_net::{Error, Events, Push};
 use neowar_shared::config::{GameConfig, NodeKind};
 use neowar_shared::protocol::{Event, ReportEntry, StateResponse};
-use neowar_shared::rules;
+use neowar_shared::rules::{self, Command};
 use neowar_shared::state::{MarchId, PlayerState, Unit, UnitId};
 use neowar_shared::world::{
     Cell, MarchState, MarchView, Mission, ObjectKind, Point, StartMarch, WorldObject, WorldView,
     distance, travel_seconds,
 };
 
-use crate::island::{self, Island, branch_color, countdown, cursor_world, describe, stack_line};
+use crate::island::{
+    self, Island, branch_color, countdown, cursor_world, describe, span, stack_line,
+};
 use crate::iso;
 use crate::{Screen, Session};
 
@@ -75,8 +77,13 @@ pub struct WorldMap {
     fetched_at: f64,
     /// The server said the view changed.
     refresh: bool,
-    /// The server said there is a new battle report.
+    /// The reports must be fetched: the server said there is a new one, or
+    /// the list was opened.
     want_report: bool,
+    /// Show the newest report as soon as the list arrives.
+    open_newest: bool,
+    reports: Vec<ReportEntry>,
+    show_reports: bool,
     pending: Option<Mutex<Receiver<Got>>>,
     outbox: Option<Order>,
 
@@ -125,13 +132,24 @@ fn object_name(object: &WorldObject) -> String {
     }
 }
 
-/// What a march could be sent to do there, if anything.
-fn mission_for(object: &WorldObject) -> Option<Mission> {
+/// Until when another player's island is under a shield, if it is at `now`.
+fn shield_of(object: &WorldObject, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    match object.kind {
+        ObjectKind::Island { shield_until, .. } => shield_until.filter(|until| *until > now),
+        _ => None,
+    }
+}
+
+/// What a march could be sent to do there at `now`, if anything.
+fn mission_for(object: &WorldObject, now: DateTime<Utc>) -> Option<Mission> {
     match object.kind {
         ObjectKind::Pirates { .. } => Some(Mission::AttackPirates),
         ObjectKind::Node {
             occupied: false, ..
         } => Some(Mission::Gather),
+        ObjectKind::Island { own: false, .. } if shield_of(object, now).is_none() => {
+            Some(Mission::Raid)
+        }
         _ => None,
     }
 }
@@ -140,6 +158,7 @@ fn mission_name(mission: Mission) -> &'static str {
     match mission {
         Mission::AttackPirates => "Attack on pirates",
         Mission::Gather => "Gathering",
+        Mission::Raid => "Raid",
     }
 }
 
@@ -176,7 +195,10 @@ fn sync(
             }
             Push::Event(Event::StateChanged) => island.refetch = true,
             Push::Event(Event::WorldChanged) => map.refresh = true,
-            Push::Event(Event::BattleReport) => map.want_report = true,
+            Push::Event(Event::BattleReport) => {
+                map.want_report = true;
+                map.open_newest = true;
+            }
             Push::Event(Event::ConfigChanged) => island.reload = true,
         }
     }
@@ -233,9 +255,12 @@ fn receive(mut island: ResMut<Island>, mut map: ResMut<WorldMap>) {
         }
         Got::Recalled(Ok(_)) => map.refresh = true,
         Got::Reports(Ok(reports)) => {
-            if let Some(newest) = reports.into_iter().next() {
-                island.battle = Some(newest.battle);
+            if let (Some(newest), true) = (reports.first(), map.open_newest) {
+                island.battle = Some(newest.battle.clone());
+                island.battle_defended = newest.defended;
             }
+            map.open_newest = false;
+            map.reports = reports;
         }
         Got::View(Err(error))
         | Got::Sent(Err(error))
@@ -290,14 +315,20 @@ fn pointer(
     let Some(object) = view.objects.iter().find(|object| object.cell == cell) else {
         return;
     };
-    let mission = mission_for(object);
+    let now = island.now();
+    let mission = mission_for(object, now);
     let hint = match (&object.kind, mission) {
-        (_, Some(Mission::AttackPirates)) => ": click to attack",
-        (_, Some(Mission::Gather)) => ": click to gather",
-        (ObjectKind::Node { .. }, None) => ": a march is gathering here",
-        _ => "",
+        (_, Some(Mission::AttackPirates)) => ": click to attack".to_owned(),
+        (_, Some(Mission::Gather)) => ": click to gather".to_owned(),
+        (_, Some(Mission::Raid)) => ": click to raid".to_owned(),
+        (ObjectKind::Node { .. }, None) => ": a march is gathering here".to_owned(),
+        (ObjectKind::Island { own: false, .. }, None) => match shield_of(object, now) {
+            Some(until) => format!(": shielded for {}", span(until, now)),
+            None => String::new(),
+        },
+        _ => String::new(),
     };
-    map.hover = Some(object_name(object) + hint);
+    map.hover = Some(object_name(object) + &hint);
 
     let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
     if clicked && mission.is_some() {
@@ -314,6 +345,7 @@ fn pointer(
 /// Rebuilds the map's sprites whenever the view changed.
 fn redraw(
     mut commands: Commands,
+    island: Res<Island>,
     mut map: ResMut<WorldMap>,
     sprites: Query<Entity, With<WorldSprite>>,
 ) {
@@ -335,8 +367,12 @@ fn redraw(
                 Vec2::new(44.0, 26.0),
                 "You".to_owned(),
             ),
+            // A shielded island is drawn in a cold colour.
             ObjectKind::Island { owner, .. } => (
-                Color::srgb(0.5, 0.45, 0.4),
+                match shield_of(object, island.now()) {
+                    Some(_) => Color::srgb(0.4, 0.5, 0.65),
+                    None => Color::srgb(0.5, 0.45, 0.4),
+                },
                 Vec2::new(44.0, 26.0),
                 owner.clone(),
             ),
@@ -450,7 +486,7 @@ fn groups(state: &PlayerState) -> Vec<Group> {
 
 impl WorldMap {
     /// The button in the corner window that goes to the map and back.
-    pub fn switch(&mut self, ui: &mut egui::Ui, island: &Island) {
+    pub fn switch(&mut self, ui: &mut egui::Ui, island: &mut Island) {
         if island.state.is_none() {
             return;
         }
@@ -463,20 +499,79 @@ impl WorldMap {
             self.open = !self.open;
             self.target = None;
         }
+        let unread = island.state.as_ref().map_or(0, |state| state.unread_raids);
+        if unread > 0 {
+            let text = format!("Your island was raided: {unread} unread in Reports.");
+            ui.colored_label(ui.visuals().warn_fg_color, text);
+        }
+        // Opening the list fetches it and marks the raids as read.
+        if ui.toggle_value(&mut self.show_reports, "Reports").changed() && self.show_reports {
+            self.want_report = true;
+            if unread > 0 {
+                island.request(Command::ReadReports);
+            }
+        }
     }
 
     /// The panels of the world screen.
     pub fn windows(&mut self, ctx: &egui::Context, island: &mut Island) {
-        if !self.open {
-            return;
-        }
         let Some((state, config)) = island.state.clone().zip(island.config.clone()) else {
             return;
         };
         let now = island.now();
+        if self.show_reports {
+            self.reports_window(ctx, island);
+        }
+        if !self.open {
+            return;
+        }
         self.marches_window(ctx, &state, &config, now);
         if let Some(target) = self.target.clone() {
-            self.target_window(ctx, &state, &config, &target);
+            self.target_window(ctx, &state, &config, &target, now);
+        }
+    }
+
+    /// The player's fights, newest first: the ones they started and the
+    /// raids on their island.
+    fn reports_window(&mut self, ctx: &egui::Context, island: &mut Island) {
+        let mut open = true;
+        egui::Window::new("Reports")
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -8.0))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                if self.reports.is_empty() {
+                    ui.label("No fights yet.");
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        for entry in &self.reports {
+                            let battle = &entry.battle;
+                            let what = match (&battle.raid, entry.defended) {
+                                (Some(raid), true) => format!("{} raided you", raid.attacker),
+                                (Some(raid), false) => format!("Your raid on {}", raid.defender),
+                                (None, _) if battle.pirates => {
+                                    format!("Pirate camp (Lv {})", battle.camp_level)
+                                }
+                                (None, _) => format!("Bandit camp (Lv {})", battle.camp_level),
+                            };
+                            let won = battle.report.attacker_won != entry.defended;
+                            let outcome = if won { "won" } else { "lost" };
+                            let when = entry.created_at.format("%d %b %H:%M");
+                            ui.horizontal(|ui| {
+                                if ui.button("Open").clicked() {
+                                    island.battle = Some(battle.clone());
+                                    island.battle_defended = entry.defended;
+                                }
+                                ui.label(format!("{when} UTC · {what}: {outcome}"));
+                            });
+                        }
+                    });
+            });
+        if !open {
+            self.show_reports = false;
         }
     }
 
@@ -557,9 +652,10 @@ impl WorldMap {
         state: &PlayerState,
         config: &GameConfig,
         target: &WorldObject,
+        now: DateTime<Utc>,
     ) {
         let (Some(mission), Some(home)) = (
-            mission_for(target),
+            mission_for(target, now),
             self.view.as_ref().map(|view| view.home),
         ) else {
             self.target = None;
@@ -585,6 +681,20 @@ impl WorldMap {
                         .map(|stack| stack_line(config, stack, stack.count))
                         .collect();
                     ui.label(format!("Defended by {}.", force.join(", ")));
+                    ui.separator();
+                }
+
+                if mission == Mission::Raid {
+                    ui.label("Every idle unit on the island defends it.");
+                    ui.label(format!(
+                        "A win takes up to {:.0}% of its gold, food and oil.",
+                        config.pvp.loot_share * 100.0
+                    ));
+                    if let Some(until) = state.shield_until.filter(|until| *until > now) {
+                        let text =
+                            format!("Raiding ends your own shield ({} left).", span(until, now));
+                        ui.colored_label(ui.visuals().warn_fg_color, text);
+                    }
                     ui.separator();
                 }
 
@@ -650,7 +760,7 @@ impl WorldMap {
                         seconds / 60,
                         seconds % 60
                     ));
-                    if mission == Mission::Gather {
+                    if mission != Mission::AttackPirates {
                         let carry = rules::march_carry(&trial, config, -1);
                         ui.label(format!("This force can carry {carry}."));
                     }
@@ -658,6 +768,7 @@ impl WorldMap {
                 let label = match mission {
                     Mission::AttackPirates => "Attack",
                     Mission::Gather => "Gather",
+                    Mission::Raid => "Raid",
                 };
                 let ready = refusal.is_none() && self.pending.is_none();
                 send = ui.add_enabled(ready, egui::Button::new(label)).clicked();

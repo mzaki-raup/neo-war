@@ -8,8 +8,8 @@ shared world map.
 The server decides everything. The clients — a game client for desktop and
 browser, and an admin client — send commands and show the state they get back.
 
-> **Status: in development.** Milestones M0–M6 of nine are built. There is no
-> player-versus-player yet, and the art is placeholder squares.
+> **Status: in development.** Milestones M0–M7 of nine are built. What is left
+> is balance, deployment and hardening, and the art is placeholder squares.
 
 ## What works today
 
@@ -22,7 +22,7 @@ browser, and an admin client — send commands and show the state they get back.
 | ✅ | M4 HQ, buildings and training | Build an HQ, Camp and Barracks; train units that finish while you are offline |
 | ✅ | M5 Tech tree and all branches | Research 18 tech nodes; navy and air force; Hospital and Repair Center; special forces; heroes |
 | ✅ | M6 World map and PvE | A shared, fogged world map; marches on pirate camps and resource fields, with a hero if you like; they arrive on time even across a server restart |
-| ⬜ | M7 PvP | Raids between players, shields, offline defence |
+| ✅ | M7 PvP | Raid another player's island for a share of its gold, food and oil; shields for new and beaten islands; reports for both sides, also when you were away |
 | ⬜ | M8 Hardening and release | Balance, deployment, backup and restore |
 
 Each milestone ends with an automated check. M5's is a bot that starts from a
@@ -30,13 +30,24 @@ new account and, using only game commands, owns all 13 buildings, has
 researched every tech node (21 since M6) and fields a unit of every branch within a
 simulated day (usually three to twelve hours; every run differs). M6's are
 a march that arrives on time across a server restart, and a check that a
-player is never sent anything outside what they can see.
+player is never sent anything outside what they can see. M7's is two bots
+that raid each other through a full cycle, meeting every shield rule.
 
 ## Screenshots
 
-Taken from the browser client at the end of M5 and M6. The squares are
+Taken from the browser client at the end of M5, M6 and M7. The squares are
 placeholders: green for your units (the number is the level), red for bandit
 and pirate camps, yellow for buildings and gold fields.
+
+**Raided** — a rival's raid has just landed: the report from the defender's
+side, what was taken, and the shield that follows.
+
+![Being raided at M7](docs/screenshots/m7-raided.jpg)
+
+**Raiding back** — the panel says who defends, what a win takes, and that
+raiding ends your own shield.
+
+![The raid panel](docs/screenshots/m7-raid.jpg)
 
 **The world map** — your island, the edge of the fog, two marches out, and
 the report of a fight that just ended.

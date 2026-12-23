@@ -173,9 +173,12 @@ async fn a_new_player_gets_an_island_on_the_map_and_keeps_it() {
         assert!((0..256).contains(&view.home.x) && (0..256).contains(&view.home.y));
         assert_eq!(view.radius, 8.0);
         let own = view.objects.iter().find(|object| object.cell == view.home);
+        // A new island is under the peace shield.
+        let shield = Some(app.clock.now() + Duration::hours(48));
         let expected = ObjectKind::Island {
             owner: name.into(),
             own: true,
+            shield_until: shield,
         };
         assert_eq!(own.unwrap().kind, expected);
         // Loading again does not move it.

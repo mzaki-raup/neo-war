@@ -1,8 +1,9 @@
 //! The world map on the server: where islands go, what a player is shown of
 //! the map, marches, and the two background loops that keep it going.
 //!
-//! Locks are always taken in this order: a march's row, its owner's player
-//! row, then a world object. Placing and restocking hold the map lock.
+//! Locks are always taken in this order: a march's row, the player rows it
+//! needs (its owner's, and for a raid the defender's, the lower user id
+//! first), then a world object. Placing and restocking hold the map lock.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -182,6 +183,7 @@ struct ObjectRow {
     amount: i64,
     occupied_by: Option<i64>,
     username: Option<String>,
+    shield_until: Option<DateTime<Utc>>,
 }
 
 /// A query for [`ObjectRow`]s; `$tail` is the rest of it.
@@ -189,8 +191,10 @@ macro_rules! select_objects {
     ($tail:literal) => {
         concat!(
             "SELECT o.id, o.kind, o.x, o.y, o.level, o.owner_id, o.node, o.amount,
-                    o.occupied_by, u.username
-             FROM world_objects o LEFT JOIN users u ON u.id = o.owner_id ",
+                    o.occupied_by, u.username,
+                    (p.state->>'shield_until')::timestamptz AS shield_until
+             FROM world_objects o LEFT JOIN users u ON u.id = o.owner_id
+                                  LEFT JOIN players p ON p.user_id = o.owner_id ",
             $tail
         )
     };
@@ -204,6 +208,7 @@ impl ObjectRow {
             "island" => ObjectKind::Island {
                 owner: self.username?,
                 own: self.owner_id == Some(viewer),
+                shield_until: self.shield_until,
             },
             "pirates" => ObjectKind::Pirates {
                 level: u8::try_from(self.level).ok()?,
@@ -344,11 +349,23 @@ pub async fn start_march(
         .fetch_optional(&mut *tx)
         .await?;
     let target = target.and_then(|row| row.object(user.id));
+    let mut shielded = false;
     let fits = target
         .filter(|object| sight.sees(object.cell.point()))
         .is_some_and(|object| match (order.mission, object.kind) {
             (Mission::AttackPirates, ObjectKind::Pirates { .. }) => true,
             (Mission::Gather, ObjectKind::Node { occupied, .. }) => !occupied,
+            (
+                Mission::Raid,
+                ObjectKind::Island {
+                    own: false,
+                    shield_until,
+                    ..
+                },
+            ) => {
+                shielded = shield_until.is_some_and(|until| until > now);
+                true
+            }
             _ => false,
         });
     if !fits {
@@ -358,12 +375,23 @@ pub async fn start_march(
             "There is nothing there for this march.",
         ));
     }
+    if shielded {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "target_shielded",
+            "That island is under a shield and cannot be raided.",
+        ));
+    }
 
     let id: i64 = sqlx::query_scalar("SELECT nextval('marches_id_seq')")
         .fetch_one(&mut *tx)
         .await?;
     let hero = order.hero.as_deref();
-    rules::start_march(&mut player, &live.config, id, &order.units, hero).map_err(refused)?;
+    let start = match order.mission {
+        Mission::Raid => rules::start_raid,
+        Mission::AttackPirates | Mission::Gather => rules::start_march,
+    };
+    start(&mut player, &live.config, id, &order.units, hero).map_err(refused)?;
     let speed = rules::march_speed(&player, &live.config, id).expect("a march starts with units");
     let cells = world::distance(home.point(), order.target.point());
     let arrives = now + Duration::seconds(world::travel_seconds(cells, speed));
@@ -564,15 +592,20 @@ pub async fn run_due(state: &AppState) -> ApiResult<usize> {
         let Some(march) = march else {
             return Ok(resolved);
         };
-        let fought = resolve(&mut tx, &march, &live.config, now).await?;
+        let fight = resolve(&mut tx, &march, &live.config, now).await?;
         tx.commit().await?;
         resolved += 1;
 
         let owner = march.owner_id;
         state.hub.send(owner, Event::StateChanged);
         state.hub.send(owner, Event::WorldChanged);
-        if fought {
+        if let Some(fight) = fight {
             state.hub.send(owner, Event::BattleReport);
+            // A raided player learns of it at once when connected.
+            if let Some(defender) = fight.defender {
+                state.hub.send(defender, Event::StateChanged);
+                state.hub.send(defender, Event::BattleReport);
+            }
         }
         // The event happened where this leg of the march ended.
         let place = (march.to_x, march.to_y);
@@ -621,18 +654,51 @@ async fn sees(
     Ok(sight(Cell { x, y }, &player, config, &own, now).sees(place))
 }
 
+/// A fight a march had, and the player it raided if it was a raid.
+struct Fight {
+    defender: Option<i64>,
+}
+
 /// One event of one march. Whatever happens is dated at the moment it was
 /// due, not at `now`, so a server that was down delays nothing that follows.
-/// Returns whether the march fought.
+/// Returns the fight, if the march fought.
 async fn resolve(
     tx: &mut Tx<'_>,
     march: &MarchRow,
     config: &GameConfig,
     now: DateTime<Utc>,
-) -> ApiResult<bool> {
+) -> ApiResult<Option<Fight>> {
     let at = march.next_event_at;
     let owner = march.owner_id;
+    // A raid that arrives needs the island's owner as well. Two players'
+    // rows are always locked lower id first, so two raids crossing each
+    // other cannot wait on each other for ever.
+    let arriving = (march.state(), march.mission()) == (MarchState::Outbound, Mission::Raid);
+    let island: Option<(i64, String)> = match arriving {
+        true => {
+            sqlx::query_as(
+                "SELECT o.owner_id, u.username FROM world_objects o
+                 JOIN users u ON u.id = o.owner_id
+                 WHERE o.x = $1 AND o.y = $2 AND o.kind = 'island' AND o.owner_id <> $3",
+            )
+            .bind(march.target_x)
+            .bind(march.target_y)
+            .bind(owner)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+        false => None,
+    };
+    let mut defence = None;
+    if let Some((defender, name)) = island.as_ref().filter(|(id, _)| *id < owner) {
+        let (island, _) = lock_state(tx, *defender, config, now).await?;
+        defence = Some((*defender, name.as_str(), island));
+    }
     let (mut player, _) = lock_state(tx, owner, config, now).await?;
+    if let Some((defender, name)) = island.as_ref().filter(|(id, _)| *id > owner) {
+        let (island, _) = lock_state(tx, *defender, config, now).await?;
+        defence = Some((*defender, name.as_str(), island));
+    }
     let home = home(tx, owner).await?;
     let target = march.target();
     let nothing = Resources::default();
@@ -642,9 +708,9 @@ async fn resolve(
         rules::finish_march(&mut player, march.id, &march.cargo.0);
         delete_march(tx, march.id).await?;
         save_state(tx, owner, &player, now).await?;
-        return Ok(false);
+        return Ok(None);
     }
-    let mut fought = false;
+    let mut fought = None;
 
     match (march.state(), march.mission()) {
         (MarchState::Returning, _) => {
@@ -672,7 +738,7 @@ async fn resolve(
             });
             let mut cargo = nothing;
             if let Some((camp, battle)) = battle {
-                fought = true;
+                fought = Some(Fight { defender: None });
                 sqlx::query(
                     "INSERT INTO battle_reports (attacker_id, report, created_at)
                      VALUES ($1, $2, $3)",
@@ -694,6 +760,39 @@ async fn resolve(
                 return_from_target(tx, march, &player, config, home, &cargo, at).await?;
             } else {
                 // Nobody is left to come home.
+                rules::finish_march(&mut player, march.id, &nothing);
+                delete_march(tx, march.id).await?;
+            }
+        }
+        (MarchState::Outbound, Mission::Raid) => {
+            // The island may be gone, or under a shield since the order.
+            let mut cargo = nothing;
+            if let Some((defender, name, mut island)) = defence {
+                let names = (march.owner.as_str(), name);
+                let seed = random_seed();
+                let battle =
+                    rules::fight_raid(&mut player, &mut island, config, march.id, names, at, seed);
+                if let Some(battle) = battle {
+                    fought = Some(Fight {
+                        defender: Some(defender),
+                    });
+                    sqlx::query(
+                        "INSERT INTO battle_reports (attacker_id, defender_id, report, created_at)
+                         VALUES ($1, $2, $3, $4)",
+                    )
+                    .bind(owner)
+                    .bind(defender)
+                    .bind(Stored(&battle))
+                    .bind(at)
+                    .execute(&mut **tx)
+                    .await?;
+                    save_state(tx, defender, &island, now).await?;
+                    cargo = battle.loot;
+                }
+            }
+            if player.march_units(march.id).next().is_some() {
+                return_from_target(tx, march, &player, config, home, &cargo, at).await?;
+            } else {
                 rules::finish_march(&mut player, march.id, &nothing);
                 delete_march(tx, march.id).await?;
             }

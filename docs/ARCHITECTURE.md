@@ -95,7 +95,7 @@ client                          server                               database
 - The response carries the full new `PlayerState`. It is a few kilobytes; sending deltas is an optimisation for later, if ever needed.
 - The client applies no optimistic changes in version 1. It may animate while waiting.
 
-Operations touching two players (a raid) lock both player rows in ascending id order to avoid deadlock.
+Operations touching two players (a raid arriving) lock both player rows in ascending id order to avoid deadlock. Ordering a raid touches only the raider's row; the defender's is locked when the march arrives.
 
 ## 4. Data model
 
@@ -113,7 +113,7 @@ Cost: SQL cannot easily query inside player state. That is acceptable; nothing i
 |---|---|---|
 | `users` | `id`, `username` (unique), `password_hash`, `role`, `must_change_password`, `disabled`, `created_at` | Argon2id hashes. |
 | `sessions` | `token_hash` (pk), `user_id` (unique), `created_at`, `expires_at` | The token is random; only its SHA-256 is stored. One row per user. |
-| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `updated_at` | `state` is `PlayerState`. The island's position is a column because world queries need it; a shield column comes with M7. The row is created, and the island placed, the first time the user plays. |
+| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `updated_at` | `state` is `PlayerState`. The island's position is a column because world queries need it. The shield is a field of the state, not a column (ADR-027); the map reads it from there. The row is created, and the island placed, the first time the user plays. |
 | `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `node`, `amount`, `occupied_by`, unique `(x, y)` | Player islands, pirate camps, resource nodes. `occupied_by` is the march gathering at a node. |
 | `marches` | `id`, `owner_id`, `mission`, `state`, `target_x`, `target_y`, `from_x`, `from_y`, `to_x`, `to_y`, `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `next_event_at`. `from` and `to` are the ends of the leg it is on. The units are in the owner's `PlayerState`, marked with the march's id. The row is deleted when the march is home (ADR-022). |
 | `battle_reports` | `id`, `attacker_id`, `defender_id`, `report` (jsonb), `created_at` | `defender_id` is null for pirates and bandits. |
@@ -142,7 +142,7 @@ FOR UPDATE SKIP LOCKED
 
 Each due march is handled in its own transaction: lock the players involved, settle them, resolve the arrival (fight, start gathering, or deliver cargo and release units), save, and push events. Because the timers are rows, a server restart loses nothing; overdue marches resolve on the first pass after startup, in time order. What happens is dated at the moment it was due, not when the loop reached it, so the next leg is not delayed by downtime.
 
-Locks are always taken in the same order: the march's row, its owner's player row, then a world object. Recalling a march follows it too. Placing an island and restocking the map hold one advisory lock, so two of them never pick the same cell.
+Locks are always taken in the same order: the march's row, the player rows it needs (its owner's and, for a raid that arrives, the defender's, lower user id first), then a world object. Recalling a march follows it too. Placing an island and restocking the map hold one advisory lock, so two of them never pick the same cell.
 
 A second background task, the **populator**, runs once per minute and restores pirate camps and resource nodes to their target density.
 
@@ -172,7 +172,7 @@ JSON over HTTP for requests, JSON over WebSocket for server push. All types live
 | `GET /api/world/view` | Visible world objects and marches. |
 | `POST /api/world/marches` | Start a march. |
 | `POST /api/world/marches/{id}/recall` | Recall a march. |
-| `GET /api/reports` | Own battle reports, newest first. |
+| `GET /api/reports` | Own battle reports, newest first: the fights the caller started and the raids on their island, each marked with the side the caller was on. |
 | `GET /api/admin/users`, `POST /api/admin/users` | List and create accounts. |
 | `PATCH /api/admin/users/{id}` | Disable, enable, reset password, set role. An admin cannot disable or demote themselves. |
 | `GET /api/admin/config/history` | Config versions. |

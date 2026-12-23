@@ -100,15 +100,15 @@ Refs: FEAT-0004
 ### Latest Vacant/Free Task
 
 ```
-Version : v0.0.2
-Features : FEAT-0011
+Version : v0.0.3
+Features : FEAT-0015
 Bugs : BUG-0004
 Change Request : CR-0003
 ```
 
 ---
 
-## v0.0.1 — Completed
+## v0.0.1 — Done 2026-12-23
 
 Milestone M6 — World map and PvE
 ([ROADMAP.md](ROADMAP.md#m6--world-map-and-pve)).
@@ -212,6 +212,68 @@ is written.
 - [x] App: browser client on a throwaway database — send two marches with different heroes
 - [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
 - **Notes:** Done 2026-12-23 (ADR-026). In the browser: one march led by the Sergeant and one by the Quartermaster were out together, and the second march's list no longer offered the Sergeant. The hero's XP and the speed bonus were not looked at by hand; the rule tests cover them. A hero away on a march still gives the training bonus. Also for the owner: any account that opens the game gets an island, an admin included.
+
+---
+
+## v0.0.2 — Done 2026-12-23
+
+Milestone M7 — PvP ([ROADMAP.md](ROADMAP.md#m7--pvp)).
+
+> **Exit:** two bot players raid each other through a full cycle; every
+> shield rule has a test.
+
+### FEAT-0011 · Raid and shield rules
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (PvP), §6 · **Milestone:** M7
+- [x] A `pvp` config section: loot share, wounded shares for both sides, peace and post-defeat shield hours; validated
+- [x] `shield_until` and `unread_raids` in the island's state; a new island starts under the peace shield
+- [x] `fight_raid`: every idle unit defends with the island's leader; loot is a share of gold, food and oil within what the survivors carry; the loser of a defence gets a shield
+- [x] `start_raid`: ordering a raid ends the raider's own shield
+- [x] Test: a winning raid, a failed one, the carry limit, a shielded island, the shield ending on aggression, who defends, an empty island, the leader's bonus, an island stored before raids
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — rules only
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. Ten rule tests in `neowar-shared` (`rules::tests`, from `raid_loot_is_a_share_of_the_basics_within_the_carry` on) and `the_pvp_section_is_validated`. What the design left open is decided in ADR-027, interim; the owner has not been asked. Two older server tests expected a new island without a shield and now expect the peace shield.
+
+
+### FEAT-0012 · Raid marches on the server
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (PvP), docs/ARCHITECTURE.md §3, §5 · **Milestone:** M7
+- **Depends on:** FEAT-0011
+- [x] A march order with the mission `raid` on another player's island in sight; refused on a shielded island, on one's own, and in the fog
+- [x] On arrival both players' rows are locked in ascending id order; the fight, the loot and the shield are one transaction
+- [x] A raid that arrives at an island shielded meanwhile turns home without a fight
+- [x] The world view shows whether an island is shielded
+- [x] Test: **the exit check** — two bots raid each other through a full cycle
+- [x] Test: two raids arriving on one island at the same moment stay consistent (one fight, one shield, no resource created or lost)
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — seen through FEAT-0014
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. Exit check: `two_bots_raid_each_other_through_a_full_cycle` — two raids in 56 simulated hours; the first took 2000 gold, 1000 food and 200 oil, the second took 400, 200 and 40 back; sixteen defenders fell each time; the totals of gold, food and oil are the same at the end as at the start. Each of the six shield rules is asserted on the way, and in the rule tests. The bots are given an HQ and stronger units in stored state, then use only game commands (ADR-027). `two_raids_arriving_together_fight_once_and_lose_nothing` runs two march passes at once with the defender's id between the raiders': one fight, one shield, nothing created or lost; run five times in a row. `a_raid_needs_another_players_unshielded_island_in_sight` covers the refusals and a lost raid. Known and left: an admin cannot yet see or lift a shield; a disabled account's island can still be raided. Balance, for M8: a lost defence costs every idle unit, and with the default hospital only some of the 70% can be wounded.
+
+
+### FEAT-0013 · Reports for both sides and offline defence
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (PvP) · **Milestone:** M7
+- **Depends on:** FEAT-0012
+- [x] A raid's report is stored for the attacker and the defender, and each reads it from their own side
+- [x] The defender is told at once when connected, and at the next login when not
+- [x] Test: a player raided while logged out finds the report and the losses at the next login
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — seen through FEAT-0014
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. `a_player_raided_while_logged_out_finds_the_report_at_the_next_login`; a third player sees neither report. The connected defender is told by the push: seen in the browser.
+
+
+### FEAT-0014 · Game client: raids, shields and reports
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (PvP) · **Milestone:** M7
+- **Depends on:** FEAT-0012, FEAT-0013
+- [x] Click another player's island on the map to raid it; a shielded island says so and cannot be picked
+- [x] The player's own shield and its countdown; a warning that raiding ends it
+- [x] A list of reports, each from the reader's side; a notice of raids suffered while away
+- [x] Test: none beyond the shared rules the panels preview with — say so
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: browser client on a throwaway database, two players — raid, read both reports, see the shield, raid back
+- [x] Docs: DESIGN/ARCHITECTURE · README screenshot · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. No client test: the panels preview with the shared rules, which are tested. Tried in the browser on a throwaway database with two players, the rival driven through the API: the rival's island showed cold blue with "shielded for 47 h 53 min" and could not be picked; when the rival raided, his island lost the colour, his march showed as a point, and the report opened by itself from the defender's side (8 units lost, 1000 gold, 400 food and 100 oil taken, an 8-hour shield in the corner window); units out gathering did not defend; the raid panel warned that raiding ends the shield; the raid back won, took 1200 gold, 480 food and 120 oil, ended my shield and left the rival shielded; the reports list showed both and opening it cleared the notice. **Not tried by hand:** the desktop build; the notice at a fresh login after being raided while signed out (the server test covers the state); a lost raid and a held defence on screen; two wordings changed after the check (the raid notice, and "0 XP" dropped from a raid's gains).
+
 
 ---
 

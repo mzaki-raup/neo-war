@@ -170,8 +170,11 @@ async fn an_island_from_an_older_build_is_replaced() {
         .await
         .unwrap();
 
+    // A new island, with a new island's peace shield.
+    let config = GameConfig::default();
     let state = player.get_state().await.unwrap().state;
-    assert_eq!(state, PlayerState::new(&GameConfig::default()));
+    let new = PlayerState::new(&config).with_peace_shield(&config, app.clock.now());
+    assert_eq!(state, new);
 }
 
 // --- Admin: config ---------------------------------------------------------------

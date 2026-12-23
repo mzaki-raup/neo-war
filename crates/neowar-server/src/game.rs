@@ -73,7 +73,9 @@ pub async fn lock_state(
          ON CONFLICT (user_id) DO NOTHING",
     )
     .bind(user_id)
-    .bind(Stored(PlayerState::new(config)))
+    .bind(Stored(
+        PlayerState::new(config).with_peace_shield(config, now),
+    ))
     .bind(now)
     .execute(&mut **tx)
     .await?;
@@ -94,7 +96,7 @@ pub async fn lock_state(
         .is_some_and(|version| version < u64::from(SCHEMA_VERSION));
     let mut state = if outdated {
         tracing::warn!("user {user_id}: island from an older build replaced by a new one");
-        PlayerState::new(config)
+        PlayerState::new(config).with_peace_shield(config, now)
     } else {
         serde_json::from_value(stored).map_err(|error| {
             tracing::error!("user {user_id}: stored state is unreadable: {error}");
@@ -195,14 +197,15 @@ pub async fn command(
     }))
 }
 
-/// The caller's battle reports, newest first.
+/// The caller's battle reports, newest first: the fights they started and
+/// the raids on their island.
 pub async fn reports(
     State(state): State<AppState>,
     Active(user): Active,
 ) -> ApiResult<Json<Vec<ReportEntry>>> {
-    let rows: Vec<(i64, DateTime<Utc>, Stored<Battle>)> = sqlx::query_as(
-        "SELECT id, created_at, report FROM battle_reports
-         WHERE attacker_id = $1 ORDER BY id DESC LIMIT $2",
+    let rows: Vec<(i64, DateTime<Utc>, Stored<Battle>, bool)> = sqlx::query_as(
+        "SELECT id, created_at, report, attacker_id <> $1 FROM battle_reports
+         WHERE attacker_id = $1 OR defender_id = $1 ORDER BY id DESC LIMIT $2",
     )
     .bind(user.id)
     .bind(REPORTS_LISTED)
@@ -210,10 +213,11 @@ pub async fn reports(
     .await?;
     let entries = rows
         .into_iter()
-        .map(|(id, created_at, Stored(battle))| ReportEntry {
+        .map(|(id, created_at, Stored(battle), defended)| ReportEntry {
             id,
             created_at,
             battle,
+            defended,
         });
     Ok(Json(entries.collect()))
 }

@@ -63,7 +63,11 @@ async fn a_new_user_gets_an_island_with_sixteen_soldiers() {
     let player = player(&app).await;
 
     let response = player.get_state().await.unwrap();
-    assert_eq!(response.state, PlayerState::new(&GameConfig::default()));
+    // A new island, under the peace shield.
+    let config = GameConfig::default();
+    let new = PlayerState::new(&config).with_peace_shield(&config, app.clock.now());
+    assert_eq!(response.state, new);
+    assert!(response.state.shielded(app.clock.now()));
     assert_eq!(response.state.units.len(), 16);
     assert_eq!(response.config_version, 1);
     assert_eq!(response.server_time, app.clock.now());

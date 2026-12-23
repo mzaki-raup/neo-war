@@ -114,8 +114,10 @@ pub struct Island {
     /// The camp whose attack panel is open, and the units picked for it.
     target: Option<usize>,
     picked: Vec<UnitId>,
-    /// The last fight, shown until dismissed.
+    /// The last fight, shown until dismissed, and whether the player was
+    /// the defender in it (a raid on their island).
     pub(crate) battle: Option<Battle>,
+    pub(crate) battle_defended: bool,
 
     /// The sprites no longer match `state`.
     pub(crate) stale: bool,
@@ -146,6 +148,7 @@ impl Island {
         self.synced_at = self.clock;
         if let Some(battle) = response.battle {
             self.battle = Some(battle);
+            self.battle_defended = false;
             self.target = None;
             self.selected = None;
         }
@@ -158,7 +161,7 @@ impl Island {
 
     /// Checks a command with the shared rules and queues it if it would be
     /// accepted. An invalid command sends nothing and shows why.
-    fn request(&mut self, command: Command) {
+    pub(crate) fn request(&mut self, command: Command) {
         let Some((state, config)) = self.loaded() else {
             return;
         };
@@ -764,6 +767,15 @@ fn free_area(state: &PlayerState, size: u8) -> Option<(u8, u8)> {
         .find(|(x, y)| state.area_free(*x, *y, size, None))
 }
 
+/// A longer wait, in hours and minutes once it is over an hour.
+pub(crate) fn span(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let seconds = (until - now).num_seconds().max(0);
+    match seconds >= 3600 {
+        true => format!("{} h {:02} min", seconds / 3600, seconds % 3600 / 60),
+        false => countdown(until, now),
+    }
+}
+
 pub(crate) fn countdown(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let seconds = (until - now).num_seconds().max(0);
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -788,6 +800,12 @@ impl Island {
             "Gems {} · Pearls {} · Build tools {} · Tech crates {}",
             r.gems, r.pearls, r.build_tools, r.tech_crates
         ));
+        if let Some(until) = state.shield_until.filter(|until| *until > now) {
+            ui.label(format!(
+                "Shield: nobody can raid you for {}",
+                span(until, now)
+            ));
+        }
         ui.separator();
         ui.label("Drag a unit onto an identical one to merge them.");
         ui.label("Click a bandit camp to attack it, or a building to open it.");
@@ -962,7 +980,8 @@ impl Island {
         }
         if let Some(battle) = self.battle.clone() {
             let mut open = true;
-            egui::Window::new(if battle.report.attacker_won {
+            let defended = self.battle_defended;
+            egui::Window::new(if battle.report.attacker_won != defended {
                 "Victory"
             } else {
                 "Defeat"
@@ -971,7 +990,7 @@ impl Island {
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
-            .show(ctx, |ui| battle_report(ui, &config, &battle));
+            .show(ctx, |ui| battle_report(ui, &config, &battle, defended));
             if !open {
                 self.battle = None;
             }
@@ -1383,23 +1402,39 @@ fn hero_list(
 }
 
 /// The fight, round by round, and what it left behind.
-fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle) {
+/// A fight as the reader lived it. `defended`: it was a raid on the
+/// reader's island, and the stored battle is told from the raider's side.
+fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defended: bool) {
     let report = &battle.report;
-    let (camp, enemy) = if battle.pirates {
-        ("a pirate camp on the world map", "Pirates")
-    } else {
-        ("a bandit camp", "Bandits")
+    let enemy = match &battle.raid {
+        Some(raid) if defended => {
+            ui.label(format!("{} raided your island.", raid.attacker));
+            raid.attacker.clone()
+        }
+        Some(raid) => {
+            ui.label(format!("Your raid on the island of {}.", raid.defender));
+            raid.defender.clone()
+        }
+        None => {
+            let (camp, enemy) = if battle.pirates {
+                ("a pirate camp on the world map", "Pirates")
+            } else {
+                ("a bandit camp", "Bandits")
+            };
+            ui.label(format!("Against {camp} of level {}.", battle.camp_level));
+            enemy.to_owned()
+        }
     };
-    ui.label(format!("Against {camp} of level {}.", battle.camp_level));
     egui::ScrollArea::vertical()
         .max_height(260.0)
         .show(ui, |ui| {
             for (number, round) in report.rounds.iter().enumerate() {
                 ui.strong(format!("Round {}", number + 1));
-                ui.label(format!(
-                    "You dealt {:.0} damage and took {:.0}.",
-                    round.attacker_damage, round.defender_damage
-                ));
+                let (dealt, taken) = match defended {
+                    true => (round.defender_damage, round.attacker_damage),
+                    false => (round.attacker_damage, round.defender_damage),
+                };
+                ui.label(format!("You dealt {dealt:.0} damage and took {taken:.0}."));
                 let standing = |stacks: &[Stack], alive: &[u32]| {
                     let lines: Vec<_> = stacks
                         .iter()
@@ -1408,35 +1443,56 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle) {
                         .collect();
                     lines.join(", ")
                 };
-                ui.label(format!(
-                    "Yours: {}",
-                    standing(&report.attacker, &round.attacker_alive)
-                ));
-                ui.label(format!(
-                    "{enemy}: {}",
-                    standing(&report.defender, &round.defender_alive)
-                ));
+                let attackers = standing(&report.attacker, &round.attacker_alive);
+                let defenders = standing(&report.defender, &round.defender_alive);
+                let (yours, theirs) = match defended {
+                    true => (defenders, attackers),
+                    false => (attackers, defenders),
+                };
+                ui.label(format!("Yours: {yours}"));
+                ui.label(format!("{enemy}: {theirs}"));
+            }
+            if report.rounds.is_empty() {
+                ui.label("Nobody was there to defend.");
             }
         });
     ui.separator();
-    if battle.wounded + battle.dead == 0 {
+    let (wounded, dead) = match (&battle.raid, defended) {
+        (Some(raid), true) => (raid.defender_wounded, raid.defender_dead),
+        _ => (battle.wounded, battle.dead),
+    };
+    if wounded + dead == 0 {
         ui.label("You lost no units.");
     } else {
         ui.label(format!(
-            "You lost {} units: {} wounded, {} dead.",
-            battle.wounded + battle.dead,
-            battle.wounded,
-            battle.dead
+            "You lost {} units: {wounded} wounded, {dead} dead.",
+            wounded + dead
         ));
     }
-    if report.attacker_won {
-        let loot = &battle.loot;
+    let loot = &battle.loot;
+    if defended {
+        if report.attacker_won {
+            ui.label(format!(
+                "Taken: {} gold, {} food, {} oil.",
+                loot.gold, loot.food, loot.oil
+            ));
+            let hours = config.pvp.defeat_shield_hours;
+            if hours > 0 {
+                ui.label(format!("Your island was shielded for {hours} hours."));
+            }
+        } else {
+            ui.label("Your island held. Nothing was taken.");
+        }
+    } else if report.attacker_won {
         let mut gains = vec![
-            format!("{} XP", battle.xp),
             format!("{} gold", loot.gold),
             format!("{} food", loot.food),
             format!("{} oil", loot.oil),
         ];
+        // A raid teaches nothing.
+        if battle.raid.is_none() {
+            gains.insert(0, format!("{} XP", battle.xp));
+        }
         for (amount, name) in [
             (loot.build_tools, "build tools"),
             (loot.tech_crates, "tech crates"),
@@ -1448,6 +1504,8 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle) {
             }
         }
         ui.label(format!("Gained: {}.", gains.join(", ")));
+    } else if battle.raid.is_some() {
+        ui.label("The island held.");
     } else {
         ui.label("The camp still stands.");
     }

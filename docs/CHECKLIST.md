@@ -130,9 +130,12 @@ Last updated: 2026-12-23
 
 | Item | State | Notes |
 |---|---|---|
-| Raids, island defence, loot limits | Pending | Filed when M6 is done |
-| Shields | Pending | |
-| Offline defence and reports | Pending | |
+| Raid and shield rules | Completed | FEAT-0011 · rule tests |
+| Raid marches on the server | Completed | FEAT-0012 · the exit check and the concurrency check pass |
+| Reports for both sides, offline defence | Completed | FEAT-0013 · tested across a logout |
+| Client: raids, shields, reports | Completed | FEAT-0014 · tried in the browser with two players; the desktop build not tried |
+
+> **Exit met 2026-12-23.** `two_bots_raid_each_other_through_a_full_cycle`: two raids in 56 simulated hours; the first took 2000 gold, the second 400 back; gold, food and oil are conserved. Every shield rule is asserted there and in the rule tests: the peace shield, its end on time, its end on aggression, the post-defeat shield, its end on aggression, and no fight against an island shielded since the order. Two raids landing on one island at the same moment fight once. Gate green, 177 tests. Tried in the browser with two players: being raided, the shield, raiding back, both reports. **Not tried by hand:** the desktop build, the notice at a fresh login, a lost raid and a held defence on screen. The decisions the design left open are interim and were not put to the owner (ADR-027).
 
 ## M8 — Hardening and release
 > **Exit:** a small group plays for a week without data loss or a blocking bug.

@@ -122,6 +122,10 @@ pub struct ReportEntry {
     pub id: i64,
     pub created_at: DateTime<Utc>,
     pub battle: Battle,
+    /// The reader was the defender: the battle is a raid on their island,
+    /// told from the raider's side.
+    #[serde(default)]
+    pub defended: bool,
 }
 
 /// What the server pushes over the WebSocket. An event is a hint with no

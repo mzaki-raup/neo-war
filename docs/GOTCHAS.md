@@ -84,6 +84,11 @@ then the fix.
   zoom or screenshot, then send the keys; check the field before submitting.
 - **Hover a button before clicking it**, for the same-frame reason above.
 - **A single wait is capped at 10 seconds.** Chain several for a longer one.
+- **With the browser pane hidden, typed text never arrives.** Send it as key
+  presses, one character at a time, and use test passwords made of lower-case
+  letters and digits.
+- **Clicks in quick succession are dropped.** Hover, wait a second, click;
+  and wait a second between two clicks on the same button.
 
 ## Patch scripts and text editing
 

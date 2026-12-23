@@ -182,6 +182,12 @@ pub struct PlayerState {
     /// The marches this player has out on the world map.
     #[serde(default)]
     pub marches: Vec<MarchId>,
+    /// Until then no other player can raid this island.
+    #[serde(default)]
+    pub shield_until: Option<DateTime<Utc>>,
+    /// Raids on this island whose reports the player has not opened yet.
+    #[serde(default)]
+    pub unread_raids: u32,
 }
 
 /// The tiles a new island's start units stand on: a block at the centre of
@@ -237,6 +243,8 @@ impl PlayerState {
             heroes: Vec::new(),
             leader: None,
             marches: Vec::new(),
+            shield_until: None,
+            unread_raids: 0,
         };
         let kinds = config
             .start
@@ -438,6 +446,19 @@ impl PlayerState {
         let heroes = self.heroes.iter();
         let heroes = heroes.map(|hero| self.hero_bonus(config, &hero.template, branch, stat));
         self.tech_bonus(config, branch, stat) + heroes.sum::<f64>()
+    }
+
+    /// The island as a player first gets it at `now`: under the peace
+    /// shield of the config.
+    pub fn with_peace_shield(mut self, config: &GameConfig, now: DateTime<Utc>) -> Self {
+        let hours = i64::from(config.pvp.peace_shield_hours);
+        self.shield_until = (hours > 0).then(|| now + chrono::Duration::hours(hours));
+        self
+    }
+
+    /// Whether the island cannot be raided at `now`.
+    pub fn shielded(&self, now: DateTime<Utc>) -> bool {
+        self.shield_until.is_some_and(|until| until > now)
     }
 
     /// What this player's units get in a fight on their island: research

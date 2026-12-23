@@ -75,6 +75,9 @@ pub struct GameConfig {
     /// Absent in configs stored before the world map existed.
     #[serde(default)]
     pub world: WorldConfig,
+    /// Absent in configs stored before raids existed.
+    #[serde(default)]
+    pub pvp: PvpConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1015,6 +1018,33 @@ impl WorldConfig {
     }
 }
 
+/// Raids between players, and the shields that stop them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PvpConfig {
+    /// The share of the defender's gold, food and oil a winning raid takes,
+    /// before the limit of what the raiders can carry.
+    pub loot_share: f64,
+    /// Of the units each side loses, the share that is wounded, not dead.
+    pub attacker_wounded_share: f64,
+    pub defender_wounded_share: f64,
+    /// A new island cannot be raided for this long.
+    pub peace_shield_hours: u32,
+    /// An island that lost a defence cannot be raided for this long.
+    pub defeat_shield_hours: u32,
+}
+
+impl Default for PvpConfig {
+    fn default() -> Self {
+        Self {
+            loot_share: 0.2,
+            attacker_wounded_share: 0.5,
+            defender_wounded_share: 0.7,
+            peace_shield_hours: 48,
+            defeat_shield_hours: 8,
+        }
+    }
+}
+
 impl Default for WorldConfig {
     fn default() -> Self {
         let node = |kind, count, min, max, per_hour| NodeSpec {
@@ -1302,6 +1332,7 @@ impl Default for GameConfig {
             special: SpecialConfig::default(),
             heroes: HeroConfig::default(),
             world: WorldConfig::default(),
+            pvp: PvpConfig::default(),
         }
     }
 }
@@ -1406,7 +1437,8 @@ impl GameConfig {
         }
         self.validate_tech()?;
         self.validate_special_and_heroes()?;
-        self.validate_world()
+        self.validate_world()?;
+        self.validate_pvp()
     }
 
     fn validate_tech(&self) -> Result<(), String> {
@@ -1600,6 +1632,21 @@ impl GameConfig {
         Ok(())
     }
 
+    fn validate_pvp(&self) -> Result<(), String> {
+        let pvp = &self.pvp;
+        if !is_share(pvp.loot_share) {
+            return Err("pvp.loot_share must be between 0 and 1".into());
+        }
+        if !is_share(pvp.attacker_wounded_share) || !is_share(pvp.defender_wounded_share) {
+            return Err("pvp wounded shares must be between 0 and 1".into());
+        }
+        // A year: long enough for any shield, short enough to add to a date.
+        if pvp.peace_shield_hours > 8760 || pvp.defeat_shield_hours > 8760 {
+            return Err("pvp shields must be at most 8760 hours".into());
+        }
+        Ok(())
+    }
+
     fn validate_world(&self) -> Result<(), String> {
         let world = &self.world;
         if !(16..=1024).contains(&world.size) {
@@ -1709,7 +1756,7 @@ mod tests {
     #[test]
     fn a_config_stored_before_buildings_existed_still_loads() {
         let mut json = serde_json::to_value(GameConfig::default()).unwrap();
-        for section in ["buildings", "tech", "special", "heroes", "world"] {
+        for section in ["buildings", "tech", "special", "heroes", "world", "pvp"] {
             json.as_object_mut().unwrap().remove(section);
         }
         let config: GameConfig = serde_json::from_value(json).unwrap();
@@ -1743,6 +1790,30 @@ mod tests {
             breaker(&mut config);
             assert!(config.validate().is_err(), "{name} was accepted");
         }
+    }
+
+    #[test]
+    fn the_pvp_section_is_validated() {
+        type Breaker = (&'static str, fn(&mut GameConfig));
+        let breakers: [Breaker; 5] = [
+            ("loot share", |c| c.pvp.loot_share = 1.1),
+            ("attacker wounded", |c| c.pvp.attacker_wounded_share = -0.1),
+            ("defender wounded", |c| {
+                c.pvp.defender_wounded_share = f64::NAN
+            }),
+            ("endless peace", |c| c.pvp.peace_shield_hours = 9000),
+            ("endless shield", |c| c.pvp.defeat_shield_hours = u32::MAX),
+        ];
+        for (name, breaker) in breakers {
+            let mut config = GameConfig::default();
+            breaker(&mut config);
+            assert!(config.validate().is_err(), "{name} was accepted");
+        }
+        // No shields at all is a valid game.
+        let mut config = GameConfig::default();
+        config.pvp.peace_shield_hours = 0;
+        config.pvp.defeat_shield_hours = 0;
+        assert!(config.validate().is_ok());
     }
 
     #[test]

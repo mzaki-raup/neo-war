@@ -273,8 +273,9 @@ Attacking a march while it gathers is out of scope for version 1.
 - **Defence:** all idle units on the defender's island fight as one force, with the hero stationed at base. Units that are away, in the reserve or wounded do not fight. The force-size limit does not apply to defence.
 - **Loot:** the winner takes up to 20% of the defender's gold, food and oil, limited by the force's carry capacity. Gems, pearls and items are never stolen. Buildings are never damaged.
 - **Peace shield:** a new account has a 48-hour shield. A shielded island cannot be raided. The shield ends at once if its owner starts a raid on a player.
-- **After a defeat:** the defender gets an 8-hour shield.
+- **After a defeat:** the defender gets an 8-hour shield. It ends the same way if its owner starts a raid.
 - An offline player is defended automatically by the same rules, and sees the battle report at next login.
+- As built (ADR-027): the loot leaves the island at the fight and reaches the raider when the march is home; only the survivors' carry capacity counts. A raid gives no XP. A raid that arrives at an island shielded since the order turns home without a fight. An island with no idle units loses without a round. The island's leader, if at base, is the hero who defends.
 
 ## 11. Administration
 

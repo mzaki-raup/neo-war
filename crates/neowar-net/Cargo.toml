@@ -7,6 +7,7 @@ edition.workspace = true
 neowar-shared.workspace = true
 
 ehttp.workspace = true
+ewebsock.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

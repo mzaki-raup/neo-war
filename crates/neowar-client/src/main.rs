@@ -3,6 +3,7 @@
 
 mod island;
 mod iso;
+mod world;
 
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
@@ -12,6 +13,7 @@ use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 use island::{Island, IslandPlugin};
 use neowar_net::{Client, Error};
 use neowar_shared::protocol::{LoginResponse, UserInfo};
+use world::{WorldMap, WorldPlugin};
 
 fn main() {
     App::new()
@@ -26,6 +28,7 @@ fn main() {
         }))
         .add_plugins(EguiPlugin::default())
         .add_plugins(IslandPlugin)
+        .add_plugins(WorldPlugin)
         .init_resource::<Session>()
         .add_systems(Startup, spawn_camera)
         .add_systems(EguiPrimaryContextPass, session_ui)
@@ -209,6 +212,7 @@ fn session_ui(
     mut contexts: EguiContexts,
     mut session: ResMut<Session>,
     mut island: ResMut<Island>,
+    mut map: ResMut<WorldMap>,
     time: Res<Time>,
 ) -> Result {
     let session = &mut *session;
@@ -228,7 +232,7 @@ fn session_ui(
             ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
                 Screen::Login => login_screen(ui, session),
                 Screen::ChangePassword => change_password_screen(ui, session),
-                Screen::Home => home_screen(ui, session, &mut island),
+                Screen::Home => home_screen(ui, session, &mut island, &mut map),
             });
             if session.pending.is_some() {
                 ui.spinner();
@@ -239,6 +243,7 @@ fn session_ui(
         });
     if matches!(session.screen, Screen::Home) {
         island.windows(ctx);
+        map.windows(ctx, &mut island);
     }
     island.pointer_over_ui = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     Ok(())
@@ -305,7 +310,7 @@ fn change_password_screen(ui: &mut egui::Ui, session: &mut Session) {
     });
 }
 
-fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island) {
+fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island, map: &mut WorldMap) {
     if let Some(me) = &session.me {
         ui.label(format!(
             "Signed in as {} ({}).",
@@ -313,6 +318,7 @@ fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island) {
             me.role.as_str()
         ));
     }
+    map.switch(ui, island);
     island.summary(ui);
     if ui.button("Sign out").clicked() {
         session.sign_out();

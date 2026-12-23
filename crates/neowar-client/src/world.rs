@@ -1,0 +1,687 @@
+//! The world screen: what the server lets this player see of the shared
+//! map, their marches moving across it, and the panels to send and recall
+//! them. Everything outside the outlined sight is fog: the server never
+//! sent it.
+
+use std::sync::Mutex;
+use std::sync::mpsc::Receiver;
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy_egui::egui;
+use chrono::{DateTime, Utc};
+use neowar_net::{Error, Events, Push};
+use neowar_shared::config::{GameConfig, NodeKind};
+use neowar_shared::protocol::{Event, ReportEntry, StateResponse};
+use neowar_shared::rules;
+use neowar_shared::state::{MarchId, PlayerState, Unit, UnitId};
+use neowar_shared::world::{
+    Cell, MarchState, MarchView, Mission, ObjectKind, Point, StartMarch, WorldObject, WorldView,
+    distance, travel_seconds,
+};
+
+use crate::island::{self, Island, branch_color, countdown, cursor_world, describe, stack_line};
+use crate::iso;
+use crate::{Screen, Session};
+
+pub struct WorldPlugin;
+
+impl Plugin for WorldPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<WorldMap>()
+            .init_non_send::<Link>()
+            .add_systems(
+                Update,
+                (sync, receive, switch_view, pointer, redraw, animate).chain(),
+            );
+    }
+}
+
+/// Without a push from the server, the view is fetched again this often
+/// while the map is open.
+const POLL_SECONDS: f64 = 5.0;
+/// How long to wait before opening the push connection again.
+const RECONNECT_SECONDS: f64 = 5.0;
+
+/// The server's push connection. Not `Send` in a browser, so it lives
+/// outside [`WorldMap`].
+#[derive(Default)]
+struct Link {
+    events: Option<Events>,
+    retry_at: f64,
+}
+
+/// What a finished background call hands back.
+enum Got {
+    View(Result<Box<WorldView>, Error>),
+    Sent(Result<Box<StateResponse>, Error>),
+    Recalled(Result<Box<MarchView>, Error>),
+    Reports(Result<Vec<ReportEntry>, Error>),
+}
+
+enum Order {
+    Start(StartMarch),
+    Recall(MarchId),
+}
+
+#[derive(Resource, Default)]
+pub struct WorldMap {
+    /// The world map is on the screen instead of the island.
+    open: bool,
+    /// What `open` was when the camera was last set for it.
+    shown: bool,
+    view: Option<WorldView>,
+    /// This program's clock when the view was last asked for.
+    fetched_at: f64,
+    /// The server said the view changed.
+    refresh: bool,
+    /// The server said there is a new battle report.
+    want_report: bool,
+    pending: Option<Mutex<Receiver<Got>>>,
+    outbox: Option<Order>,
+
+    /// What the march panel is aimed at, the units picked for it and the
+    /// hero who leads them.
+    target: Option<WorldObject>,
+    picked: Vec<UnitId>,
+    hero: Option<String>,
+
+    stale: bool,
+    message: Option<String>,
+    hover: Option<String>,
+}
+
+#[derive(Component)]
+struct WorldSprite;
+
+#[derive(Component)]
+struct MarchSprite(MarchId);
+
+/// Where a place on the map is drawn: the player's island is the middle.
+fn project(point: Point, home: Cell) -> Vec2 {
+    let offset = Vec2::new(
+        (point.0 - f64::from(home.x)) as f32,
+        (point.1 - f64::from(home.y)) as f32,
+    );
+    iso::map_to_world(offset)
+}
+
+fn node_color(kind: NodeKind) -> Color {
+    match kind {
+        NodeKind::Gold => Color::srgb(0.85, 0.7, 0.2),
+        NodeKind::Food => Color::srgb(0.45, 0.7, 0.3),
+        NodeKind::Oil => Color::srgb(0.25, 0.25, 0.3),
+        NodeKind::Gems => Color::srgb(0.3, 0.75, 0.8),
+        NodeKind::Pearls => Color::srgb(0.85, 0.85, 0.9),
+    }
+}
+
+fn object_name(object: &WorldObject) -> String {
+    match &object.kind {
+        ObjectKind::Island { own: true, .. } => "Your island".into(),
+        ObjectKind::Island { owner, .. } => format!("The island of {owner}"),
+        ObjectKind::Pirates { level } => format!("Pirate camp (Lv {level})"),
+        ObjectKind::Node { kind, amount, .. } => format!("{} field ({amount} left)", kind.name()),
+    }
+}
+
+/// What a march could be sent to do there, if anything.
+fn mission_for(object: &WorldObject) -> Option<Mission> {
+    match object.kind {
+        ObjectKind::Pirates { .. } => Some(Mission::AttackPirates),
+        ObjectKind::Node {
+            occupied: false, ..
+        } => Some(Mission::Gather),
+        _ => None,
+    }
+}
+
+fn mission_name(mission: Mission) -> &'static str {
+    match mission {
+        Mission::AttackPirates => "Attack on pirates",
+        Mission::Gather => "Gathering",
+    }
+}
+
+/// Keeps the push connection and the view current, and sends what the
+/// panels asked for.
+fn sync(
+    session: Res<Session>,
+    mut island: ResMut<Island>,
+    mut map: ResMut<WorldMap>,
+    mut link: NonSendMut<Link>,
+) {
+    if !matches!(session.screen, Screen::Home) || island.state.is_none() {
+        if map.view.is_some() || map.open || link.events.is_some() {
+            *map = WorldMap {
+                stale: true,
+                ..default()
+            };
+            link.events = None;
+            link.retry_at = 0.0;
+        }
+        return;
+    }
+    let clock = island.clock;
+    if link.events.is_none() && clock >= link.retry_at {
+        link.events = session.client.events().ok();
+        link.retry_at = clock + RECONNECT_SECONDS;
+    }
+    while let Some(push) = link.events.as_mut().and_then(Events::poll) {
+        match push {
+            Push::Closed => {
+                link.events = None;
+                link.retry_at = clock + RECONNECT_SECONDS;
+                break;
+            }
+            Push::Event(Event::StateChanged) => island.refetch = true,
+            Push::Event(Event::WorldChanged) => map.refresh = true,
+            Push::Event(Event::BattleReport) => map.want_report = true,
+            Push::Event(Event::ConfigChanged) => island.reload = true,
+        }
+    }
+
+    if map.pending.is_some() {
+        return;
+    }
+    let client = session.client.clone();
+    let due = map.view.is_none() || map.refresh || clock - map.fetched_at > POLL_SECONDS;
+    let call = if let Some(order) = map.outbox.take() {
+        neowar_net::spawn(async move {
+            match order {
+                Order::Start(order) => Got::Sent(client.start_march(&order).await.map(Box::new)),
+                Order::Recall(id) => Got::Recalled(client.recall_march(id).await.map(Box::new)),
+            }
+        })
+    } else if map.want_report {
+        map.want_report = false;
+        neowar_net::spawn(async move { Got::Reports(client.get_reports().await) })
+    } else if map.open && due {
+        map.refresh = false;
+        map.fetched_at = clock;
+        neowar_net::spawn(async move { Got::View(client.world_view().await.map(Box::new)) })
+    } else {
+        return;
+    };
+    map.pending = Some(Mutex::new(call));
+}
+
+fn receive(mut island: ResMut<Island>, mut map: ResMut<WorldMap>) {
+    let Some(got) = map
+        .pending
+        .as_ref()
+        .and_then(|pending| pending.lock().unwrap().try_recv().ok())
+    else {
+        return;
+    };
+    map.pending = None;
+    match got {
+        Got::View(Ok(view)) => {
+            // A target that is gone, or changed, closes its panel.
+            let still = |target: &WorldObject| view.objects.iter().any(|object| object == target);
+            if !map.target.as_ref().is_some_and(still) {
+                map.target = None;
+            }
+            map.view = Some(*view);
+            map.stale = true;
+        }
+        Got::Sent(Ok(response)) => {
+            island.accept(*response);
+            map.target = None;
+            map.message = None;
+            map.refresh = true;
+        }
+        Got::Recalled(Ok(_)) => map.refresh = true,
+        Got::Reports(Ok(reports)) => {
+            if let Some(newest) = reports.into_iter().next() {
+                island.battle = Some(newest.battle);
+            }
+        }
+        Got::View(Err(error))
+        | Got::Sent(Err(error))
+        | Got::Recalled(Err(error))
+        | Got::Reports(Err(error)) => map.message = Some(error.to_string()),
+    }
+}
+
+/// Puts the camera back in the middle when the player goes from the island
+/// to the map or back.
+fn switch_view(
+    mut island: ResMut<Island>,
+    mut map: ResMut<WorldMap>,
+    camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
+) {
+    if map.open == map.shown {
+        return;
+    }
+    map.shown = map.open;
+    map.stale = true;
+    map.refresh = true;
+    island.show_world = map.open;
+    island.stale = true;
+    let (mut transform, mut projection) = camera.into_inner();
+    transform.translation = Vec3::ZERO;
+    if let Projection::Orthographic(view) = &mut *projection {
+        view.scale = 1.0;
+    }
+}
+
+/// Hover text, and a click on something a march can be sent to.
+fn pointer(
+    island: Res<Island>,
+    mut map: ResMut<WorldMap>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+) {
+    let map = &mut *map;
+    map.hover = None;
+    let (Some(view), true) = (&map.view, map.open) else {
+        return;
+    };
+    let Some(cursor) = cursor_world(&window, camera.0, camera.1) else {
+        return;
+    };
+    let (x, y) = iso::map_cell(cursor);
+    let cell = Cell {
+        x: view.home.x + x,
+        y: view.home.y + y,
+    };
+    let Some(object) = view.objects.iter().find(|object| object.cell == cell) else {
+        return;
+    };
+    let mission = mission_for(object);
+    let hint = match (&object.kind, mission) {
+        (_, Some(Mission::AttackPirates)) => ": click to attack",
+        (_, Some(Mission::Gather)) => ": click to gather",
+        (ObjectKind::Node { .. }, None) => ": a march is gathering here",
+        _ => "",
+    };
+    map.hover = Some(object_name(object) + hint);
+
+    let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
+    if clicked && mission.is_some() {
+        map.target = Some(object.clone());
+        map.hero = None;
+        map.message = None;
+        map.picked = match island.loaded() {
+            Some((state, config)) => island::strongest(state, config),
+            None => Vec::new(),
+        };
+    }
+}
+
+/// Rebuilds the map's sprites whenever the view changed.
+fn redraw(
+    mut commands: Commands,
+    mut map: ResMut<WorldMap>,
+    sprites: Query<Entity, With<WorldSprite>>,
+) {
+    if !map.stale {
+        return;
+    }
+    map.stale = false;
+    for entity in &sprites {
+        commands.entity(entity).despawn();
+    }
+    let (Some(view), true) = (&map.view, map.open) else {
+        return;
+    };
+    let home = view.home;
+    for object in &view.objects {
+        let (color, size, label) = match &object.kind {
+            ObjectKind::Island { own: true, .. } => (
+                Color::srgb(0.75, 0.55, 0.2),
+                Vec2::new(44.0, 26.0),
+                "You".to_owned(),
+            ),
+            ObjectKind::Island { owner, .. } => (
+                Color::srgb(0.5, 0.45, 0.4),
+                Vec2::new(44.0, 26.0),
+                owner.clone(),
+            ),
+            ObjectKind::Pirates { level } => (
+                Color::srgb(0.7, 0.2, 0.15),
+                Vec2::new(36.0, 20.0),
+                level.to_string(),
+            ),
+            ObjectKind::Node { kind, occupied, .. } => (
+                node_color(*kind),
+                Vec2::new(30.0, 16.0),
+                if *occupied { "…" } else { "" }.to_owned(),
+            ),
+        };
+        let at = project(object.cell.point(), home);
+        // Things nearer the viewer (lower on the screen) are drawn on top.
+        commands.spawn((
+            WorldSprite,
+            Sprite::from_color(color, size),
+            Transform::from_translation(at.extend(1.0 - at.y / 1000.0)),
+            children![(Text2d::new(label), Transform::from_xyz(0.0, 0.0, 0.5))],
+        ));
+    }
+    for march in &view.marches {
+        let color = match march.own {
+            Some(_) => Color::srgb(0.95, 0.9, 0.6),
+            None => Color::srgb(0.8, 0.5, 0.5),
+        };
+        commands.spawn((
+            WorldSprite,
+            MarchSprite(march.id),
+            Sprite::from_color(color, Vec2::new(14.0, 14.0)),
+            Transform::from_xyz(0.0, 0.0, 50.0),
+        ));
+    }
+}
+
+/// A circle on the map, drawn as the ellipse it is on the screen.
+fn circle(gizmos: &mut Gizmos, centre: Point, radius: f64, home: Cell, color: Color) {
+    let point = |step: u32| {
+        let angle = f64::from(step) / 48.0 * std::f64::consts::TAU;
+        let on_map = (
+            centre.0 + radius * angle.cos(),
+            centre.1 + radius * angle.sin(),
+        );
+        project(on_map, home)
+    };
+    for step in 0..48 {
+        gizmos.line_2d(point(step), point(step + 1), color);
+    }
+}
+
+/// Every frame: moves the marches along, and draws the edge of the fog,
+/// the paths of the player's own marches and the target of the panel.
+fn animate(
+    island: Res<Island>,
+    map: Res<WorldMap>,
+    mut sprites: Query<(&MarchSprite, &mut Transform)>,
+    mut gizmos: Gizmos,
+) {
+    let (Some(view), true) = (&map.view, map.open) else {
+        return;
+    };
+    let (home, now) = (view.home, island.now());
+    for (sprite, mut transform) in &mut sprites {
+        if let Some(march) = view.marches.iter().find(|march| march.id == sprite.0) {
+            transform.translation = project(march.position(now), home).extend(50.0);
+        }
+    }
+
+    let fog = Color::srgb(0.35, 0.5, 0.6);
+    let sight = view.sight(now);
+    circle(&mut gizmos, home.point(), sight.radius, home, fog);
+    for march in &sight.marches {
+        circle(&mut gizmos, *march, sight.march_radius, home, fog);
+    }
+    let path = Color::srgb(0.6, 0.6, 0.4);
+    for march in view.marches.iter().filter(|march| march.own.is_some()) {
+        gizmos.line_2d(project(march.from, home), project(march.to, home), path);
+    }
+    if let Some(target) = &map.target {
+        let chosen = Color::srgb(0.95, 0.85, 0.3);
+        circle(&mut gizmos, target.cell.point(), 0.6, home, chosen);
+    }
+}
+
+/// The idle units of a state, grouped by kind: one row of the march panel.
+struct Group {
+    sample: Unit,
+    units: Vec<UnitId>,
+}
+
+fn groups(state: &PlayerState) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for unit in state.units.iter().filter(|unit| unit.march.is_none()) {
+        let same = |group: &&mut Group| {
+            let sample = group.sample;
+            (sample.branch, sample.level, sample.special) == (unit.branch, unit.level, unit.special)
+        };
+        match groups.iter_mut().find(same) {
+            Some(group) => group.units.push(unit.id),
+            None => groups.push(Group {
+                sample: *unit,
+                units: vec![unit.id],
+            }),
+        }
+    }
+    groups.sort_by_key(|group| std::cmp::Reverse(group.sample.level));
+    groups
+}
+
+impl WorldMap {
+    /// The button in the corner window that goes to the map and back.
+    pub fn switch(&mut self, ui: &mut egui::Ui, island: &Island) {
+        if island.state.is_none() {
+            return;
+        }
+        let label = if self.open {
+            "Back to the island"
+        } else {
+            "World map"
+        };
+        if ui.button(label).clicked() {
+            self.open = !self.open;
+            self.target = None;
+        }
+    }
+
+    /// The panels of the world screen.
+    pub fn windows(&mut self, ctx: &egui::Context, island: &mut Island) {
+        if !self.open {
+            return;
+        }
+        let Some((state, config)) = island.state.clone().zip(island.config.clone()) else {
+            return;
+        };
+        let now = island.now();
+        self.marches_window(ctx, &state, &config, now);
+        if let Some(target) = self.target.clone() {
+            self.target_window(ctx, &state, &config, &target);
+        }
+    }
+
+    fn marches_window(
+        &mut self,
+        ctx: &egui::Context,
+        state: &PlayerState,
+        config: &GameConfig,
+        now: DateTime<Utc>,
+    ) {
+        egui::Window::new("World map")
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -8.0))
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                let slots = config.world.march_slots(state.hq_level());
+                if slots == 0 {
+                    ui.label("Build the HQ to send marches.");
+                } else {
+                    ui.label(format!("Marches out: {} of {slots}", state.marches.len()));
+                }
+                let Some(view) = &self.view else {
+                    ui.spinner();
+                    return;
+                };
+                ui.label(format!(
+                    "You see {:.0} cells around your island. The rest is fog.",
+                    view.radius
+                ));
+                let mut recall = None;
+                for march in &view.marches {
+                    let Some(own) = march.own else { continue };
+                    ui.separator();
+                    let what = match march.state {
+                        MarchState::Outbound => "on its way",
+                        MarchState::Gathering => "gathering",
+                        MarchState::Returning => "coming home",
+                    };
+                    ui.label(format!(
+                        "{}: {what}, {}",
+                        mission_name(own.mission),
+                        countdown(march.arrives_at, now)
+                    ));
+                    let cargo = own.cargo;
+                    let carried: Vec<String> = [
+                        (cargo.gold, "gold"),
+                        (cargo.food, "food"),
+                        (cargo.oil, "oil"),
+                        (cargo.gems, "gems"),
+                        (cargo.pearls, "pearls"),
+                        (cargo.build_tools, "build tools"),
+                        (cargo.tech_crates, "tech crates"),
+                    ]
+                    .iter()
+                    .filter(|(amount, _)| *amount > 0)
+                    .map(|(amount, name)| format!("{amount} {name}"))
+                    .collect();
+                    if !carried.is_empty() {
+                        ui.label(format!("Carrying {}", carried.join(", ")));
+                    }
+                    if march.state != MarchState::Returning && ui.button("Recall").clicked() {
+                        recall = Some(march.id);
+                    }
+                }
+                if let Some(id) = recall {
+                    self.outbox = Some(Order::Recall(id));
+                }
+                ui.label(self.hover.as_deref().unwrap_or(" "));
+                if let Some(message) = &self.message {
+                    ui.colored_label(ui.visuals().warn_fg_color, message);
+                }
+            });
+    }
+
+    fn target_window(
+        &mut self,
+        ctx: &egui::Context,
+        state: &PlayerState,
+        config: &GameConfig,
+        target: &WorldObject,
+    ) {
+        let (Some(mission), Some(home)) = (
+            mission_for(target),
+            self.view.as_ref().map(|view| view.home),
+        ) else {
+            self.target = None;
+            return;
+        };
+        // Forget picks that are gone or went away meanwhile.
+        let idle = |id: &UnitId| state.unit(*id).is_some_and(|unit| unit.march.is_none());
+        self.picked.retain(idle);
+        let mut open = true;
+        let mut send = false;
+        egui::Window::new(object_name(target))
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                if let ObjectKind::Pirates { level } = target.kind
+                    && let Some(pirates) = config.world.pirate_level(level)
+                {
+                    let force: Vec<String> = pirates
+                        .force
+                        .iter()
+                        .map(|stack| stack_line(config, stack, stack.count))
+                        .collect();
+                    ui.label(format!("Defended by {}.", force.join(", ")));
+                    ui.separator();
+                }
+
+                ui.strong(format!(
+                    "Your force ({} of {})",
+                    self.picked.len(),
+                    state.force_size(config)
+                ));
+                for group in groups(state) {
+                    let picked = group.units.iter().filter(|id| self.picked.contains(id));
+                    let picked = picked.count();
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(picked > 0, egui::Button::new("−")).clicked() {
+                            let last = group.units.iter().rev().find(|id| self.picked.contains(id));
+                            self.picked.retain(|id| Some(id) != last);
+                        }
+                        let more = picked < group.units.len();
+                        if ui.add_enabled(more, egui::Button::new("+")).clicked() {
+                            let next = group.units.iter().find(|id| !self.picked.contains(id));
+                            self.picked.extend(next);
+                        }
+                        let sample = group.sample;
+                        let elite = if sample.special { "Elite " } else { "" };
+                        let name = describe(config, sample.branch, sample.level);
+                        let text = format!("{picked} of {} {elite}{name}", group.units.len());
+                        ui.colored_label(egui_color(branch_color(sample.branch)), text);
+                    });
+                }
+
+                let at_base: Vec<&str> = state
+                    .heroes
+                    .iter()
+                    .filter(|hero| hero.march.is_none())
+                    .map(|hero| hero.template.as_str())
+                    .collect();
+                if !at_base.is_empty() {
+                    let name = |id: &str| {
+                        let template = config.heroes.template(id);
+                        template.map_or(id.to_owned(), |template| template.name.clone())
+                    };
+                    let shown = self.hero.as_deref().map_or("Nobody".to_owned(), name);
+                    egui::ComboBox::from_label("leads the march")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.hero, None, "Nobody");
+                            for id in at_base {
+                                ui.selectable_value(&mut self.hero, Some(id.to_owned()), name(id));
+                            }
+                        });
+                }
+
+                // Try the order on a copy of the island: the shared rules
+                // say whether it would be accepted and how fast it moves.
+                ui.separator();
+                let mut trial = state.clone();
+                let hero = self.hero.as_deref();
+                let refusal = rules::start_march(&mut trial, config, -1, &self.picked, hero).err();
+                if let Some(speed) = rules::march_speed(&trial, config, -1) {
+                    let cells = distance(home.point(), target.cell.point());
+                    let seconds = travel_seconds(cells, speed);
+                    ui.label(format!(
+                        "{cells:.1} cells away: {}:{:02} each way.",
+                        seconds / 60,
+                        seconds % 60
+                    ));
+                    if mission == Mission::Gather {
+                        let carry = rules::march_carry(&trial, config, -1);
+                        ui.label(format!("This force can carry {carry}."));
+                    }
+                }
+                let label = match mission {
+                    Mission::AttackPirates => "Attack",
+                    Mission::Gather => "Gather",
+                };
+                let ready = refusal.is_none() && self.pending.is_none();
+                send = ui.add_enabled(ready, egui::Button::new(label)).clicked();
+                if let Some(refusal) = refusal {
+                    ui.label(refusal.to_string());
+                }
+            });
+        if send {
+            self.outbox = Some(Order::Start(StartMarch {
+                mission,
+                target: target.cell,
+                units: self.picked.clone(),
+                hero: self.hero.clone(),
+            }));
+        }
+        if !open {
+            self.target = None;
+        }
+    }
+}
+
+/// A sprite colour as a text colour, lightened to read on a dark panel.
+fn egui_color(color: Color) -> egui::Color32 {
+    let rgb = color.to_srgba();
+    let light = |channel: f32| ((0.4 + 0.6 * channel).clamp(0.0, 1.0) * 255.0) as u8;
+    egui::Color32::from_rgb(light(rgb.red), light(rgb.green), light(rgb.blue))
+}

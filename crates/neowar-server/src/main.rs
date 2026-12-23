@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use neowar_server::clock::{Clock, SystemClock};
-use neowar_server::{AppState, MIGRATOR, auth, serve, settings};
+use neowar_server::{AppState, MIGRATOR, auth, serve, settings, world};
 use sqlx::PgPool;
 
 #[tokio::main]
@@ -23,6 +23,8 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind(settings::listen_addr()?).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    serve(listener, AppState::load(db, clock).await?).await?;
+    let state = AppState::load(db, clock).await?;
+    world::spawn_loops(state.clone());
+    serve(listener, state).await?;
     Ok(())
 }

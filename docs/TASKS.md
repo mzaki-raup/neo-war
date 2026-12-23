@@ -108,7 +108,7 @@ Change Request : CR-0003
 
 ---
 
-## v0.0.1 — Planned
+## v0.0.1 — Completed
 
 Milestone M6 — World map and PvE
 ([ROADMAP.md](ROADMAP.md#m6--world-map-and-pve)).
@@ -122,88 +122,96 @@ steps are a first cut: `/milestone M6 start` refines them against
 is written.
 
 ### FEAT-0001 · World tables, generation and island placement
-- **State:** Pending · **Spec:** docs/DESIGN.md §10 (Layout), docs/ARCHITECTURE.md §4, §9 · **Milestone:** M6
-- [ ] Config: world size and placement settings, validated
-- [ ] Migration: `world_objects`; position (and the shield columns M7 needs) on `players`
-- [ ] A new player's island is placed on a free spot of the 256×256 map; existing players are placed at first load
-- [ ] Test: islands never overlap; placement is the same for the same seed; a full region is refused cleanly
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (Layout), docs/ARCHITECTURE.md §4, §9 · **Milestone:** M6
+- [x] Config: world size and placement settings, validated
+- [x] Migration: `world_objects`; position on `players` (the shield column is left to M7, which is the first to read it)
+- [x] A new player's island is placed on a free spot of the 256×256 map; existing players are placed at first load
+- [x] Test: islands never overlap; placement is the same for the same seed; a full region is refused cleanly
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. Placement is uniformly random over the whole map (ADR-023, interim): with 256×256 cells and a view of 8, two players will rarely see each other — for M7 and M8 to look at.
 
 ### FEAT-0002 · Populator: pirate camps and resource fields
-- **State:** Pending · **Spec:** docs/DESIGN.md §10 · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 · **Milestone:** M6
 - **Depends on:** FEAT-0001
-- [ ] Config: densities, levels and respawn of pirate camps and resource fields
-- [ ] The populator keeps the world stocked as objects are beaten or emptied
-- [ ] Test: with the test clock, a cleared area is restocked to its configured density and not beyond
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] Config: how many pirate camps and resource fields of each kind the map holds, and their levels and amounts
+- [x] The populator keeps the world stocked as objects are beaten or emptied
+- [x] Test: a map short of camps and fields is restocked to its configured counts and not beyond
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. There is no respawn delay: a beaten camp or an emptied field is replaced somewhere else at the next pass, at most a minute later. The test runs the pass by hand. The timer was seen working on a real server with a throwaway database (2026-12-23): a new map held 1000 camps and 1160 fields a few seconds after the start. First-guess numbers for M8: 1000 camps and 1160 fields on 65,536 cells, about seven objects in a new player's view; low pirate levels are the common ones.
 
 ### FEAT-0003 · Visibility and server-side fog
-- **State:** Pending · **Spec:** docs/DESIGN.md §10 (Fog of war), docs/ARCHITECTURE.md §9 · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (Fog of war), docs/ARCHITECTURE.md §9 · **Milestone:** M6
 - **Depends on:** FEAT-0001
-- [ ] A view radius from the Communication Center's level, in config (gives the building its effect, ADR-017)
-- [ ] A world route that returns only objects inside the caller's visible area
-- [ ] Test: **the exit check** — for many random worlds and positions, nothing outside the radius is ever returned, by any route or push
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] A view radius from the Communication Center's level, in config (gives the building its effect, ADR-017)
+- [x] A world route that returns only objects inside the caller's visible area
+- [x] Test: **the exit check** — for many random worlds and positions, nothing outside the radius is ever returned, by any route or push
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. The exit check passes for the route (`a_player_is_never_sent_anything_outside_their_sight`: four players on a fully stocked map, and a march followed cell by cell; the view must equal exactly what lies inside the sight) and for the push (`an_event_reaches_the_players_who_can_see_it_and_nobody_else`; an event carries no data, ADR-025). A march order on a target in the fog is refused exactly like one on an empty cell. Another player's march is sent only as the point where it is (ADR-021).
 
 ### FEAT-0004 · Marches and the march loop
-- **State:** Pending · **Spec:** docs/DESIGN.md §10 (Marches), docs/ARCHITECTURE.md §5 · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (Marches), docs/ARCHITECTURE.md §5 · **Milestone:** M6
 - **Depends on:** FEAT-0001
-- [ ] Migration: `marches`; march states as in ARCHITECTURE §5
-- [ ] Commands to send and recall a march; units on a march cannot be merged, moved or picked again
-- [ ] The march loop picks up due marches with `SKIP LOCKED` and resolves them (ADR-020)
-- [ ] Test: **the exit check** — a march sent before a server restart arrives on time after it; two loops running at once resolve each march once
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] Migration: `marches`; march states as in ARCHITECTURE §5
+- [x] Commands to send and recall a march; units on a march cannot be merged, moved or picked again
+- [x] The march loop picks up due marches with `SKIP LOCKED` and resolves them (ADR-020)
+- [x] Test: **the exit check** — a march sent before a server restart arrives on time after it; two loops running at once resolve each march once
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. Exit check: `a_march_sent_before_a_restart_arrives_on_time_after_it` (300 seconds out: nothing at 299, the fight at 300, home at 600, across a restart and a new login), with `a_server_that_was_down_…` and `two_loops_running_at_once_…`. March slots by HQ level are checked here already (the third step of FEAT-0008). Known and left: a march whose resolution fails every time (an unreadable island, say) is retried first on every pass and holds up the marches due after it; a panic costs one pass, not the loop. With several loops, two marches reaching the same node in the same second may be served out of order. The tests run a pass by hand. The one-second timer was seen working on a real server with a throwaway database (2026-12-23), driven over HTTP: ten units sent to a camp one cell away arrived after 60 seconds, won, and were home with 178 gold after another 60.
 
 ### FEAT-0005 · Pirate camps, gathering and recall
-- **State:** Pending · **Spec:** docs/DESIGN.md §10 (Marches), §6 · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 (Marches), §6 · **Milestone:** M6
 - **Depends on:** FEAT-0002, FEAT-0004
-- [ ] A march that reaches a pirate camp fights it and carries the loot home; survivors and wounded as in island fights
-- [ ] A march that reaches a resource field gathers until full or recalled, then returns
-- [ ] Battle reports for world fights, replayable like island ones
-- [ ] Test: loot arrives only when the march is home; a recalled gatherer brings what it had; a lost fight returns the wounded
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] A march that reaches a pirate camp fights it and carries the loot home; survivors and wounded as in island fights
+- [x] A march that reaches a resource field gathers until full or recalled, then returns
+- [x] Battle reports for world fights, replayable like island ones
+- [x] Test: loot arrives only when the march is home; a recalled gatherer brings what it had; a lost fight returns the wounded
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. XP is given at the fight, loot when the march is home (ADR-022). First-guess numbers for M8: army 60, navy 90, air 180 cells an hour; a unit carries 200 per level; gold and food fields give 3600 an hour; 70% of losses to pirates are wounded. A level 1 pirate camp (3 navy and 2 army units) against ten level 1 army units was not measured.
 
 ### FEAT-0006 · WebSocket push
-- **State:** Pending · **Spec:** docs/ARCHITECTURE.md §6 (WebSocket) · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §6 (WebSocket) · **Milestone:** M6
 - **Depends on:** FEAT-0003, FEAT-0004
-- [ ] A WebSocket hub, authenticated with the session token; one connection per session
-- [ ] Events for march progress, world changes in view, and `ConfigChanged`
-- [ ] `neowar-net`: a WebSocket client for desktop and browser
-- [ ] Test: an event reaches the players who can see it and nobody else; a replaced session's socket is closed
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — seen through FEAT-0007
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] A WebSocket hub, authenticated with the session token; one connection per session
+- [x] Events for march progress, world changes in view, and `ConfigChanged`
+- [x] `neowar-net`: a WebSocket client for desktop and browser
+- [x] Test: an event reaches the players who can see it and nobody else; a replaced session's socket is closed
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — seen through FEAT-0007
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. Four events, none with data (ADR-025). Tests: `an_event_reaches_the_players_who_can_see_it_and_nobody_else` and `a_push_connection_ends_with_its_session_and_needs_one_to_start` (a bad token, a replaced session, a logout, a disabled account). The desktop client cannot open `wss://` until `ewebsock`'s `tls` feature is on: for FEAT-0010.
 
 ### FEAT-0007 · Game client: the world view
-- **State:** Pending · **Spec:** docs/DESIGN.md §10, docs/ARCHITECTURE.md §10 · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/DESIGN.md §10, docs/ARCHITECTURE.md §10 · **Milestone:** M6
 - **Depends on:** FEAT-0003, FEAT-0005, FEAT-0006
-- [ ] A world screen beside the island: fog, your island, pirate camps, resource fields, marches moving
-- [ ] Send a march from a force picker; recall it; a list of marches with countdowns
-- [ ] Test: projection and picking for the world view, as for the island
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client on a throwaway database — open the world, march on a pirate camp, read the report, gather, recall
-- [ ] Docs: DESIGN/ARCHITECTURE · README screenshot · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] A world screen beside the island: fog, your island, pirate camps, resource fields, marches moving
+- [x] Send a march from a force picker; recall it; a list of marches with countdowns
+- [x] Test: projection and picking for the world view, as for the island
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: browser client on a throwaway database — open the world, march on a pirate camp, read the report, gather, recall
+- [x] Docs: DESIGN/ARCHITECTURE · README screenshot · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23. Tried in the browser on a throwaway database with a prepared island (an HQ of level 3, eight units of level 3, two heroes; a level 1 camp and a gold field put one cell away): the map showed the island, seven objects and the edge of the fog; twelve units marched on the camp and four on the field, each march with its own sight circle and countdown; the units showed grey on the island; the report opened by itself when the fight was over (the push); the gatherer was recalled after about twenty seconds with 21 gold; both came home and the resources read 191 gold, 155 food, 71 oil, 1 tech crate. **Not tried by hand:** the desktop build of the world screen; another player's island or march on the map (one player only); a lost fight; a full gathering; the reconnect after a dropped connection; the report's "Pirates" label, reworded after the check. The corner window still shows the island's hints while the map is open. Balance, for M8: a starting island of sixteen level 1 army units loses to a level 1 pirate camp only narrowly or not at all depending on merges — not measured; the gold field one cell away fills a 1200 carry in twenty minutes.
 
 ### FEAT-0008 · Heroes on marches, march speed research and march slots
-- **State:** Pending · **Spec:** docs/DESIGN.md §4 (HQ defaults), §5, §9 · **Milestone:** M6
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 (HQ defaults), §5, §9 · **Milestone:** M6
 - **Depends on:** FEAT-0004
-- [ ] A hero is assigned to a march or stays at base, replacing the single leader (ADR-016)
-- [ ] The march-speed tech node the design lists (ADR-017)
-- [ ] The HQ level limits how many marches are out at once
-- [ ] Test: a hero cannot be on two marches; a state saved with a `leader` still loads
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client on a throwaway database — send two marches with different heroes
-- [ ] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- [x] A march may take one hero who is not already away; the leader of M5 keeps leading island attacks unless out on a march (ADR-016; the owner was offered three options on 2026-12-23 and did not pick, so the recommended one stands)
+- [x] The march-speed tech node the design lists (ADR-017)
+- [x] The HQ level limits how many marches are out at once (built with FEAT-0004)
+- [x] Test: a hero cannot be on two marches; a state saved with a `leader` still loads
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: browser client on a throwaway database — send two marches with different heroes
+- [x] Docs: DESIGN/ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Done 2026-12-23 (ADR-026). In the browser: one march led by the Sergeant and one by the Quartermaster were out together, and the second march's list no longer offered the Sergeant. The hero's XP and the speed bonus were not looked at by hand; the rule tests cover them. A hero away on a march still gives the training bonus. Also for the owner: any account that opens the game gets an island, an admin included.
 
 ---
 
@@ -271,15 +279,17 @@ that would otherwise be forgotten is listed here.
 
 ### FEAT-0010 · Deployment: Docker Compose, a remote and a first CI run
 - **State:** In-Progress · **Milestone:** M8
-- [ ] A Docker Compose file for PostgreSQL and the server (task 0.2, moved from M0)
+- [ ] A new `infra/` folder with a Docker Compose file, `.env` (git-ignored) and `.env.example` (task 0.2, moved from M0). The compose file pulls the server image from the owner's Forgejo registry (`git.zacx.net`, running in OrbStack on the owner's Mac mini)
+- [ ] Move `db/.env` into `infra/` and remove the `db/` folder; update everything that names `db/.env` (the server's settings, the test harness, `.gitignore`, the rules, README, GOTCHAS)
+- [ ] Build and publish the server image to the Forgejo registry (a Dockerfile, and who builds it — to settle when this is planned)
 - [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
 - [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests
 - [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
 - [x] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB) — done 2026-12-23; run 5 passed the settings check
-- [ ] The Forgejo workflow green for a pushed commit
+- [x] The Forgejo workflow green for a pushed commit — run 6 on `b740a24`, 2026-12-23: the whole gate, 126 tests
 - [ ] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate
 - [ ] Test: `docker compose up` gives a server that answers the health check
 - [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
 - [ ] App: the browser client served by the composed server
 - [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
-- **Notes:** Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.
+- **Notes:** The `infra/` layout and the Forgejo registry were asked for by the owner on 2026-12-23, to be done later (after M6 was started). For the compose layout (its own network and so on), follow the owner's other Forgejo projects that use Docker Compose. Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.

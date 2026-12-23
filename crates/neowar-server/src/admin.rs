@@ -104,6 +104,9 @@ pub async fn update_user(
             .await?;
     }
     tx.commit().await?;
+    if new_hash.is_some() || user.disabled {
+        state.hub.close(id);
+    }
     Ok(Json(user.info()))
 }
 
@@ -184,6 +187,9 @@ pub async fn save_config(
         version,
         config: request.config.clone(),
     });
+    state
+        .hub
+        .send_all(neowar_shared::protocol::Event::ConfigChanged);
     Ok(Json(ConfigResponse {
         version,
         config: request.config,

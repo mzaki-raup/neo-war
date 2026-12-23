@@ -229,6 +229,7 @@ Heroes are hired at the Command Center for gold and gems, from a list of hero te
 
 - A hero belongs to one branch and gives percentage bonuses, for example attack, hit points, march speed or training speed.
 - A hero is either **assigned to a march** (bonuses apply to that branch's units in the force) or **stationed at base** (bonuses apply to island defence and training).
+- A march takes at most one hero, named when it is sent, and may go without one. One hero at base is the **leader**, whose bonuses apply to attacks on the island's own bandit camps. As built, a hero away on a march still gives the training bonus (ADR-026).
 - Heroes gain XP from battles and level up, which raises their bonuses.
 - The Command Center level sets how many heroes a player may own.
 
@@ -255,11 +256,11 @@ A march sends a force from the player's island to a target cell and back.
 - The player needs a free march slot. Slots come from the HQ level.
 - Travel time is distance divided by the speed of the slowest branch in the force.
 - Units on a march stay on their tiles, greyed out, and cannot merge, move or defend.
-- A march can be recalled while travelling out; it turns around from where it is.
+- A march can be recalled while travelling out; it turns around from where it is. A march that is gathering can be recalled too: it leaves with what it has gathered so far.
 
 | Mission | At arrival |
 |---|---|
-| **Attack pirates** | Fight. On a win, loot and XP; the camp is removed. The march returns. |
+| **Attack pirates** | Fight. On a win, XP at once and loot carried home; the camp is removed. The march returns; if every unit was lost it ends there. |
 | **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. |
 | **Raid player** | Fight against the island's defence (below). On a win, carry off loot. The march returns. |
 

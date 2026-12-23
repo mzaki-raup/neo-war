@@ -20,6 +20,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added: the work ledger (`docs/TASKS.md`), this changelog, the milestone checklist (`docs/CHECKLIST.md`) and the decision log (`docs/DECISIONS.md`)
 - Added: a root `README.md` with screenshots, project rules for Claude in `.claude/`, and `docs/GOTCHAS.md`
 
+### M6 — World map and PvE
+
+- Added: a shared world map of 256×256 cells; every player's island is placed on it, at least six cells from any other (FEAT-0001)
+- Added: the server keeps the map stocked with pirate camps and with gold, food, oil, gem and pearl fields (FEAT-0002)
+- Added: fog of war decided by the server — a player is sent only what lies within 8 cells of their island (4 more per Communication Center level) or within 2 of their own marches (FEAT-0003)
+- Added: marches — send units to a pirate camp or a resource field, and recall them; they arrive on time even if the server was restarted meanwhile (FEAT-0004)
+- Added: the HQ level sets how many marches can be out at once; units on a march cannot be merged, moved or sent anywhere else (FEAT-0004)
+- Added: pirate fights with a battle report, loot carried home by the march, and gathering up to what the march can carry (FEAT-0005)
+- Added: a `world` section in the game config for all of the above (FEAT-0001)
+- Added: the server tells a connected client, over a WebSocket, when its island, the map it can see, its reports or the config changed (FEAT-0006)
+- Added: the world map in the game client — your island in the middle, the edge of the fog, pirate camps, resource fields and marches moving; click a camp or a field to send a force, with or without a hero, and recall it from the list of marches (FEAT-0007)
+- Added: a march may take one hero, who lends bonuses to its fight and speed and earns the XP; three "Logistics" research nodes raise march speed per branch (FEAT-0008)
+- Changed: units away on a march are greyed out on the island and are left out of an attack force (FEAT-0007)
+
 ### M5 — Tech tree and all branches
 
 - Added: a tech tree of 18 nodes — nine unlock a building or pair of buildings, nine raise attack, hit points or training speed for one branch up to level 10 (M5)

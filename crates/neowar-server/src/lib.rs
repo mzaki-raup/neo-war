@@ -3,8 +3,10 @@ pub mod auth;
 pub mod clock;
 pub mod error;
 pub mod game;
+pub mod push;
 pub mod rate_limit;
 pub mod settings;
+pub mod world;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
@@ -28,6 +30,8 @@ pub struct AppState {
     pub db: PgPool,
     pub clock: Arc<dyn Clock>,
     pub login_limiter: Arc<LoginLimiter>,
+    /// The players connected for push events.
+    pub hub: Arc<push::Hub>,
     /// The config in force. Saving a new version swaps it; see [`AppState::config`].
     live_config: Arc<RwLock<Arc<LiveConfig>>>,
 }
@@ -40,6 +44,7 @@ impl AppState {
             db,
             clock,
             login_limiter: Arc::default(),
+            hub: Arc::default(),
             live_config: Arc::new(RwLock::new(Arc::new(config))),
         })
     }
@@ -66,6 +71,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/me/state", get(game::state))
         .route("/api/me/commands", post(game::command))
         .route("/api/reports", get(game::reports))
+        .route("/api/ws", get(push::connect))
+        .route("/api/world/view", get(world::view))
+        .route("/api/world/marches", post(world::start_march))
+        .route("/api/world/marches/{id}/recall", post(world::recall))
         .route(
             "/api/admin/users",
             get(admin::list_users).post(admin::create_user),

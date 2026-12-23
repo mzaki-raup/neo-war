@@ -70,6 +70,13 @@ then the fix.
   trigger it. Not fixed yet; noted in `docs/PLAN.md` under M4.
 - **Grid lines are drawn over building sprites.** Cosmetic; waits for real
   art.
+- **A push connection sends its token only when it is polled.** `Events`
+  has no thread of its own: the socket opens in the background, but the token
+  goes out from `poll()` when it sees the `Opened` event. A test that opens a
+  connection and then waits on something else waits for ever.
+- **A resource that is not `Send` in the browser cannot be a `Resource`.**
+  The WebSocket handle is one; it lives in a non-send resource
+  (`init_non_send`, `NonSendMut`) beside the world screen's ordinary one.
 
 ## Driving the browser client from automation
 
@@ -98,6 +105,13 @@ then the fix.
   After about twenty runs every test failed with "Only one usage of each
   socket address … (os error 10048)": each request opens a new connection.
   It clears by itself in a couple of minutes; pause ten seconds between runs.
+- **The test server runs no background loops.** `TestApp` serves the routes
+  only; a test calls `world::run_due` and `world::populate` itself after
+  moving the clock. A loop on a real timer would race the test: `SKIP LOCKED`
+  makes a pass return while another still holds a march, and the test would
+  then read a state that is about to change.
+- **`TestApp::restart` makes earlier clients useless.** The new server
+  listens on a new port; sign in again through `app.login`.
 - **`Option` fields of state moved out by a comparison in a test.** Compare by
   reference (`as_ref()`), or the state cannot be used afterwards.
 

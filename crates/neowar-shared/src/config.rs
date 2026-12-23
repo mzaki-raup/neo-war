@@ -72,6 +72,9 @@ pub struct GameConfig {
     pub special: SpecialConfig,
     #[serde(default)]
     pub heroes: HeroConfig,
+    /// Absent in configs stored before the world map existed.
+    #[serde(default)]
+    pub world: WorldConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -516,6 +519,8 @@ pub enum Stat {
     Attack,
     Hp,
     TrainingSpeed,
+    /// How fast a march of this branch moves on the world map.
+    MarchSpeed,
 }
 
 impl Stat {
@@ -524,6 +529,7 @@ impl Stat {
             Stat::Attack => "attack",
             Stat::Hp => "hit points",
             Stat::TrainingSpeed => "training speed",
+            Stat::MarchSpeed => "march speed",
         }
     }
 }
@@ -730,6 +736,7 @@ impl Default for TechConfig {
                 (Stat::Attack, "attack", "Weapons"),
                 (Stat::Hp, "hp", "Armour"),
                 (Stat::TrainingSpeed, "training", "Drill"),
+                (Stat::MarchSpeed, "march", "Logistics"),
             ] {
                 nodes.push(TechNode {
                     id: format!("{key}_{suffix}"),
@@ -824,6 +831,9 @@ pub struct HeroTemplate {
     pub attack: f64,
     pub hp: f64,
     pub training_speed: f64,
+    /// Applies to a march this hero leads.
+    #[serde(default)]
+    pub march_speed: f64,
     pub gold: u64,
     pub gems: u64,
 }
@@ -834,6 +844,7 @@ impl HeroTemplate {
             Stat::Attack => self.attack,
             Stat::Hp => self.hp,
             Stat::TrainingSpeed => self.training_speed,
+            Stat::MarchSpeed => self.march_speed,
         }
     }
 }
@@ -883,11 +894,172 @@ impl Default for HeroConfig {
                         attack,
                         hp,
                         training_speed,
+                        march_speed: if id == "admiral" { 0.10 } else { 0.0 },
                         gold: 500,
                         gems: 3,
                     },
                 )
                 .collect(),
+        }
+    }
+}
+
+/// What a resource node on the world map gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Gold,
+    Food,
+    Oil,
+    Gems,
+    Pearls,
+}
+
+impl NodeKind {
+    pub const ALL: [NodeKind; 5] = [
+        NodeKind::Gold,
+        NodeKind::Food,
+        NodeKind::Oil,
+        NodeKind::Gems,
+        NodeKind::Pearls,
+    ];
+
+    /// The key this kind is stored under.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NodeKind::Gold => "gold",
+            NodeKind::Food => "food",
+            NodeKind::Oil => "oil",
+            NodeKind::Gems => "gems",
+            NodeKind::Pearls => "pearls",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            NodeKind::Gold => "Gold",
+            NodeKind::Food => "Food",
+            NodeKind::Oil => "Oil",
+            NodeKind::Gems => "Gems",
+            NodeKind::Pearls => "Pearls",
+        }
+    }
+}
+
+/// One kind of resource node the server keeps on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeSpec {
+    pub kind: NodeKind,
+    /// How many of these the server keeps on the map.
+    pub count: u32,
+    /// What a new node holds.
+    pub amount: Amount,
+    /// How much a march gathers from it in an hour.
+    pub per_hour: u64,
+}
+
+/// The shared map: its size, what a player sees of it, how marches move on
+/// it, and what the server keeps on it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorldConfig {
+    /// Side of the square map, in cells.
+    pub size: u16,
+    /// A new island is at least this many cells from every other island.
+    pub island_spacing: u16,
+    /// How far a player sees from their island, in cells.
+    pub vision_radius: u16,
+    /// Added to the vision radius for each Communication Center level.
+    pub vision_per_level: u16,
+    /// How far a player sees around each of their own marches.
+    pub march_vision: u16,
+    /// Cells a march covers in an hour. A force moves at the speed of its
+    /// slowest branch.
+    pub march_speed: PerBranch<f64>,
+    /// Marches a player may have out at once, by HQ level: first entry for
+    /// HQ level 1, the last one for every level above the list. None
+    /// without an HQ.
+    pub march_slots: Vec<u8>,
+    /// How many pirate camps the server keeps on the map.
+    pub pirate_camps: u32,
+    /// What a pirate camp of each level holds and gives; first entry for
+    /// level 1.
+    pub pirates: Vec<BanditLevel>,
+    /// Share of the units lost to pirates that are wounded, not dead.
+    pub pirate_wounded_share: f64,
+    pub nodes: Vec<NodeSpec>,
+    /// What one unit carries home from a node: this much for each of its
+    /// levels.
+    pub carry_per_level: u64,
+}
+
+impl WorldConfig {
+    /// How many marches a player with this HQ level may have out at once.
+    pub fn march_slots(&self, hq_level: u8) -> usize {
+        let Some(index) = usize::from(hq_level).checked_sub(1) else {
+            return 0;
+        };
+        let slots = self.march_slots.get(index).or(self.march_slots.last());
+        usize::from(slots.copied().unwrap_or(0))
+    }
+
+    pub fn pirate_level(&self, level: u8) -> Option<&BanditLevel> {
+        self.pirates.get(usize::from(level).checked_sub(1)?)
+    }
+
+    pub fn node(&self, kind: NodeKind) -> Option<&NodeSpec> {
+        self.nodes.iter().find(|node| node.kind == kind)
+    }
+}
+
+impl Default for WorldConfig {
+    fn default() -> Self {
+        let node = |kind, count, min, max, per_hour| NodeSpec {
+            kind,
+            count,
+            amount: Amount { min, max },
+            per_hour,
+        };
+        let stack = |branch, level, count| Stack {
+            branch,
+            level,
+            special: false,
+            count,
+        };
+        Self {
+            size: 256,
+            island_spacing: 6,
+            vision_radius: 8,
+            vision_per_level: 4,
+            march_vision: 2,
+            march_speed: PerBranch {
+                army: 60.0,
+                navy: 90.0,
+                air: 180.0,
+            },
+            march_slots: vec![1, 1, 2, 2, 3, 3, 3, 4],
+            pirate_camps: 1000,
+            pirates: (1..=10u8)
+                .map(|level| BanditLevel {
+                    force: vec![
+                        stack(Branch::Navy, level, 2 + u32::from(level)),
+                        stack(Branch::Army, level, 1 + u32::from(level)),
+                    ],
+                    ..bandit_level(4 * u64::from(level), level, 1)
+                })
+                .collect(),
+            pirate_wounded_share: 0.7,
+            nodes: vec![
+                node(NodeKind::Gold, 400, 2000, 6000, 3600),
+                node(NodeKind::Food, 400, 2000, 6000, 3600),
+                node(NodeKind::Oil, 300, 1500, 4000, 2400),
+                node(NodeKind::Gems, 30, 10, 30, 20),
+                node(NodeKind::Pearls, 30, 10, 30, 20),
+            ],
+            carry_per_level: 200,
         }
     }
 }
@@ -1129,6 +1301,7 @@ impl Default for GameConfig {
             tech: TechConfig::default(),
             special: SpecialConfig::default(),
             heroes: HeroConfig::default(),
+            world: WorldConfig::default(),
         }
     }
 }
@@ -1232,7 +1405,8 @@ impl GameConfig {
             }
         }
         self.validate_tech()?;
-        self.validate_special_and_heroes()
+        self.validate_special_and_heroes()?;
+        self.validate_world()
     }
 
     fn validate_tech(&self) -> Result<(), String> {
@@ -1388,8 +1562,13 @@ impl GameConfig {
         if bandits.camps.len() > 255 {
             return Err("there can be at most 255 bandit camps".into());
         }
-        for (index, level) in bandits.levels.iter().enumerate() {
-            let name = format!("bandits.levels[{}]", index + 1);
+        self.validate_levels("bandits.levels", &bandits.levels)
+    }
+
+    /// Checks the forces and loot of bandit or pirate levels.
+    fn validate_levels(&self, section: &str, levels: &[BanditLevel]) -> Result<(), String> {
+        for (index, level) in levels.iter().enumerate() {
+            let name = format!("{section}[{}]", index + 1);
             let valid_stack = |stack: &Stack| {
                 stack.count > 0 && stack.level >= 1 && stack.level <= self.units.max_level
             };
@@ -1417,6 +1596,70 @@ impl GameConfig {
                     "{name}.loot chances must be between 0 and 1, with min not above max"
                 ));
             }
+        }
+        Ok(())
+    }
+
+    fn validate_world(&self) -> Result<(), String> {
+        let world = &self.world;
+        if !(16..=1024).contains(&world.size) {
+            return Err("world.size must be between 16 and 1024".into());
+        }
+        if world.island_spacing == 0 || world.island_spacing > world.size / 4 {
+            return Err(
+                "world.island_spacing must be between 1 and a quarter of world.size".into(),
+            );
+        }
+        if world.vision_radius == 0 {
+            return Err("world.vision_radius must be at least 1".into());
+        }
+        for branch in Branch::ALL {
+            let speed = *world.march_speed.get(branch);
+            if !(speed >= 1.0 && speed.is_finite()) {
+                return Err(format!(
+                    "world.march_speed of {branch:?} must be at least 1"
+                ));
+            }
+        }
+        if world.march_slots.is_empty() {
+            return Err("world.march_slots needs at least one entry".into());
+        }
+        if world.pirates.is_empty() || world.pirates.len() > 255 {
+            return Err("world.pirates needs between 1 and 255 levels".into());
+        }
+        self.validate_levels("world.pirates", &world.pirates)?;
+        if !is_share(world.pirate_wounded_share) {
+            return Err("world.pirate_wounded_share must be between 0 and 1".into());
+        }
+        for (index, node) in world.nodes.iter().enumerate() {
+            let name = format!("world.nodes[{}]", index + 1);
+            if world.nodes[..index]
+                .iter()
+                .any(|other| other.kind == node.kind)
+            {
+                return Err(format!("{name} repeats a kind listed before it"));
+            }
+            let amount = node.amount;
+            if amount.min == 0 || amount.min > amount.max || amount.max > 1_000_000_000 {
+                return Err(format!(
+                    "{name}.amount needs a min of at least 1, not above its max, and a max of at most 1,000,000,000"
+                ));
+            }
+            if node.per_hour == 0 {
+                return Err(format!("{name}.per_hour must be at least 1"));
+            }
+        }
+        if world.carry_per_level == 0 || world.carry_per_level > 1_000_000 {
+            return Err("world.carry_per_level must be between 1 and 1,000,000".into());
+        }
+        // The populator must always find a free cell.
+        let nodes: u64 = world.nodes.iter().map(|node| u64::from(node.count)).sum();
+        let cells = u64::from(world.size) * u64::from(world.size);
+        if (u64::from(world.pirate_camps) + nodes) * 4 > cells {
+            return Err(
+                "world.pirate_camps and the node counts together may fill at most a quarter of the map"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -1466,11 +1709,47 @@ mod tests {
     #[test]
     fn a_config_stored_before_buildings_existed_still_loads() {
         let mut json = serde_json::to_value(GameConfig::default()).unwrap();
-        for section in ["buildings", "tech", "special", "heroes"] {
+        for section in ["buildings", "tech", "special", "heroes", "world"] {
             json.as_object_mut().unwrap().remove(section);
         }
         let config: GameConfig = serde_json::from_value(json).unwrap();
         assert_eq!(config, GameConfig::default());
+    }
+
+    #[test]
+    fn the_world_section_is_validated() {
+        type Breaker = (&'static str, fn(&mut GameConfig));
+        let breakers: [Breaker; 13] = [
+            ("tiny map", |c| c.world.size = 8),
+            ("no spacing", |c| c.world.island_spacing = 0),
+            ("blind", |c| c.world.vision_radius = 0),
+            ("standing still", |c| c.world.march_speed.navy = 0.0),
+            ("no slot table", |c| c.world.march_slots.clear()),
+            ("no pirates", |c| c.world.pirates.clear()),
+            ("pirates of no level", |c| {
+                c.world.pirates[0].force[0].level = 0
+            }),
+            ("wounded share", |c| c.world.pirate_wounded_share = 1.5),
+            ("twin node", |c| c.world.nodes[1].kind = NodeKind::Gold),
+            ("empty node", |c| c.world.nodes[0].amount.min = 0),
+            ("bottomless node", |c| {
+                c.world.nodes[0].amount.max = u64::MAX
+            }),
+            ("crawling", |c| c.world.march_speed.army = 1e-8),
+            ("crowded map", |c| c.world.pirate_camps = 60_000),
+        ];
+        for (name, breaker) in breakers {
+            let mut config = GameConfig::default();
+            breaker(&mut config);
+            assert!(config.validate().is_err(), "{name} was accepted");
+        }
+    }
+
+    #[test]
+    fn march_slots_follow_the_hq_level() {
+        let world = WorldConfig::default();
+        let slots: Vec<usize> = (0..=10).map(|hq| world.march_slots(hq)).collect();
+        assert_eq!(slots, [0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4]);
     }
 
     #[test]
@@ -1549,7 +1828,7 @@ mod tests {
                 "{kind:?}"
             );
         }
-        assert_eq!(config.tech.nodes.len(), 18);
+        assert_eq!(config.tech.nodes.len(), 21);
         let weapons = config.tech.node("navy_attack").unwrap();
         assert_eq!(weapons.name, "Navy Weapons");
         assert_eq!(config.tech.cost(weapons, 3).gold, 800);

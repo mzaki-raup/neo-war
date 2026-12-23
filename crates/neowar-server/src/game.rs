@@ -77,11 +77,15 @@ pub async fn lock_state(
     .bind(now)
     .execute(&mut **tx)
     .await?;
-    let stored: serde_json::Value =
-        sqlx::query_scalar("SELECT state FROM players WHERE user_id = $1 FOR UPDATE")
+    let (stored, world_x): (serde_json::Value, Option<i32>) =
+        sqlx::query_as("SELECT state, world_x FROM players WHERE user_id = $1 FOR UPDATE")
             .bind(user_id)
             .fetch_one(&mut **tx)
             .await?;
+    // A new player, or one from before the world map existed.
+    if world_x.is_none() {
+        crate::world::place(tx, user_id, &config.world).await?;
+    }
 
     // Before the first release, an island saved by an older build is
     // replaced by a new one rather than converted.
@@ -147,7 +151,7 @@ pub async fn state(
     }))
 }
 
-fn random_seed() -> u64 {
+pub(crate) fn random_seed() -> u64 {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).expect("the operating system provides randomness");
     u64::from_le_bytes(bytes)

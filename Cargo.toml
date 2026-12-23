@@ -12,13 +12,15 @@ neowar-net = { path = "crates/neowar-net" }
 
 anyhow = "1"
 argon2 = "0.6"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 bevy = { version = "=0.20.1", default-features = false, features = ["2d"] }
 bevy_egui = { version = "=0.43.2", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
 eframe = "0.38"
 ehttp = { version = "0.8", features = ["native-async"] }
+# WebSocket client for the desktop and the browser, polled each frame.
+ewebsock = "0.8"
 getrandom = "0.4"
 pollster = "1"
 serde = { version = "1", features = ["derive"] }
@@ -26,7 +28,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json", "migrate", "macros"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"

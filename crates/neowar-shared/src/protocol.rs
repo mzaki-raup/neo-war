@@ -124,6 +124,22 @@ pub struct ReportEntry {
     pub battle: Battle,
 }
 
+/// What the server pushes over the WebSocket. An event is a hint with no
+/// content: the client fetches what changed through the usual routes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    /// The player's island changed without a command of theirs: a march
+    /// fought or came home.
+    StateChanged,
+    /// Something the player can see on the world map changed.
+    WorldChanged,
+    /// The player has a new battle report.
+    BattleReport,
+    /// A new game config is in force.
+    ConfigChanged,
+}
+
 /// One entry of `GET /api/admin/config/history`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConfigVersionInfo {

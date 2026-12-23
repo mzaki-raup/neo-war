@@ -25,6 +25,10 @@ pub struct TestApp {
     pub client: Client,
     pub clock: Arc<TestClock>,
     pub db: PgPool,
+    /// The running server's state, for the passes a test runs by hand: the
+    /// march loop and the populator are not started here.
+    pub state: AppState,
+    server: tokio::task::JoinHandle<()>,
     admin_options: PgConnectOptions,
     db_name: String,
 }
@@ -56,18 +60,24 @@ impl TestApp {
             .await
             .unwrap();
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));
-        let state = AppState::load(db.clone(), clock.clone()).await.unwrap();
-        tokio::spawn(async move { serve(listener, state).await.unwrap() });
-
+        let (client, state, server) = start(&db, &clock).await;
         Self {
             client,
             clock,
             db,
+            state,
+            server,
             admin_options,
             db_name,
         }
+    }
+
+    /// Stops the server and starts a new one on the same database and
+    /// clock. Clients made before this no longer reach anything: sign in
+    /// again.
+    pub async fn restart(&mut self) {
+        self.server.abort();
+        (self.client, self.state, self.server) = start(&self.db, &self.clock).await;
     }
 
     /// Signs in and returns a client that sends the session token.
@@ -106,6 +116,19 @@ impl TestApp {
         };
         admin.create_user(&request).await.unwrap()
     }
+}
+
+/// A server on a random port, with what it loads from the database now.
+async fn start(
+    db: &PgPool,
+    clock: &Arc<TestClock>,
+) -> (Client, AppState, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));
+    let state = AppState::load(db.clone(), clock.clone()).await.unwrap();
+    let serving = state.clone();
+    let server = tokio::spawn(async move { serve(listener, serving).await.unwrap() });
+    (client, state, server)
 }
 
 /// Asserts that an API call failed with the given HTTP status and error code.

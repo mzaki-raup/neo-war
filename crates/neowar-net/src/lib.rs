@@ -7,11 +7,12 @@ use std::sync::mpsc;
 use ehttp::{Method, Request};
 use neowar_shared::protocol::{
     ChangePasswordRequest, ConfigResponse, ConfigVersionInfo, CreateUserRequest, ErrorResponse,
-    HealthResponse, LoginRequest, LoginResponse, ReportEntry, SaveConfigRequest, StateResponse,
-    UpdateUserRequest, UserInfo,
+    Event, HealthResponse, LoginRequest, LoginResponse, ReportEntry, SaveConfigRequest,
+    StateResponse, UpdateUserRequest, UserInfo,
 };
 use neowar_shared::rules::Command;
-use neowar_shared::state::Resources;
+use neowar_shared::state::{MarchId, Resources};
+use neowar_shared::world::{MarchView, StartMarch, WorldView};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -153,6 +154,41 @@ impl Client {
         )
     }
 
+    /// Opens the push connection of the signed-in player. Nothing blocks:
+    /// poll the result each frame.
+    pub fn events(&self) -> Result<Events> {
+        let token = self.token.clone();
+        let token = token.ok_or_else(|| Error::Transport("not signed in".into()))?;
+        // http://host becomes ws://host, and https wss.
+        let url = format!("ws{}/api/ws", self.base_url.trim_start_matches("http"));
+        let (sender, receiver) =
+            ewebsock::connect(url, ewebsock::Options::default()).map_err(Error::Transport)?;
+        Ok(Events {
+            sender,
+            receiver,
+            token: Some(token),
+        })
+    }
+
+    /// Everything the signed-in player can see of the world map.
+    pub async fn world_view(&self) -> Result<WorldView> {
+        self.get("/api/world/view").await
+    }
+
+    /// Sends units to something on the world map.
+    pub async fn start_march(&self, order: &StartMarch) -> Result<StateResponse> {
+        parse(
+            self.send(Method::POST, "/api/world/marches", Some(order))
+                .await?,
+        )
+    }
+
+    /// Calls a march home.
+    pub async fn recall_march(&self, id: MarchId) -> Result<MarchView> {
+        let path = format!("/api/world/marches/{id}/recall");
+        parse(self.send(Method::POST, &path, None::<&()>).await?)
+    }
+
     /// Every stored config version, newest first.
     pub async fn config_history(&self) -> Result<Vec<ConfigVersionInfo>> {
         self.get("/api/admin/config/history").await
@@ -233,6 +269,49 @@ impl Client {
                 }
             },
         )
+    }
+}
+
+/// The server's push connection. It ends when the session does; open a new
+/// one after signing in again, or after a while if the network dropped it.
+pub struct Events {
+    /// Dropping it closes the connection.
+    sender: ewebsock::WsSender,
+    receiver: ewebsock::WsReceiver,
+    /// Sent as the first message once the connection is open.
+    token: Option<String>,
+}
+
+/// What [`Events::poll`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Push {
+    Event(Event),
+    /// The connection is over. Nothing more will come from it.
+    Closed,
+}
+
+impl Events {
+    /// The next thing the server sent, if anything is waiting.
+    pub fn poll(&mut self) -> Option<Push> {
+        use ewebsock::{WsEvent, WsMessage};
+        while let Some(event) = self.receiver.try_recv() {
+            match event {
+                WsEvent::Opened => {
+                    if let Some(token) = self.token.take() {
+                        self.sender.send(WsMessage::Text(token));
+                    }
+                }
+                WsEvent::Message(WsMessage::Text(text)) => {
+                    // An event from a newer server is skipped, not an error.
+                    if let Ok(event) = serde_json::from_str(&text) {
+                        return Some(Push::Event(event));
+                    }
+                }
+                WsEvent::Message(_) => {}
+                WsEvent::Error(_) | WsEvent::Closed => return Some(Push::Closed),
+            }
+        }
+        None
     }
 }
 

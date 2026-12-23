@@ -15,6 +15,9 @@ pub type BuildingId = u32;
 /// cannot be read by this build.
 pub const SCHEMA_VERSION: u32 = 2;
 
+/// A march on the world map. The server numbers them.
+pub type MarchId = i64;
+
 /// A unit standing on the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
@@ -25,6 +28,10 @@ pub struct Unit {
     /// Tile on the grid, `0..grid_size` on both axes.
     pub x: u8,
     pub y: u8,
+    /// The march this unit is away on. Its tile stays reserved, and it
+    /// cannot be merged, moved or sent anywhere else until it is back.
+    #[serde(default)]
+    pub march: Option<MarchId>,
 }
 
 /// A unit off the grid, waiting in the reserve.
@@ -96,6 +103,9 @@ pub struct Research {
 pub struct Hero {
     pub template: String,
     pub xp: u64,
+    /// The march this hero leads. While away it leads nothing else.
+    #[serde(default)]
+    pub march: Option<MarchId>,
 }
 
 /// Everything a player can own in bulk: basic resources (gold, food, oil),
@@ -169,6 +179,9 @@ pub struct PlayerState {
     /// the units of its branch in the force.
     #[serde(default)]
     pub leader: Option<String>,
+    /// The marches this player has out on the world map.
+    #[serde(default)]
+    pub marches: Vec<MarchId>,
 }
 
 /// The tiles a new island's start units stand on: a block at the centre of
@@ -223,6 +236,7 @@ impl PlayerState {
             research: None,
             heroes: Vec::new(),
             leader: None,
+            marches: Vec::new(),
         };
         let kinds = config
             .start
@@ -237,6 +251,7 @@ impl PlayerState {
                 special: false,
                 x,
                 y,
+                march: None,
             });
             state.next_unit_id += 1;
         }
@@ -245,6 +260,11 @@ impl PlayerState {
 
     pub fn unit(&self, id: UnitId) -> Option<&Unit> {
         self.units.iter().find(|unit| unit.id == id)
+    }
+
+    /// The units away on march `id`.
+    pub fn march_units(&self, id: MarchId) -> impl Iterator<Item = &Unit> {
+        self.units.iter().filter(move |unit| unit.march == Some(id))
     }
 
     pub fn unit_at(&self, x: u8, y: u8) -> Option<&Unit> {
@@ -420,13 +440,30 @@ impl PlayerState {
         self.tech_bonus(config, branch, stat) + heroes.sum::<f64>()
     }
 
-    /// What this player's units get in a fight they start: research plus
-    /// the leading hero.
+    /// What this player's units get in a fight on their island: research
+    /// plus the leading hero, unless that hero is away on a march.
     pub fn attack_bonuses(&self, config: &GameConfig) -> Bonuses {
+        let leader = self.leader.as_deref();
+        let at_base = |id: &&str| self.hero(id).is_some_and(|hero| hero.march.is_none());
+        self.bonuses_with(config, leader.filter(at_base))
+    }
+
+    /// What the units of march `id` get in a fight: research plus the hero
+    /// who leads that march.
+    pub fn march_bonuses(&self, config: &GameConfig, id: MarchId) -> Bonuses {
+        self.bonuses_with(config, self.march_hero(id))
+    }
+
+    /// The hero who leads march `id`, by template id.
+    pub fn march_hero(&self, id: MarchId) -> Option<&str> {
+        let hero = self.heroes.iter().find(|hero| hero.march == Some(id));
+        hero.map(|hero| hero.template.as_str())
+    }
+
+    fn bonuses_with(&self, config: &GameConfig, hero: Option<&str>) -> Bonuses {
         let of = |stat: Stat| {
             PerBranch::from_fn(|branch| {
-                let leader = self.leader.as_deref();
-                let hero = leader.map_or(0.0, |id| self.hero_bonus(config, id, branch, stat));
+                let hero = hero.map_or(0.0, |id| self.hero_bonus(config, id, branch, stat));
                 self.tech_bonus(config, branch, stat) + hero
             })
         };

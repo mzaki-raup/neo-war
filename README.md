@@ -8,8 +8,8 @@ shared world map.
 The server decides everything. The clients — a game client for desktop and
 browser, and an admin client — send commands and show the state they get back.
 
-> **Status: in development.** Milestones M0–M5 of nine are built. There is no
-> world map or player-versus-player yet, and the art is placeholder squares.
+> **Status: in development.** Milestones M0–M6 of nine are built. There is no
+> player-versus-player yet, and the art is placeholder squares.
 
 ## What works today
 
@@ -21,20 +21,31 @@ browser, and an admin client — send commands and show the state they get back.
 | ✅ | M3 Bandits, loot and config | Attack bandit camps, read the battle report, heal the wounded; the admin retunes the game live |
 | ✅ | M4 HQ, buildings and training | Build an HQ, Camp and Barracks; train units that finish while you are offline |
 | ✅ | M5 Tech tree and all branches | Research 18 tech nodes; navy and air force; Hospital and Repair Center; special forces; heroes |
-| ⬜ | M6 World map and PvE | A fogged world, marches on pirates, gathering |
+| ✅ | M6 World map and PvE | A shared, fogged world map; marches on pirate camps and resource fields, with a hero if you like; they arrive on time even across a server restart |
 | ⬜ | M7 PvP | Raids between players, shields, offline defence |
 | ⬜ | M8 Hardening and release | Balance, deployment, backup and restore |
 
 Each milestone ends with an automated check. M5's is a bot that starts from a
 new account and, using only game commands, owns all 13 buildings, has
-researched all 18 tech nodes and fields a unit of every branch within a
-simulated day (usually three to twelve hours; every run differs).
+researched every tech node (21 since M6) and fields a unit of every branch within a
+simulated day (usually three to twelve hours; every run differs). M6's are
+a march that arrives on time across a server restart, and a check that a
+player is never sent anything outside what they can see.
 
 ## Screenshots
 
-Taken from the browser client at the end of M5. The squares are placeholders:
-green for your units (the number is the level), red for bandit camps, yellow
-for buildings.
+Taken from the browser client at the end of M5 and M6. The squares are
+placeholders: green for your units (the number is the level), red for bandit
+and pirate camps, yellow for buildings and gold fields.
+
+**The world map** — your island, the edge of the fog, two marches out, and
+the report of a fight that just ended.
+
+![The world map at M6](docs/screenshots/m6-world.jpg)
+
+**Sending a march** — pick the force and who leads it.
+
+![The march panel](docs/screenshots/m6-march.jpg)
 
 **The island** — units, bandit camps, the HQ and a Command Center.
 

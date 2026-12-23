@@ -22,12 +22,12 @@ Last updated: 2026-12-23
 | Open questions answered | Completed | Seven, confirmed 2026-12-22 — `docs/PROPOSAL.md` §7 |
 | Project rules for Claude | Completed | `CLAUDE.md`, `.claude/` |
 | Ledger files | Completed | `docs/TASKS.md`, this file, `docs/CHANGELOG.md`, `docs/DECISIONS.md`, `docs/GOTCHAS.md` |
-| Git remote and a first CI run | In-Progress | Pushed to Forgejo and GitHub on 2026-12-23. GitHub CI is green on `b56ff38`; Forgejo CI is not green yet (FEAT-0010) |
+| Git remote and a first CI run | Completed | Pushed to Forgejo and GitHub on 2026-12-23; CI green on both for `b740a24` |
 
 ## M0 — Foundation
 > **Exit:** Workspace builds; CI is green; server answers a health check against PostgreSQL.
 >
-> **Two of three met 2026-12-22.** The workspace builds and the health check is tested. **Met on GitHub 2026-12-23:** CI is green on `b56ff38` (fmt, clippy, tests), after the runner was given the Linux packages Bevy needs and the M5 bot test was fixed. **Not met on Forgejo:** its own workflow runs but has not passed; the database secrets are not set.
+> **Met 2026-12-23.** The workspace builds and the health check is tested (2026-12-22). CI is green on both forges for `b740a24`: GitHub (fmt, clippy, 126 tests) and Forgejo run 6 (the whole gate, including clippy for the browser target). Getting there took four fixes: Linux packages for Bevy, a Forgejo workflow of its own, the M5 bot test (BUG-0003), and the test database cleanup.
 
 | Item | State | Notes |
 |---|---|---|
@@ -35,7 +35,7 @@ Last updated: 2026-12-23
 | Server settings, SQLx, migrations at startup | Completed | |
 | Health check and the `Clock` trait | Completed | Tested with the test clock |
 | Test harness: a database per test | Completed | Tests run in parallel |
-| CI workflow | In-Progress | Green on GitHub (`b56ff38`); not yet on Forgejo (FEAT-0010) |
+| CI workflow | Completed | Green on both forges for `b740a24`. GitHub does not lint the browser target yet (FEAT-0010) |
 | Docker Compose file | Pending | Moved to M8 (BACKLOG: FEAT-0010); development uses the local PostgreSQL |
 
 ## M1 — Accounts and admin
@@ -112,14 +112,18 @@ Last updated: 2026-12-23
 
 | Item | State | Notes |
 |---|---|---|
-| World tables, generation and island placement | Pending | FEAT-0001 |
-| Populator: pirate camps and resource fields | Pending | FEAT-0002 |
-| Visibility and server-side fog | Pending | FEAT-0003 |
-| Marches and the march loop | Pending | FEAT-0004 |
-| Pirate camps, gathering, recall | Pending | FEAT-0005 |
-| WebSocket push | Pending | FEAT-0006 |
-| Client: world view | Pending | FEAT-0007 |
-| Heroes on marches, march speed research, march slots | Pending | FEAT-0008 |
+| World tables, generation and island placement | Completed | FEAT-0001 · server only, tests |
+| Populator: pirate camps and resource fields | Completed | FEAT-0002 · tests, and seen on a real server |
+| Visibility and server-side fog | Completed | FEAT-0003 · the exit check passes for the route and the push |
+| Marches and the march loop | Completed | FEAT-0004 · the restart exit check passes; the loop seen on a real server |
+| Pirate camps, gathering, recall | Completed | FEAT-0005 |
+| WebSocket push | Completed | FEAT-0006 · tests; seen in the browser (the report opened by itself) |
+| Client: world view | Completed | FEAT-0007 · tried in the browser; the desktop build not tried |
+| Heroes on marches, march speed research, march slots | Completed | FEAT-0008 · two marches with different heroes tried in the browser |
+
+> **2026-12-23:** the server side is built and tested (gate green, 157 tests then). Both halves of the exit check pass as tests against the HTTP routes. A real server on a throwaway database was driven over HTTP: the map was stocked, the view was fogged, and a march fought a camp and came home. **No screen of M6 has been tried by hand**: no client shows the world yet.
+
+> **Exit met 2026-12-23.** `a_march_sent_before_a_restart_arrives_on_time_after_it`: a march 300 seconds out does nothing at 299, fights at 300 and is home at 600, across a server restart and a new login. `a_player_is_never_sent_anything_outside_their_sight` and `an_event_reaches_the_players_who_can_see_it_and_nobody_else`: with four players on a fully stocked map, the view equals exactly what lies inside the sight, and a push reaches only those who can see the place and carries no data. Gate green, 163 tests. The world screen was tried in the browser on a throwaway database: open the map, march on a pirate camp with a hero, read the report, gather with another hero, recall, both home with their cargo. **Not tried by hand:** the desktop build of the world screen, a second player on the map, a lost fight, a gathering left to finish, and reconnecting after a dropped connection.
 
 ## M7 — PvP
 > **Exit:** two bot players raid each other through a full cycle; every shield rule has a test.

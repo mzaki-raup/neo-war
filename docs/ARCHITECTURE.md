@@ -113,9 +113,9 @@ Cost: SQL cannot easily query inside player state. That is acceptable; nothing i
 |---|---|---|
 | `users` | `id`, `username` (unique), `password_hash`, `role`, `must_change_password`, `disabled`, `created_at` | Argon2id hashes. |
 | `sessions` | `token_hash` (pk), `user_id` (unique), `created_at`, `expires_at` | The token is random; only its SHA-256 is stored. One row per user. |
-| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `shield_until`, `updated_at` | `state` is `PlayerState`. Position and shield are duplicated as columns because world queries need them; those columns are added in M6. The row is created the first time the user plays. |
-| `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `data` (jsonb), unique `(x, y)` | Player islands, pirate camps, resource nodes. |
-| `marches` | `id`, `owner_id`, `mission`, `state`, `from_x`, `from_y`, `to_x`, `to_y`, `force` (jsonb), `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `(state, next_event_at)`. |
+| `players` | `user_id` (pk), `state` (jsonb), `world_x`, `world_y`, `updated_at` | `state` is `PlayerState`. The island's position is a column because world queries need it; a shield column comes with M7. The row is created, and the island placed, the first time the user plays. |
+| `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `node`, `amount`, `occupied_by`, unique `(x, y)` | Player islands, pirate camps, resource nodes. `occupied_by` is the march gathering at a node. |
+| `marches` | `id`, `owner_id`, `mission`, `state`, `target_x`, `target_y`, `from_x`, `from_y`, `to_x`, `to_y`, `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `next_event_at`. `from` and `to` are the ends of the leg it is on. The units are in the owner's `PlayerState`, marked with the march's id. The row is deleted when the march is home (ADR-022). |
 | `battle_reports` | `id`, `attacker_id`, `defender_id`, `report` (jsonb), `created_at` | `defender_id` is null for pirates and bandits. |
 | `game_configs` | `version` (pk), `config` (jsonb), `updated_by`, `updated_at` | Append-only. The highest version is live. |
 
@@ -134,13 +134,15 @@ The client knows each `completes_at`, shows the countdown, and re-fetches state 
 **World timers** — marches. A march affects other players and the map, so it must resolve on time even if its owner is offline. One background task, the **march loop**, runs once per second:
 
 ```sql
-SELECT id FROM marches
-WHERE state IN ('outbound', 'gathering', 'returning') AND next_event_at <= $now
-ORDER BY next_event_at
+SELECT … FROM marches
+WHERE next_event_at <= $now
+ORDER BY next_event_at, id LIMIT 1
 FOR UPDATE SKIP LOCKED
 ```
 
-Each due march is handled in its own transaction: lock the players involved, settle them, resolve the arrival (fight, start gathering, or deliver cargo and release units), save, and push events. Because the timers are rows, a server restart loses nothing; overdue marches resolve on the first pass after startup, in time order.
+Each due march is handled in its own transaction: lock the players involved, settle them, resolve the arrival (fight, start gathering, or deliver cargo and release units), save, and push events. Because the timers are rows, a server restart loses nothing; overdue marches resolve on the first pass after startup, in time order. What happens is dated at the moment it was due, not when the loop reached it, so the next leg is not delayed by downtime.
+
+Locks are always taken in the same order: the march's row, its owner's player row, then a world object. Recalling a march follows it too. Placing an island and restocking the map hold one advisory lock, so two of them never pick the same cell.
 
 A second background task, the **populator**, runs once per minute and restores pirate camps and resource nodes to their target density.
 
@@ -189,11 +191,12 @@ Errors are a JSON body with a stable code (`not_enough_resources`, `level_cap_re
 
 | Event | Meaning |
 |---|---|
-| `StateChanged` | Something changed the player's state from outside (a march returned, a raid landed). The client re-fetches state. |
-| `MarchUpdated` | A visible march started, changed state or ended. |
-| `WorldObjectChanged` | A visible object appeared, changed or vanished. |
-| `BattleReport` | A new report for this player. |
-| `ConfigChanged` | A new config version is live. The client re-fetches config. |
+| `state_changed` | Something changed the player's state from outside (a march fought or came home, a raid landed). The client re-fetches state. |
+| `world_changed` | Something the player can see on the map changed: an object appeared, changed or vanished, or a march started, turned or ended. The client re-fetches the view. |
+| `battle_report` | A new report for this player. The client fetches it. |
+| `config_changed` | A new config version is live. The client re-fetches config. |
+
+An event is a name and nothing else (ADR-025): it never carries an object, a march or a place, so the fog has one door, the view route. `world_changed` goes only to connected players whose sight contains the place that changed. An account has one connection; it is closed when the session ends (a new login, a logout, a disabled account, a reset password), and a connection that does not send a valid token within ten seconds, or sends anything afterwards, is closed too.
 
 Events are hints. The client can always recover the truth with `GET /api/me/state` and `GET /api/world/view`, so a dropped connection needs no replay logic: reconnect and re-fetch.
 
@@ -201,7 +204,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 
 - Passwords are hashed with Argon2id.
 - Login creates a random 256-bit token. The server stores its SHA-256 and an expiry (7 days by default). The token travels in the `Authorization: Bearer` header.
-- **One session per account.** Signing in replaces the account's previous session, whichever client held it (desktop, browser or the admin client). The replaced client gets `401 unauthorized` on its next call and returns to its sign-in screen. The game client asks `GET /api/me` every 5 seconds while signed in so it notices within moments; the WebSocket will take over that job when it exists.
+- **One session per account.** Signing in replaces the account's previous session, whichever client held it (desktop, browser or the admin client). The replaced client gets `401 unauthorized` on its next call and returns to its sign-in screen. The game client asks `GET /api/me` every 5 seconds while signed in so it notices within moments. The WebSocket of a replaced session is closed at once, but the client still relies on this check: a closed socket alone does not say why.
 - Every request looks up the session and the user. A disabled user or a reset password takes effect on the next request.
 - Routes under `/api/admin` require the admin role.
 - **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
@@ -223,6 +226,8 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 - `GET /api/world/view` computes the caller's visible area — a disc around their island, with the radius from their Communication Center level, plus small discs around their own marches — and returns only objects and marches inside it.
 - Fog is enforced on the server. The client draws fog over everything it was not given.
 - A march's position is not stored. The client interpolates it from the endpoints and timestamps; the server does the same to decide whether a march is inside someone's visible area.
+- Only the owner is sent a march's endpoints. Anyone else who can see it is sent the point where it is now, because either end may lie in their fog (ADR-021).
+- A march order on a target outside the caller's visible area is refused exactly like one on an empty cell.
 - Push events go only to connected players for whom the object or march is visible.
 
 ## 10. Game client structure

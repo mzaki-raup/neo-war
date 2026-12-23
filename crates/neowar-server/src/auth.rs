@@ -142,19 +142,27 @@ impl FromRequestParts<AppState> for Session {
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
             .ok_or_else(ApiError::unauthorized)?;
-        let token_hash = hash_token(token);
-        let user: Option<User> = sqlx::query_as(
-            "SELECT u.id, u.username, u.password_hash, u.role, u.must_change_password, u.disabled, u.created_at
-             FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = $1 AND s.expires_at > $2 AND NOT u.disabled",
-        )
-        .bind(&token_hash)
-        .bind(state.clock.now())
-        .fetch_optional(&state.db)
-        .await?;
+        let user = user_for_token(state, token).await?;
         let user = user.ok_or_else(ApiError::unauthorized)?;
-        Ok(Self { user, token_hash })
+        Ok(Self {
+            user,
+            token_hash: hash_token(token),
+        })
     }
+}
+
+/// The enabled user whose live session `token` belongs to.
+pub async fn user_for_token(state: &AppState, token: &str) -> ApiResult<Option<User>> {
+    let user = sqlx::query_as(
+        "SELECT u.id, u.username, u.password_hash, u.role, u.must_change_password, u.disabled, u.created_at
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > $2 AND NOT u.disabled",
+    )
+    .bind(hash_token(token))
+    .bind(state.clock.now())
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(user)
 }
 
 /// A signed-in user who has no pending password change.
@@ -285,6 +293,8 @@ pub async fn login(
     .bind(now + Duration::days(SESSION_DAYS))
     .execute(&state.db)
     .await?;
+    // The client that was signed out loses its push connection too.
+    state.hub.close(user.id);
     Ok(Json(LoginResponse {
         token,
         user: user.info(),
@@ -296,6 +306,7 @@ pub async fn logout(State(state): State<AppState>, session: Session) -> ApiResul
         .bind(&session.token_hash)
         .execute(&state.db)
         .await?;
+    state.hub.close(session.user.id);
     Ok(StatusCode::NO_CONTENT)
 }
 

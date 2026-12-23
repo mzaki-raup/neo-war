@@ -78,15 +78,15 @@ impl Placing {
 
 #[derive(Resource, Default)]
 pub struct Island {
-    config: Option<GameConfig>,
+    pub(crate) config: Option<GameConfig>,
     config_version: i32,
-    state: Option<PlayerState>,
+    pub(crate) state: Option<PlayerState>,
     /// The server's clock when the state arrived, and this program's clock
     /// (seconds since start) at that moment.
     server_time: DateTime<Utc>,
     synced_at: f64,
     /// This program's clock now, updated every frame.
-    clock: f64,
+    pub(crate) clock: f64,
     /// When the state was last fetched because a timer ran out.
     timer_fetch_at: f64,
 
@@ -95,7 +95,11 @@ pub struct Island {
     /// A command the panels asked for, sent as soon as nothing is in flight.
     outbox: Option<Command>,
     /// Config or state must be fetched again.
-    reload: bool,
+    pub(crate) reload: bool,
+    /// The state changed on the server (a march came home): fetch it again.
+    pub(crate) refetch: bool,
+    /// The world map is on the screen instead of the island.
+    pub(crate) show_world: bool,
     /// The first load failed; wait for the player to ask again.
     pub load_failed: bool,
 
@@ -111,10 +115,10 @@ pub struct Island {
     target: Option<usize>,
     picked: Vec<UnitId>,
     /// The last fight, shown until dismissed.
-    battle: Option<Battle>,
+    pub(crate) battle: Option<Battle>,
 
     /// The sprites no longer match `state`.
-    stale: bool,
+    pub(crate) stale: bool,
     /// The last refusal or error, shown on the screen.
     pub message: Option<String>,
     /// What is under the cursor.
@@ -124,17 +128,17 @@ pub struct Island {
 }
 
 impl Island {
-    fn loaded(&self) -> Option<(&PlayerState, &GameConfig)> {
+    pub(crate) fn loaded(&self) -> Option<(&PlayerState, &GameConfig)> {
         Some((self.state.as_ref()?, self.config.as_ref()?))
     }
 
     /// The server's time now, as well as this program can tell.
-    fn now(&self) -> DateTime<Utc> {
+    pub(crate) fn now(&self) -> DateTime<Utc> {
         let elapsed = ((self.clock - self.synced_at) * 1000.0) as i64;
         self.server_time + chrono::Duration::milliseconds(elapsed)
     }
 
-    fn accept(&mut self, response: StateResponse) {
+    pub(crate) fn accept(&mut self, response: StateResponse) {
         if response.config_version != self.config_version {
             self.reload = true;
         }
@@ -211,6 +215,11 @@ fn follow_session(session: Res<Session>, mut island: ResMut<Island>, time: Res<T
         island.pending = Some(Mutex::new(neowar_net::spawn(async move {
             Loaded::State(client.send_command(&command).await.map(Box::new))
         })));
+    } else if island.refetch {
+        island.refetch = false;
+        island.pending = Some(Mutex::new(neowar_net::spawn(async move {
+            Loaded::State(client.get_state().await.map(Box::new))
+        })));
     } else if island
         .state
         .as_ref()
@@ -286,7 +295,7 @@ fn move_camera(
 }
 
 /// Where the cursor is in world coordinates, if it is over the window.
-fn cursor_world(
+pub(crate) fn cursor_world(
     window: &Window,
     camera: &Camera,
     camera_transform: &GlobalTransform,
@@ -296,13 +305,15 @@ fn cursor_world(
         .ok()
 }
 
-fn describe(config: &GameConfig, branch: Branch, level: u8) -> String {
+pub(crate) fn describe(config: &GameConfig, branch: Branch, level: u8) -> String {
     format!("{} (Lv {level})", config.units.name(branch, level))
 }
 
-/// The strongest units on the grid, as many as one force may hold.
-fn strongest(state: &PlayerState, config: &GameConfig) -> Vec<UnitId> {
-    let mut units: Vec<_> = state.units.iter().collect();
+/// The strongest units on the grid that are not away on a march, as many
+/// as one force may hold.
+pub(crate) fn strongest(state: &PlayerState, config: &GameConfig) -> Vec<UnitId> {
+    let idle = state.units.iter().filter(|unit| unit.march.is_none());
+    let mut units: Vec<_> = idle.collect();
     units.sort_by_key(|unit| std::cmp::Reverse(unit.level));
     units.truncate(state.force_size(config));
     units.iter().map(|unit| unit.id).collect()
@@ -318,6 +329,10 @@ fn pointer(
     mut sprites: Query<(&UnitSprite, &mut Transform)>,
 ) {
     let island = &mut *island;
+    if island.show_world {
+        island.drag = None;
+        return;
+    }
     let Some((state, config)) = island.state.as_ref().zip(island.config.as_ref()) else {
         return;
     };
@@ -333,7 +348,12 @@ fn pointer(
         }),
         (Some(unit), _) => {
             let elite = if unit.special { "Elite " } else { "" };
-            Some(elite.to_owned() + &describe(config, unit.branch, unit.level))
+            let away = if unit.march.is_some() {
+                ": away on a march"
+            } else {
+                ""
+            };
+            Some(elite.to_owned() + &describe(config, unit.branch, unit.level) + away)
         }
         (_, Some((_, camp))) if camp.respawn_at.is_none() => {
             Some(format!("Bandit camp (Lv {}): click to attack", camp.level))
@@ -404,7 +424,7 @@ fn pointer(
     island.request(command);
 }
 
-fn branch_color(branch: Branch) -> Color {
+pub(crate) fn branch_color(branch: Branch) -> Color {
     match branch {
         Branch::Army => Color::srgb(0.25, 0.5, 0.25),
         Branch::Navy => Color::srgb(0.2, 0.35, 0.65),
@@ -425,6 +445,9 @@ fn redraw(
     for entity in &sprites {
         commands.entity(entity).despawn();
     }
+    if island.show_world {
+        return;
+    }
     let Some(state) = &island.state else { return };
     let size = state.grid_size;
     // Things nearer the viewer (larger x + y) are drawn on top.
@@ -433,7 +456,14 @@ fn redraw(
         commands.spawn((
             IslandSprite,
             UnitSprite(unit.id),
-            Sprite::from_color(branch_color(unit.branch), Vec2::new(30.0, 26.0)),
+            // A unit away on a march keeps its tile, greyed out.
+            Sprite::from_color(
+                match unit.march {
+                    Some(_) => Color::srgb(0.3, 0.32, 0.3),
+                    None => branch_color(unit.branch),
+                },
+                Vec2::new(30.0, 26.0),
+            ),
             Transform::from_translation(
                 iso::tile_center(unit.x, unit.y, size).extend(depth(unit.x, unit.y)),
             ),
@@ -522,6 +552,9 @@ fn draw_grid(
     camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
     mut gizmos: Gizmos,
 ) {
+    if island.show_world {
+        return;
+    }
     let Some((state, config)) = island.loaded() else {
         return;
     };
@@ -614,7 +647,7 @@ fn draw_grid(
 
 // --- Panels (drawn by the egui pass in `main.rs`) ------------------------------
 
-fn stack_line(config: &GameConfig, stack: &Stack, alive: u32) -> String {
+pub(crate) fn stack_line(config: &GameConfig, stack: &Stack, alive: u32) -> String {
     format!(
         "{} × {}{}",
         alive,
@@ -731,7 +764,7 @@ fn free_area(state: &PlayerState, size: u8) -> Option<(u8, u8)> {
         .find(|(x, y)| state.area_free(*x, *y, size, None))
 }
 
-fn countdown(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
+pub(crate) fn countdown(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let seconds = (until - now).num_seconds().max(0);
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
@@ -1352,10 +1385,12 @@ fn hero_list(
 /// The fight, round by round, and what it left behind.
 fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle) {
     let report = &battle.report;
-    ui.label(format!(
-        "Against a bandit camp of level {}.",
-        battle.camp_level
-    ));
+    let (camp, enemy) = if battle.pirates {
+        ("a pirate camp on the world map", "Pirates")
+    } else {
+        ("a bandit camp", "Bandits")
+    };
+    ui.label(format!("Against {camp} of level {}.", battle.camp_level));
     egui::ScrollArea::vertical()
         .max_height(260.0)
         .show(ui, |ui| {
@@ -1378,7 +1413,7 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle) {
                     standing(&report.attacker, &round.attacker_alive)
                 ));
                 ui.label(format!(
-                    "Bandits: {}",
+                    "{enemy}: {}",
                     standing(&report.defender, &round.defender_alive)
                 ));
             }

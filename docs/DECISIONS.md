@@ -236,7 +236,7 @@ There are no marches before M6.
 attacks; every hero's training bonus applies at base. The first hero hired
 leads by default.
 
-**Consequences.** To be revisited in M6 (FEAT-0008).
+**Consequences.** Revisited in M6: see ADR-026.
 
 ---
 
@@ -273,7 +273,7 @@ never destroyed. The loser gets a shield.
 
 ## ADR-020 · Marches are rows driven by a server loop
 
-**Status:** Proposed · **Milestone:** M6
+**Status:** Implemented M6 (rows and loop) · the WebSocket hub follows in FEAT-0006
 
 **Context.** A march is seen by other players and must arrive on time across
 a server restart; lazy settling (ADR-004) cannot do that.
@@ -282,5 +282,114 @@ a server restart; lazy settling (ADR-004) cannot do that.
 arrival time, a loop that picks up due rows with `SKIP LOCKED`, and a
 WebSocket hub that pushes events to the players who can see them.
 
-**Consequences.** The first background work in the server. To be confirmed
-when M6 is planned.
+**Consequences.** The first background work in the server. As built: a
+march's event is dated at the moment it was due, not when the loop got to
+it, so downtime delays nothing that follows. Locks are taken in one order —
+march row, owner's player row, world object — by the loop and by recall
+alike. The tests run a pass by hand; only the real server starts the timers.
+
+---
+
+## ADR-021 · Another player's march is shown only as the point where it is
+
+**Status:** Implemented M6 · interim
+
+**Context.** A march moves in a straight line, so its two ends tell where an
+island and its target are. Either may lie in the viewer's fog, and the exit
+check of M6 forbids sending anything outside the visible area.
+
+**Decision.** The owner gets the whole march (ends, times, mission, cargo).
+Anyone else who can see it gets its current position only, with no mission,
+target or cargo; it moves when the view is fetched again.
+
+**Consequences.** A foreign march cannot be animated between fetches. To be
+revisited in M7, where an incoming raid has to be shown.
+
+---
+
+## ADR-022 · A march's units stay in the island; the march row is deleted when it is home
+
+**Status:** Implemented M6 · departs from the table in `docs/ARCHITECTURE.md` §4
+
+**Context.** The architecture gave `marches` a `force` column and `world_objects`
+a `data` JSON column.
+
+**Decision.** Units on a march stay in `PlayerState` with the march's id (the
+design says they stay on their tiles), so the row has no `force`. The row is
+deleted when the march is home rather than kept as `done`. `world_objects` has
+typed columns (`level`, `node`, `amount`, `occupied_by`) instead of JSON.
+The player gains XP at the fight; the loot is the march's cargo until it is
+home. A march that loses every unit ends where it fought.
+
+**Consequences.** Slots, casualties and carrying capacity are pure rules over
+one state. A raid in M7 reads the attacker's island for its force.
+
+---
+
+## ADR-023 · Islands are placed uniformly at random
+
+**Status:** Implemented M6 · interim
+
+**Decision.** A new island goes on a random free cell at least
+`island_spacing` from every other island. Nothing pulls players together.
+
+**Consequences.** On a 256×256 map with a view of 8 cells, a handful of
+players will almost never see each other. M7 (raids) needs them closer:
+place new islands near existing ones, or shrink the map.
+
+---
+
+## ADR-024 · A march can also be recalled while it gathers
+
+**Status:** Implemented M6 · extends the design
+
+**Context.** The design allows a recall only on the way out; the ledger item
+asked for a recalled gatherer to bring what it had.
+
+**Decision.** Recalling a gathering march ends the gathering at that moment:
+it leaves with what it gathered so far and the field is free again. A
+returning march cannot be recalled.
+
+---
+
+## ADR-025 · A push event is a name, with no data
+
+**Status:** Implemented M6 · narrows the architecture
+
+**Context.** The architecture listed events that described what changed
+(`MarchUpdated`, `WorldObjectChanged`). Each would have been a second place
+where the fog must be applied, and a second shape of the same data to keep
+equal to the view route.
+
+**Decision.** There are four events — `state_changed`, `world_changed`,
+`battle_report`, `config_changed` — and none carries anything. The client
+answers one by fetching the route it already uses. `world_changed` is sent
+only to connected players whose sight contains the place. `neowar-net`
+gains the `ewebsock` crate for the connection, on the desktop and in the
+browser.
+
+**Consequences.** The fog is enforced in one function. A burst of changes
+costs a fetch each; the client fetches the view at most once at a time, and
+also every five seconds while the map is open, so a lost event heals itself.
+`ewebsock` is built without TLS: a desktop client cannot open `wss://` until
+its `tls` feature is turned on, which belongs to deployment (FEAT-0010). A
+browser is not affected.
+
+---
+
+## ADR-026 · A march may take one hero; the leader stays
+
+**Status:** Implemented M6 · settles ADR-016 · the owner was offered three
+options on 2026-12-23 and did not pick, so the recommended one stands
+
+**Context.** The design assigns a hero to a march or stations it at base.
+M5 had one leader for every island attack.
+
+**Decision.** A march order may name one hero who is not already away. That
+hero's bonuses apply to the march's fight and speed, the hero gains the XP
+of a won fight, and is free again when the march is home. A march without a
+hero gets no hero bonus. The M5 leader still leads attacks on the island's
+own bandit camps, unless out on a march.
+
+**Consequences.** Every hero's training bonus still applies while the hero
+is away, as in M5; whether an absent hero should train is left for M8.

@@ -1,0 +1,954 @@
+mod common;
+
+use std::collections::BTreeSet;
+
+use chrono::Duration;
+use common::*;
+use neowar_net::Client;
+use neowar_server::clock::Clock;
+use neowar_server::world::{populate, run_due};
+use neowar_shared::config::{Branch, BuildingKind, GameConfig, Stack};
+use neowar_shared::protocol::{Role, SaveConfigRequest};
+use neowar_shared::state::{Building, PlayerState, Resources, UnitId};
+use neowar_shared::world::{
+    Cell, MarchState, Mission, ObjectKind, Point, StartMarch, WorldView, distance,
+};
+
+/// A new player. With `hq`, an HQ of that level stands on their island, as
+/// if they had built it: marches need one.
+async fn player(app: &TestApp, admin: &Client, name: &str, hq: u8) -> (i64, Client) {
+    let (info, client) = app.user(admin, name, Role::Player).await;
+    let mut state = client.get_state().await.unwrap().state;
+    if hq > 0 {
+        state.buildings.push(Building {
+            id: 0,
+            kind: BuildingKind::Hq,
+            level: hq,
+            size: 2,
+            x: 0,
+            y: 3,
+            busy_until: None,
+        });
+        state.next_building_id = 1;
+        let stored = serde_json::to_value(&state).unwrap();
+        sqlx::query("UPDATE players SET state = $1 WHERE user_id = $2")
+            .bind(stored)
+            .bind(info.id)
+            .execute(&app.db)
+            .await
+            .unwrap();
+    }
+    (info.id, client)
+}
+
+/// Saves a config in which a level 1 pirate camp is a single army unit, so
+/// that who wins does not depend on luck.
+async fn weak_pirates(admin: &Client) -> GameConfig {
+    let mut config = GameConfig::default();
+    config.world.pirates[0].force = vec![Stack {
+        branch: Branch::Army,
+        level: 1,
+        special: false,
+        count: 1,
+    }];
+    let request = SaveConfigRequest {
+        base_version: 1,
+        config: config.clone(),
+    };
+    admin.save_config(&request).await.unwrap();
+    config
+}
+
+fn offset(from: Cell, x: i32, y: i32) -> Cell {
+    Cell {
+        x: from.x + x,
+        y: from.y + y,
+    }
+}
+
+/// Puts a pirate camp on a cell, replacing what was there.
+async fn put_pirates(app: &TestApp, cell: Cell, level: i16) {
+    clear(app, cell).await;
+    sqlx::query("INSERT INTO world_objects (kind, x, y, level) VALUES ('pirates', $1, $2, $3)")
+        .bind(cell.x)
+        .bind(cell.y)
+        .bind(level)
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+/// Puts a gold node on a cell, replacing what was there.
+async fn put_gold(app: &TestApp, cell: Cell, amount: i64) {
+    clear(app, cell).await;
+    sqlx::query(
+        "INSERT INTO world_objects (kind, x, y, node, amount) VALUES ('node', $1, $2, 'gold', $3)",
+    )
+    .bind(cell.x)
+    .bind(cell.y)
+    .bind(amount)
+    .execute(&app.db)
+    .await
+    .unwrap();
+}
+
+/// Empties a cell of anything but an island.
+async fn clear(app: &TestApp, cell: Cell) {
+    sqlx::query("DELETE FROM world_objects WHERE x = $1 AND y = $2 AND kind <> 'island'")
+        .bind(cell.x)
+        .bind(cell.y)
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+/// Moves a player's island, replacing what was on the cell.
+async fn move_island(app: &TestApp, user: i64, cell: Cell) {
+    clear(app, cell).await;
+    for table in [
+        "world_objects SET x = $1, y = $2 WHERE owner_id",
+        "players SET world_x = $1, world_y = $2 WHERE user_id",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} = $3")))
+            .bind(cell.x)
+            .bind(cell.y)
+            .bind(user)
+            .execute(&app.db)
+            .await
+            .unwrap();
+    }
+}
+
+fn first_units(state: &PlayerState, count: usize) -> Vec<UnitId> {
+    state.units.iter().take(count).map(|unit| unit.id).collect()
+}
+
+async fn march(player: &Client, mission: Mission, target: Cell, count: usize) -> PlayerState {
+    let state = player.get_state().await.unwrap().state;
+    let order = StartMarch {
+        mission,
+        target,
+        units: first_units(&state, count),
+        hero: None,
+    };
+    player.start_march(&order).await.unwrap().state
+}
+
+async fn count(app: &TestApp, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
+}
+
+/// Every object in the database within `radius` of one of the `discs`.
+async fn objects_within(app: &TestApp, discs: &[(Point, f64)]) -> BTreeSet<i64> {
+    let rows: Vec<(i64, i32, i32)> = sqlx::query_as("SELECT id, x, y FROM world_objects")
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+    let inside = |&(_, x, y): &(i64, i32, i32)| {
+        let cell = (f64::from(x), f64::from(y));
+        discs
+            .iter()
+            .any(|(centre, radius)| distance(*centre, cell) <= *radius)
+    };
+    rows.iter()
+        .filter(|row| inside(row))
+        .map(|row| row.0)
+        .collect()
+}
+
+fn ids(view: &WorldView) -> BTreeSet<i64> {
+    view.objects.iter().map(|object| object.id).collect()
+}
+
+// --- Placement ---------------------------------------------------------------
+
+#[tokio::test]
+async fn a_new_player_gets_an_island_on_the_map_and_keeps_it() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let mut homes = Vec::new();
+    for name in ["alice", "bob", "carol"] {
+        let (_, client) = player(&app, &admin, name, 0).await;
+        let view = client.world_view().await.unwrap();
+        assert!((0..256).contains(&view.home.x) && (0..256).contains(&view.home.y));
+        assert_eq!(view.radius, 8.0);
+        let own = view.objects.iter().find(|object| object.cell == view.home);
+        let expected = ObjectKind::Island {
+            owner: name.into(),
+            own: true,
+        };
+        assert_eq!(own.unwrap().kind, expected);
+        // Loading again does not move it.
+        client.get_state().await.unwrap();
+        assert_eq!(client.world_view().await.unwrap().home, view.home);
+        homes.push(view.home);
+    }
+    for (index, home) in homes.iter().enumerate() {
+        for other in &homes[..index] {
+            assert!(distance(home.point(), other.point()) >= 6.0);
+        }
+    }
+    assert_eq!(count(&app, "SELECT count(*) FROM world_objects").await, 3);
+}
+
+#[tokio::test]
+async fn a_player_from_before_the_map_is_placed_at_the_next_load() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (id, client) = player(&app, &admin, "alice", 0).await;
+    sqlx::query("DELETE FROM world_objects")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE players SET world_x = NULL, world_y = NULL WHERE user_id = $1")
+        .bind(id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    client.get_state().await.unwrap();
+    let view = client.world_view().await.unwrap();
+    assert_eq!(view.objects.len(), 1);
+    assert_eq!(view.objects[0].cell, view.home);
+}
+
+#[tokio::test]
+async fn a_full_world_refuses_a_new_island_cleanly() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    sqlx::query(
+        "INSERT INTO world_objects (kind, x, y, level)
+         SELECT 'pirates', x, y, 1 FROM generate_series(0, 255) x, generate_series(0, 255) y",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    let (_, client) = app.user(&admin, "alice", Role::Player).await;
+    assert_api_error(client.get_state().await, 503, "world_full");
+    assert_api_error(client.world_view().await, 503, "world_full");
+    // Nothing half-made is left behind.
+    assert_eq!(count(&app, "SELECT count(*) FROM players").await, 0);
+}
+
+// --- Populator ---------------------------------------------------------------
+
+#[tokio::test]
+async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let mut config = GameConfig::default();
+    config.world.pirate_camps = 40;
+    for node in &mut config.world.nodes {
+        node.count = 6;
+    }
+    let request = SaveConfigRequest {
+        base_version: 1,
+        config,
+    };
+    admin.save_config(&request).await.unwrap();
+    // An island is in the way of nothing and is never counted.
+    player(&app, &admin, "alice", 0).await;
+
+    let pirates = "SELECT count(*) FROM world_objects WHERE kind = 'pirates'";
+    let nodes = "SELECT count(*) FROM world_objects WHERE kind = 'node'";
+    assert_eq!(populate(&app.state).await.unwrap(), 70);
+    assert_eq!(
+        (count(&app, pirates).await, count(&app, nodes).await),
+        (40, 30)
+    );
+    assert_eq!(populate(&app.state).await.unwrap(), 0);
+
+    sqlx::query(
+        "DELETE FROM world_objects WHERE id IN
+         (SELECT id FROM world_objects WHERE kind = 'pirates' LIMIT 3)",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "DELETE FROM world_objects WHERE id IN
+         (SELECT id FROM world_objects WHERE node = 'gems' LIMIT 2)",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(populate(&app.state).await.unwrap(), 5);
+    assert_eq!(
+        (count(&app, pirates).await, count(&app, nodes).await),
+        (40, 30)
+    );
+    let gems =
+        "SELECT count(*) FROM world_objects WHERE node = 'gems' AND amount BETWEEN 10 AND 30";
+    assert_eq!(count(&app, gems).await, 6);
+    assert_eq!(count(&app, "SELECT count(*) FROM world_objects").await, 71);
+}
+
+// --- Fog ---------------------------------------------------------------------
+
+/// The exit check: whatever a player asks for, and wherever their march is,
+/// they are sent exactly the objects inside their sight and none outside it.
+#[tokio::test]
+async fn a_player_is_never_sent_anything_outside_their_sight() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    assert_eq!(populate(&app.state).await.unwrap(), 2160);
+
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let (bob_id, bob) = player(&app, &admin, "bob", 0).await;
+    let (_, carol) = player(&app, &admin, "carol", 0).await;
+    let (dave_id, dave) = player(&app, &admin, "dave", 0).await;
+    let home = alice.world_view().await.unwrap().home;
+    // Dave lives far from all of this.
+    let away = |from: i32| if from < 128 { from + 100 } else { from - 100 };
+    let far = Cell {
+        x: away(home.x),
+        y: away(home.y),
+    };
+    move_island(&app, dave_id, far).await;
+    // Bob lives 14 cells east of Alice: neither sees the other's island.
+    move_island(&app, bob_id, offset(home, 14, 0)).await;
+    let camp = offset(home, 8, 0);
+    put_pirates(&app, camp, 1).await;
+
+    // Standing still: each player gets the disc around their island.
+    let mut seen = 0;
+    for client in [&alice, &bob, &carol, &dave] {
+        let view = client.world_view().await.unwrap();
+        let sight = view.sight(app.clock.now());
+        assert!(
+            view.objects
+                .iter()
+                .all(|object| sight.sees(object.cell.point()))
+        );
+        let expected = objects_within(&app, &[(view.home.point(), 8.0)]).await;
+        assert_eq!(ids(&view), expected);
+        assert!(view.marches.is_empty());
+        seen += view.objects.len();
+    }
+    assert!(
+        seen > 4,
+        "the views held nothing but the islands themselves"
+    );
+
+    // A target in the fog is refused exactly like an empty cell.
+    let order = |target| StartMarch {
+        mission: Mission::AttackPirates,
+        target,
+        units: vec![1],
+        hero: None,
+    };
+    assert_eq!(dave.world_view().await.unwrap().home, far);
+    assert_api_error(dave.start_march(&order(camp)).await, 422, "no_target");
+    let empty = offset(far, 1, 0);
+    clear(&app, empty).await;
+    assert_api_error(dave.start_march(&order(empty)).await, 422, "no_target");
+
+    // Alice marches east for 480 seconds; her sight moves with the march.
+    march(&alice, Mission::AttackPirates, camp, 10).await;
+    for step in 0..=8 {
+        let here = (f64::from(home.x) + f64::from(step), f64::from(home.y));
+        let view = alice.world_view().await.unwrap();
+        let expected = objects_within(&app, &[(home.point(), 8.0), (here, 2.0)]).await;
+        assert_eq!(ids(&view), expected, "step {step}");
+        let own = &view.marches[0];
+        assert_eq!(own.position(app.clock.now()), here);
+
+        // Bob sees the march only once it is within 8 cells of his island,
+        // and then only where it is: not where it came from or is going.
+        let view = bob.world_view().await.unwrap();
+        let bob_home = view.home.point();
+        assert_eq!(ids(&view), objects_within(&app, &[(bob_home, 8.0)]).await);
+        if distance(bob_home, here) <= 8.0 {
+            let foreign = &view.marches[0];
+            assert_eq!((foreign.from, foreign.to), (here, here));
+            assert_eq!((foreign.owner.as_str(), foreign.own), ("alice", None));
+            let json = serde_json::to_string(&view).unwrap();
+            assert!(!json.contains(&format!("\"x\":{},\"y\":{}", home.x, home.y)));
+        } else {
+            assert!(view.marches.is_empty(), "step {step}");
+        }
+        app.clock.advance(Duration::seconds(60));
+    }
+}
+
+// --- Marches -----------------------------------------------------------------
+
+/// The exit check: a march sent before a server restart still arrives on
+/// time after it.
+#[tokio::test]
+async fn a_march_sent_before_a_restart_arrives_on_time_after_it() {
+    let mut app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let config = weak_pirates(&admin).await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    // Five cells away: 300 seconds for an army.
+    let camp = offset(home, 3, 4);
+    put_pirates(&app, camp, 1).await;
+
+    let sent = app.clock.now();
+    let state = march(&alice, Mission::AttackPirates, camp, 10).await;
+    assert_eq!(
+        state
+            .units
+            .iter()
+            .filter(|unit| unit.march.is_some())
+            .count(),
+        10
+    );
+    let view = alice.world_view().await.unwrap();
+    assert_eq!(view.marches[0].arrives_at, sent + Duration::seconds(300));
+    assert_eq!(view.marches[0].state, MarchState::Outbound);
+
+    app.restart().await;
+    app.clock.advance(Duration::seconds(299));
+    assert_eq!(run_due(&app.state).await.unwrap(), 0);
+
+    // It arrives, wins, and turns for home with the loot.
+    app.clock.advance(Duration::seconds(1));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let alice = app.login("alice", PASSWORD).await;
+    let reports = alice.get_reports().await.unwrap();
+    assert_eq!(reports.len(), 1);
+    let battle = &reports[0].battle;
+    assert!(battle.pirates && battle.report.attacker_won);
+    assert_eq!(battle.report.replay(&config), battle.report);
+    assert_eq!(reports[0].created_at, sent + Duration::seconds(300));
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM world_objects WHERE kind = 'pirates'"
+        )
+        .await,
+        0
+    );
+
+    let view = alice.world_view().await.unwrap();
+    let own = view.marches[0].own.unwrap();
+    assert_eq!(view.marches[0].state, MarchState::Returning);
+    assert_eq!(view.marches[0].arrives_at, sent + Duration::seconds(600));
+    assert_eq!(own.cargo, battle.loot);
+    // The loot is not the player's until the march is home.
+    let state = alice.get_state().await.unwrap().state;
+    assert_eq!(state.resources, Resources::default());
+    assert_eq!(state.xp, battle.xp);
+
+    app.clock.advance(Duration::seconds(300));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let state = alice.get_state().await.unwrap().state;
+    assert_eq!(state.resources, battle.loot);
+    assert!(state.marches.is_empty());
+    assert!(state.units.iter().all(|unit| unit.march.is_none()));
+    assert!(alice.world_view().await.unwrap().marches.is_empty());
+}
+
+#[tokio::test]
+async fn a_server_that_was_down_resolves_what_it_missed_in_order_and_on_its_date() {
+    let mut app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    weak_pirates(&admin).await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_pirates(&app, offset(home, 3, 4), 1).await;
+    let sent = app.clock.now();
+    march(&alice, Mission::AttackPirates, offset(home, 3, 4), 10).await;
+
+    // Down for a day; the player signed out meanwhile.
+    alice.logout().await.unwrap();
+    app.clock.advance(Duration::days(1));
+    app.restart().await;
+    assert_eq!(run_due(&app.state).await.unwrap(), 2);
+
+    let alice = app.login("alice", PASSWORD).await;
+    let reports = alice.get_reports().await.unwrap();
+    assert_eq!(reports[0].created_at, sent + Duration::seconds(300));
+    let state = alice.get_state().await.unwrap().state;
+    assert_eq!(state.resources, reports[0].battle.loot);
+    assert!(state.marches.is_empty());
+}
+
+#[tokio::test]
+async fn two_loops_running_at_once_resolve_each_march_once() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    weak_pirates(&admin).await;
+    let mut players = Vec::new();
+    for name in ["alice", "bob", "carol"] {
+        let (_, client) = player(&app, &admin, name, 1).await;
+        let home = client.world_view().await.unwrap().home;
+        put_pirates(&app, offset(home, 3, 4), 1).await;
+        march(&client, Mission::AttackPirates, offset(home, 3, 4), 10).await;
+        players.push(client);
+    }
+    app.clock.advance(Duration::days(1));
+
+    // Each march has two events due: the fight and the arrival home.
+    let other = app.state.clone();
+    let (first, second) = tokio::join!(run_due(&app.state), run_due(&other));
+    let mut resolved = first.unwrap() + second.unwrap();
+    // A march one loop held was skipped by the other; a later pass gets it.
+    resolved += run_due(&app.state).await.unwrap();
+    assert_eq!(resolved, 6);
+    assert_eq!(count(&app, "SELECT count(*) FROM battle_reports").await, 3);
+    assert_eq!(count(&app, "SELECT count(*) FROM marches").await, 0);
+    for client in &players {
+        let reports = client.get_reports().await.unwrap();
+        assert_eq!(reports.len(), 1);
+        let state = client.get_state().await.unwrap().state;
+        assert_eq!(state.resources, reports[0].battle.loot);
+    }
+}
+
+#[tokio::test]
+async fn a_march_needs_a_slot_a_target_in_sight_and_the_right_mission() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let (_, bob) = player(&app, &admin, "bob", 0).await;
+    let home = alice.world_view().await.unwrap().home;
+    let (camp, gold) = (offset(home, 3, 4), offset(home, -3, 4));
+    put_pirates(&app, camp, 1).await;
+    put_gold(&app, gold, 5_000).await;
+    let order = |mission, target, units: &[UnitId]| StartMarch {
+        mission,
+        target,
+        units: units.to_vec(),
+        hero: None,
+    };
+    let attack = Mission::AttackPirates;
+
+    // No HQ, no marches: Bob sits next to the camp but may not go.
+    let bob_home = bob.world_view().await.unwrap().home;
+    put_pirates(&app, offset(bob_home, 1, 0), 1).await;
+    let refused = bob
+        .start_march(&order(attack, offset(bob_home, 1, 0), &[1]))
+        .await;
+    assert_api_error(refused, 422, "no_march_slot");
+
+    let wrong = [
+        order(Mission::Gather, camp, &[1]),
+        order(attack, gold, &[1]),
+        order(attack, home, &[1]),
+        order(attack, offset(home, 1, 1), &[1]),
+    ];
+    for order in wrong {
+        assert_api_error(alice.start_march(&order).await, 422, "no_target");
+    }
+    assert_api_error(
+        alice.start_march(&order(attack, camp, &[])).await,
+        422,
+        "no_units_picked",
+    );
+    assert_api_error(
+        alice.start_march(&order(attack, camp, &[999])).await,
+        422,
+        "unit_not_found",
+    );
+    assert_eq!(count(&app, "SELECT count(*) FROM marches").await, 0);
+
+    alice
+        .start_march(&order(attack, camp, &[1, 2]))
+        .await
+        .unwrap();
+    // HQ level 1 has one slot, and the units away cannot do anything else.
+    assert_api_error(
+        alice.start_march(&order(Mission::Gather, gold, &[3])).await,
+        422,
+        "no_march_slot",
+    );
+    let merge = neowar_shared::rules::Command::Merge { from: 1, to: 3 };
+    assert_api_error(alice.send_command(&merge).await, 422, "unit_away");
+}
+
+#[tokio::test]
+async fn a_march_that_loses_everyone_ends_where_it_fought() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_pirates(&app, offset(home, 3, 4), 10).await;
+    march(&alice, Mission::AttackPirates, offset(home, 3, 4), 10).await;
+
+    app.clock.advance(Duration::seconds(300));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let reports = alice.get_reports().await.unwrap();
+    let battle = &reports[0].battle;
+    assert!(!battle.report.attacker_won);
+    assert_eq!((battle.wounded, battle.dead), (7, 3));
+    // The camp stands, the wounded are in the hospital, and no march is left.
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM world_objects WHERE kind = 'pirates'"
+        )
+        .await,
+        1
+    );
+    let state = alice.get_state().await.unwrap().state;
+    assert_eq!((state.units.len(), state.wounded.len()), (6, 7));
+    assert!(state.marches.is_empty());
+    assert!(alice.world_view().await.unwrap().marches.is_empty());
+}
+
+#[tokio::test]
+async fn a_recalled_march_turns_around_where_it_is() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let (_, bob) = player(&app, &admin, "bob", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_pirates(&app, offset(home, 3, 4), 1).await;
+    march(&alice, Mission::AttackPirates, offset(home, 3, 4), 10).await;
+    let id = alice.world_view().await.unwrap().marches[0].id;
+
+    // Nobody else can recall it, and a march that does not exist is the same.
+    assert_api_error(bob.recall_march(id).await, 404, "march_not_found");
+    assert_api_error(alice.recall_march(id + 100).await, 404, "march_not_found");
+
+    app.clock.advance(Duration::seconds(120));
+    let now = app.clock.now();
+    let recalled = alice.recall_march(id).await.unwrap();
+    assert_eq!(recalled.state, MarchState::Returning);
+    let turned = (f64::from(home.x) + 1.2, f64::from(home.y) + 1.6);
+    assert!(distance(recalled.from, turned) < 1e-9);
+    assert_eq!(
+        (recalled.to, recalled.arrives_at),
+        (home.point(), now + Duration::seconds(120))
+    );
+    assert_api_error(alice.recall_march(id).await, 422, "march_returning");
+
+    app.clock.advance(Duration::seconds(120));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let state = alice.get_state().await.unwrap().state;
+    assert!(state.marches.is_empty() && state.units.iter().all(|unit| unit.march.is_none()));
+    // It never fought.
+    assert_eq!(count(&app, "SELECT count(*) FROM battle_reports").await, 0);
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM world_objects WHERE kind = 'pirates'"
+        )
+        .await,
+        1
+    );
+    assert_api_error(alice.recall_march(id).await, 404, "march_not_found");
+}
+
+// --- Gathering ---------------------------------------------------------------
+
+#[tokio::test]
+async fn a_march_gathers_until_it_is_full_and_brings_it_home() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    let field = offset(home, 3, 4);
+    put_gold(&app, field, 5_000).await;
+    // Three level 1 units carry 600; a gold node gives 3600 an hour.
+    march(&alice, Mission::Gather, field, 3).await;
+    let node = |view: &WorldView| {
+        let object = view.objects.iter().find(|object| object.cell == field);
+        object.map(|object| object.kind.clone())
+    };
+    let gold = |amount, occupied| {
+        Some(ObjectKind::Node {
+            kind: neowar_shared::config::NodeKind::Gold,
+            amount,
+            occupied,
+        })
+    };
+
+    app.clock.advance(Duration::seconds(300));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let view = alice.world_view().await.unwrap();
+    assert_eq!(view.marches[0].state, MarchState::Gathering);
+    assert_eq!(
+        view.marches[0].arrives_at,
+        app.clock.now() + Duration::seconds(600)
+    );
+    assert_eq!(view.marches[0].position(app.clock.now()), field.point());
+    assert_eq!(node(&view), gold(5_000, true));
+
+    app.clock.advance(Duration::seconds(600));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let view = alice.world_view().await.unwrap();
+    assert_eq!(view.marches[0].state, MarchState::Returning);
+    assert_eq!(view.marches[0].own.unwrap().cargo.gold, 600);
+    assert_eq!(node(&view), gold(4_400, false));
+    assert_eq!(alice.get_state().await.unwrap().state.resources.gold, 0);
+
+    app.clock.advance(Duration::seconds(300));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let state = alice.get_state().await.unwrap().state;
+    assert_eq!(state.resources.gold, 600);
+    assert!(state.marches.is_empty());
+}
+
+#[tokio::test]
+async fn a_recalled_gatherer_brings_what_it_had() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_gold(&app, offset(home, 3, 4), 5_000).await;
+    march(&alice, Mission::Gather, offset(home, 3, 4), 3).await;
+    let id = alice.world_view().await.unwrap().marches[0].id;
+    app.clock.advance(Duration::seconds(300));
+    run_due(&app.state).await.unwrap();
+
+    app.clock.advance(Duration::seconds(200));
+    let recalled = alice.recall_march(id).await.unwrap();
+    assert_eq!(recalled.state, MarchState::Returning);
+    assert_eq!(recalled.own.unwrap().cargo.gold, 200);
+    assert_eq!(
+        recalled.arrives_at,
+        app.clock.now() + Duration::seconds(300)
+    );
+    let left = "SELECT amount FROM world_objects WHERE kind = 'node' AND occupied_by IS NULL";
+    assert_eq!(count(&app, left).await, 4_800);
+
+    app.clock.advance(Duration::seconds(300));
+    run_due(&app.state).await.unwrap();
+    assert_eq!(alice.get_state().await.unwrap().state.resources.gold, 200);
+}
+
+#[tokio::test]
+async fn a_node_is_gone_once_emptied_and_holds_one_march_at_a_time() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let (bob_id, bob) = player(&app, &admin, "bob", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    let field = offset(home, 3, 4);
+    // Bob lives the same distance from the field, on the other side.
+    move_island(&app, bob_id, offset(home, 6, 8)).await;
+    put_gold(&app, field, 100).await;
+
+    march(&alice, Mission::Gather, field, 3).await;
+    app.clock.advance(Duration::seconds(1));
+    march(&bob, Mission::Gather, field, 3).await;
+    app.clock.advance(Duration::seconds(300));
+    // Alice arrives first and starts gathering; Bob finds the node taken
+    // and turns for home with nothing.
+    assert_eq!(run_due(&app.state).await.unwrap(), 2);
+    let view = bob.world_view().await.unwrap();
+    assert_eq!(
+        view.marches.iter().find(|m| m.own.is_some()).unwrap().state,
+        MarchState::Returning
+    );
+    // A node in sight that is taken cannot be marched on.
+    let (_, carol) = player(&app, &admin, "carol", 1).await;
+    let carol_id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'carol'")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    move_island(&app, carol_id, offset(home, 3, 8)).await;
+    let order = StartMarch {
+        mission: Mission::Gather,
+        target: field,
+        units: vec![1],
+        hero: None,
+    };
+    assert_api_error(carol.start_march(&order).await, 422, "no_target");
+
+    // 100 gold at 3600 an hour is 100 seconds; then the node is gone.
+    app.clock.advance(Duration::seconds(100));
+    run_due(&app.state).await.unwrap();
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM world_objects WHERE kind = 'node'"
+        )
+        .await,
+        0
+    );
+    app.clock.advance(Duration::seconds(300));
+    run_due(&app.state).await.unwrap();
+    assert_eq!(alice.get_state().await.unwrap().state.resources.gold, 100);
+    assert_eq!(bob.get_state().await.unwrap().state.resources.gold, 0);
+    assert_eq!(count(&app, "SELECT count(*) FROM marches").await, 0);
+}
+
+#[tokio::test]
+async fn a_march_whose_units_are_gone_ends_instead_of_stopping_the_loop() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (id, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_gold(&app, offset(home, 3, 4), 5_000).await;
+    march(&alice, Mission::Gather, offset(home, 3, 4), 3).await;
+    app.clock.advance(Duration::seconds(300));
+    run_due(&app.state).await.unwrap();
+    let march_id = alice.world_view().await.unwrap().marches[0].id;
+
+    // The island is replaced, as an older build's would be: no unit is away.
+    let fresh = serde_json::to_value(PlayerState::new(&GameConfig::default())).unwrap();
+    sqlx::query("UPDATE players SET state = $1 WHERE user_id = $2")
+        .bind(fresh)
+        .bind(id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_api_error(alice.recall_march(march_id).await, 404, "march_not_found");
+
+    app.clock.advance(Duration::seconds(600));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    assert_eq!(count(&app, "SELECT count(*) FROM marches").await, 0);
+    let free = "SELECT count(*) FROM world_objects WHERE kind = 'node' AND occupied_by IS NULL";
+    assert_eq!(count(&app, free).await, 1);
+}
+
+// --- Push --------------------------------------------------------------------
+
+/// Everything the server pushed within the next moments.
+async fn pushed(events: &mut neowar_net::Events) -> Vec<neowar_net::Push> {
+    let mut seen = Vec::new();
+    for _ in 0..30 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        while let Some(push) = events.poll() {
+            seen.push(push);
+        }
+    }
+    seen
+}
+
+/// Waits until the server has closed the connection; nothing else may come
+/// from it first.
+async fn ended(events: &mut neowar_net::Events) {
+    for _ in 0..500 {
+        match events.poll() {
+            Some(neowar_net::Push::Closed) => return,
+            Some(other) => panic!("expected the connection to end, got {other:?}"),
+            None => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+        }
+    }
+    panic!("the push connection stayed open");
+}
+
+/// Opens push connections and waits until the server has registered them.
+async fn connected(app: &TestApp, clients: &[&Client]) -> Vec<neowar_net::Events> {
+    let before = app.state.hub.users().len();
+    let mut all: Vec<_> = clients.iter().map(|c| c.events().unwrap()).collect();
+    for _ in 0..500 {
+        for events in &mut all {
+            assert_eq!(events.poll(), None);
+        }
+        if app.state.hub.users().len() == before + clients.len() {
+            return all;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the push connections did not open");
+}
+
+/// The exit check, for push: an event reaches the players who can see what
+/// happened and nobody else.
+#[tokio::test]
+async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
+    use neowar_net::Push;
+    use neowar_shared::protocol::Event;
+
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    weak_pirates(&admin).await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let (bob_id, bob) = player(&app, &admin, "bob", 0).await;
+    let (dave_id, dave) = player(&app, &admin, "dave", 0).await;
+    let home = alice.world_view().await.unwrap().home;
+    // Bob sees the camp but not Alice's island; Dave sees neither.
+    let camp = offset(home, 8, 0);
+    move_island(&app, bob_id, offset(home, 14, 0)).await;
+    move_island(&app, dave_id, offset(home, 60, 60)).await;
+    put_pirates(&app, camp, 1).await;
+    let mut sockets = connected(&app, &[&alice, &bob, &dave]).await;
+
+    // The march leaves from a place only Alice sees, and she has the answer
+    // to her own request.
+    march(&alice, Mission::AttackPirates, camp, 10).await;
+    for events in &mut sockets {
+        assert_eq!(pushed(events).await, []);
+    }
+
+    // It fights at the camp: Alice is told everything, Bob that his view
+    // changed, Dave nothing.
+    app.clock.advance(Duration::seconds(480));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let told = [
+        Event::StateChanged,
+        Event::WorldChanged,
+        Event::BattleReport,
+    ];
+    assert_eq!(pushed(&mut sockets[0]).await, told.map(Push::Event));
+    assert_eq!(
+        pushed(&mut sockets[1]).await,
+        [Push::Event(Event::WorldChanged)]
+    );
+    assert_eq!(pushed(&mut sockets[2]).await, []);
+
+    // Home again: only Alice sees her island.
+    app.clock.advance(Duration::seconds(480));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+    let told = [Event::StateChanged, Event::WorldChanged];
+    assert_eq!(pushed(&mut sockets[0]).await, told.map(Push::Event));
+    assert_eq!(pushed(&mut sockets[1]).await, []);
+    assert_eq!(pushed(&mut sockets[2]).await, []);
+
+    // A new config is everybody's business.
+    let request = SaveConfigRequest {
+        base_version: 2,
+        config: GameConfig::default(),
+    };
+    admin.save_config(&request).await.unwrap();
+    for events in &mut sockets {
+        assert_eq!(pushed(events).await, [Push::Event(Event::ConfigChanged)]);
+    }
+}
+
+#[tokio::test]
+async fn a_push_connection_ends_with_its_session_and_needs_one_to_start() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (alice_id, alice) = player(&app, &admin, "alice", 0).await;
+    let (_, bob) = player(&app, &admin, "bob", 0).await;
+
+    // Without a session there is nothing to connect to.
+    let mut stranger = app.client.with_token("not-a-token").events().unwrap();
+    ended(&mut stranger).await;
+    assert!(app.state.hub.users().is_empty());
+    // Nor before the first password change.
+    app.create_user(&admin, "carol", Role::Player).await;
+    let mut carol = app.login("carol", TEMP_PASSWORD).await.events().unwrap();
+    ended(&mut carol).await;
+
+    // Signing in somewhere else replaces the session and closes its socket.
+    let mut sockets = connected(&app, &[&alice, &bob]).await;
+    let again = app.login("alice", PASSWORD).await;
+    ended(&mut sockets[0]).await;
+    assert_eq!(pushed(&mut sockets[1]).await, []);
+
+    // A second connection of one player closes the first.
+    let mut first = connected(&app, &[&again]).await.remove(0);
+    let before = app.state.hub.users().len();
+    let mut second = again.events().unwrap();
+    // (A connection sends its token when it is polled.)
+    assert_eq!(pushed(&mut second).await, []);
+    ended(&mut first).await;
+    assert_eq!(app.state.hub.users().len(), before);
+
+    // Signing out and being disabled end it too.
+    again.logout().await.unwrap();
+    ended(&mut second).await;
+    let disable = neowar_shared::protocol::UpdateUserRequest {
+        disabled: Some(true),
+        ..Default::default()
+    };
+    let bob_id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'bob'")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    admin.update_user(bob_id, &disable).await.unwrap();
+    ended(&mut sockets[1]).await;
+    assert!(app.state.hub.users().is_empty());
+    let _ = alice_id;
+}

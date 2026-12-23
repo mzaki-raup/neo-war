@@ -9,8 +9,8 @@ use crate::combat::{self, BattleReport};
 use crate::config::{Branch, BuildingKind, GameConfig, LootTable, Stack, TechEffect};
 use crate::rng::Rng;
 use crate::state::{
-    Building, BuildingId, Hero, PlayerState, Research, Resources, Training, Troop, Unit, UnitId,
-    Wounded,
+    Building, BuildingId, Hero, MarchId, PlayerState, Research, Resources, Training, Troop, Unit,
+    UnitId, Wounded,
 };
 
 /// One island action a player asks for.
@@ -49,6 +49,9 @@ pub enum Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleError {
     UnitNotFound,
+    UnitAway,
+    HeroAway,
+    NoMarchSlot,
     SameUnit,
     UnitsDiffer,
     LevelCapReached,
@@ -87,6 +90,9 @@ impl RuleError {
     pub fn code(self) -> &'static str {
         match self {
             RuleError::UnitNotFound => "unit_not_found",
+            RuleError::UnitAway => "unit_away",
+            RuleError::HeroAway => "hero_away",
+            RuleError::NoMarchSlot => "no_march_slot",
             RuleError::SameUnit => "same_unit",
             RuleError::UnitsDiffer => "units_differ",
             RuleError::LevelCapReached => "level_cap_reached",
@@ -126,6 +132,11 @@ impl std::fmt::Display for RuleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             RuleError::UnitNotFound => "That unit is not there any more.",
+            RuleError::UnitAway => "That unit is away on a march.",
+            RuleError::HeroAway => "That hero is away on a march.",
+            RuleError::NoMarchSlot => {
+                "All your marches are out. Build or upgrade the HQ to send more."
+            }
             RuleError::SameUnit => "A unit cannot be used twice.",
             RuleError::UnitsDiffer => "Only identical units of the same level can merge.",
             RuleError::LevelCapReached => "These units are already at the level cap.",
@@ -165,9 +176,13 @@ impl std::fmt::Display for RuleError {
 
 impl std::error::Error for RuleError {}
 
-/// What a fight against a bandit camp came to.
+/// What a fight against a bandit camp, or a pirate camp on the world map,
+/// came to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Battle {
+    /// Whether the camp was a pirate camp on the world map.
+    #[serde(default)]
+    pub pirates: bool,
     pub camp_level: u8,
     pub report: BattleReport,
     /// Nothing when the attack failed.
@@ -298,8 +313,8 @@ fn merge(
     if from == to {
         return Err(RuleError::SameUnit);
     }
-    let source = *state.unit(from).ok_or(RuleError::UnitNotFound)?;
-    let target = *state.unit(to).ok_or(RuleError::UnitNotFound)?;
+    let source = idle(state, from)?;
+    let target = idle(state, to)?;
     if (source.branch, source.level, source.special)
         != (target.branch, target.level, target.special)
     {
@@ -327,10 +342,17 @@ fn check_free(state: &PlayerState, x: u8, y: u8) -> Result<(), RuleError> {
     }
 }
 
-fn move_unit(state: &mut PlayerState, id: UnitId, x: u8, y: u8) -> Result<(), RuleError> {
-    if state.unit(id).is_none() {
-        return Err(RuleError::UnitNotFound);
+/// A unit on the grid that is not away on a march.
+fn idle(state: &PlayerState, id: UnitId) -> Result<Unit, RuleError> {
+    let unit = *state.unit(id).ok_or(RuleError::UnitNotFound)?;
+    match unit.march {
+        Some(_) => Err(RuleError::UnitAway),
+        None => Ok(unit),
     }
+}
+
+fn move_unit(state: &mut PlayerState, id: UnitId, x: u8, y: u8) -> Result<(), RuleError> {
+    idle(state, id)?;
     check_free(state, x, y)?;
     for unit in &mut state.units {
         if unit.id == id {
@@ -352,6 +374,7 @@ fn place_from_reserve(state: &mut PlayerState, id: UnitId, x: u8, y: u8) -> Resu
         special: troop.special,
         x,
         y,
+        march: None,
     });
     Ok(())
 }
@@ -585,7 +608,7 @@ fn convert_special(
     config: &GameConfig,
     id: UnitId,
 ) -> Result<(), RuleError> {
-    let unit = *state.unit(id).ok_or(RuleError::UnitNotFound)?;
+    let unit = idle(state, id)?;
     let center = state.built_levels(BuildingKind::SpecialForceCenter);
     if center == 0 {
         return Err(RuleError::SpecialCenterRequired);
@@ -632,6 +655,7 @@ fn hire_hero(state: &mut PlayerState, config: &GameConfig, id: &str) -> Result<(
     state.heroes.push(Hero {
         template: id.to_owned(),
         xp: 0,
+        march: None,
     });
     // The first hero leads until the player says otherwise.
     if state.leader.is_none() {
@@ -695,62 +719,12 @@ fn attack_bandits(
         return Err(RuleError::ForceTooLarge);
     }
 
-    // Group the picked units into stacks, remembering who is in each.
-    let mut force: Vec<(Stack, Vec<UnitId>)> = Vec::new();
-    for (position, id) in picked.iter().enumerate() {
-        if picked[..position].contains(id) {
-            return Err(RuleError::SameUnit);
-        }
-        let unit = state.unit(*id).ok_or(RuleError::UnitNotFound)?;
-        let same = |stack: &Stack| {
-            (stack.branch, stack.level, stack.special) == (unit.branch, unit.level, unit.special)
-        };
-        match force.iter_mut().find(|(stack, _)| same(stack)) {
-            Some((stack, members)) => {
-                stack.count += 1;
-                members.push(*id);
-            }
-            None => force.push((
-                Stack {
-                    branch: unit.branch,
-                    level: unit.level,
-                    special: unit.special,
-                    count: 1,
-                },
-                vec![*id],
-            )),
-        }
-    }
-
+    let force = group(state, picked, None)?;
     let stacks: Vec<Stack> = force.iter().map(|(stack, _)| *stack).collect();
     let bonuses = (&state.attack_bonuses(config), &combat::Bonuses::default());
     let report = combat::resolve_with(&stacks, &bandits.force, bonuses, config, seed);
-
-    // Casualties: the first units picked of each kind are the ones lost.
-    let (mut wounded, mut dead) = (0, 0);
-    for ((_, members), lost) in force.iter().zip(&report.attacker_losses) {
-        let lost = &members[..*lost as usize];
-        let can_be_wounded =
-            (lost.len() as f64 * config.combat.bandit_wounded_share).round() as usize;
-        for (position, id) in lost.iter().enumerate() {
-            let unit = *state.unit(*id).expect("picked units were checked above");
-            state.units.retain(|other| other.id != *id);
-            if position < can_be_wounded && state.wounded_space(config, unit.branch) {
-                state.wounded.push(Wounded {
-                    troop: Troop {
-                        id: unit.id,
-                        branch: unit.branch,
-                        level: unit.level,
-                        special: unit.special,
-                    },
-                    healing_until: None,
-                });
-                wounded += 1;
-            } else {
-                dead += 1;
-            }
-        }
-    }
+    let share = config.combat.bandit_wounded_share;
+    let (wounded, dead) = take_losses(state, config, &force, &report.attacker_losses, share);
 
     let (mut loot, mut xp) = (Resources::default(), 0);
     if report.attacker_won {
@@ -770,6 +744,7 @@ fn attack_bandits(
         state.camps[camp_index].respawn_at = Some(now + respawn);
     }
     Ok(Battle {
+        pirates: false,
         camp_level: camp.level,
         report,
         loot,
@@ -777,6 +752,212 @@ fn attack_bandits(
         wounded,
         dead,
     })
+}
+
+/// The picked units grouped into stacks, with the units in each. Every unit
+/// must be on march `away`, or on no march when that is `None`.
+fn group(
+    state: &PlayerState,
+    picked: &[UnitId],
+    away: Option<MarchId>,
+) -> Result<Vec<(Stack, Vec<UnitId>)>, RuleError> {
+    let mut force: Vec<(Stack, Vec<UnitId>)> = Vec::new();
+    for (position, id) in picked.iter().enumerate() {
+        if picked[..position].contains(id) {
+            return Err(RuleError::SameUnit);
+        }
+        let unit = state.unit(*id).ok_or(RuleError::UnitNotFound)?;
+        if unit.march != away {
+            return Err(RuleError::UnitAway);
+        }
+        let same = |stack: &Stack| {
+            (stack.branch, stack.level, stack.special) == (unit.branch, unit.level, unit.special)
+        };
+        match force.iter_mut().find(|(stack, _)| same(stack)) {
+            Some((stack, members)) => {
+                stack.count += 1;
+                members.push(*id);
+            }
+            None => force.push((
+                Stack {
+                    branch: unit.branch,
+                    level: unit.level,
+                    special: unit.special,
+                    count: 1,
+                },
+                vec![*id],
+            )),
+        }
+    }
+    Ok(force)
+}
+
+/// Removes the units a force lost: the first units of each stack are the
+/// ones lost. `wounded_share` of them are wounded while there is room, the
+/// rest die. Returns how many were wounded and how many died.
+fn take_losses(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    force: &[(Stack, Vec<UnitId>)],
+    losses: &[u32],
+    wounded_share: f64,
+) -> (u32, u32) {
+    let (mut wounded, mut dead) = (0, 0);
+    for ((_, members), lost) in force.iter().zip(losses) {
+        let lost = &members[..*lost as usize];
+        let can_be_wounded = (lost.len() as f64 * wounded_share).round() as usize;
+        for (position, id) in lost.iter().enumerate() {
+            let unit = *state
+                .unit(*id)
+                .expect("the force is made of units on the grid");
+            state.units.retain(|other| other.id != *id);
+            if position < can_be_wounded && state.wounded_space(config, unit.branch) {
+                state.wounded.push(Wounded {
+                    troop: Troop {
+                        id: unit.id,
+                        branch: unit.branch,
+                        level: unit.level,
+                        special: unit.special,
+                    },
+                    healing_until: None,
+                });
+                wounded += 1;
+            } else {
+                dead += 1;
+            }
+        }
+    }
+    (wounded, dead)
+}
+
+/// Sends the picked units away on march `id`, led by `hero` if one is
+/// named. They stay on the island but can do nothing else until
+/// [`finish_march`].
+pub fn start_march(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    id: MarchId,
+    picked: &[UnitId],
+    hero: Option<&str>,
+) -> Result<(), RuleError> {
+    if state.marches.len() >= config.world.march_slots(state.hq_level()) {
+        return Err(RuleError::NoMarchSlot);
+    }
+    if picked.is_empty() {
+        return Err(RuleError::NoUnitsPicked);
+    }
+    if picked.len() > state.force_size(config) {
+        return Err(RuleError::ForceTooLarge);
+    }
+    group(state, picked, None)?;
+    if let Some(hero) = hero {
+        let owned = state.hero(hero).ok_or(RuleError::HeroNotFound)?;
+        if owned.march.is_some() {
+            return Err(RuleError::HeroAway);
+        }
+    }
+    for unit in &mut state.units {
+        if picked.contains(&unit.id) {
+            unit.march = Some(id);
+        }
+    }
+    for owned in &mut state.heroes {
+        if Some(owned.template.as_str()) == hero {
+            owned.march = Some(id);
+        }
+    }
+    state.marches.push(id);
+    Ok(())
+}
+
+/// Cells an hour march `id` covers: the speed of its slowest branch, each
+/// branch raised by its research and by the hero leading the march.
+/// Nothing when none of its units is left.
+pub fn march_speed(state: &PlayerState, config: &GameConfig, id: MarchId) -> Option<f64> {
+    let stat = crate::config::Stat::MarchSpeed;
+    let hero = state.march_hero(id);
+    let speed = |branch: Branch| {
+        let led = hero.map_or(0.0, |hero| state.hero_bonus(config, hero, branch, stat));
+        let bonus = state.tech_bonus(config, branch, stat) + led;
+        config.world.march_speed.get(branch) * (1.0 + bonus)
+    };
+    let speeds = state.march_units(id).map(|unit| speed(unit.branch));
+    speeds.reduce(f64::min)
+}
+
+/// How much march `id` can carry home from a resource node.
+pub fn march_carry(state: &PlayerState, config: &GameConfig, id: MarchId) -> u64 {
+    let levels: u64 = state
+        .march_units(id)
+        .map(|unit| u64::from(unit.level))
+        .sum();
+    levels.saturating_mul(config.world.carry_per_level)
+}
+
+/// March `id` fights a pirate camp of `level`. The player gains the XP at
+/// once; the loot is in the result and reaches the player only when the
+/// march is home ([`finish_march`]). Nothing when the march has no units or
+/// the level is not in the config.
+pub fn fight_pirates(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    id: MarchId,
+    level: u8,
+    seed: u64,
+) -> Option<Battle> {
+    let pirates = config.world.pirate_level(level)?;
+    let members: Vec<UnitId> = state.march_units(id).map(|unit| unit.id).collect();
+    let force = group(state, &members, Some(id)).ok()?;
+    if force.is_empty() {
+        return None;
+    }
+    let stacks: Vec<Stack> = force.iter().map(|(stack, _)| *stack).collect();
+    let bonuses = (
+        &state.march_bonuses(config, id),
+        &combat::Bonuses::default(),
+    );
+    let report = combat::resolve_with(&stacks, &pirates.force, bonuses, config, seed);
+    let share = config.world.pirate_wounded_share;
+    let (wounded, dead) = take_losses(state, config, &force, &report.attacker_losses, share);
+
+    let (mut loot, mut xp) = (Resources::default(), 0);
+    if report.attacker_won {
+        loot = roll_loot(&pirates.loot, &mut Rng::new(seed ^ 0x6c6f_6f74));
+        xp = pirates.xp;
+        state.xp = state.xp.saturating_add(xp);
+        // The hero leading the march learns from the fight too.
+        for hero in &mut state.heroes {
+            if hero.march == Some(id) {
+                hero.xp = hero.xp.saturating_add(xp);
+            }
+        }
+    }
+    Some(Battle {
+        pirates: true,
+        camp_level: level,
+        report,
+        loot,
+        xp,
+        wounded,
+        dead,
+    })
+}
+
+/// March `id` is home: its units are free again and what it carried is the
+/// player's.
+pub fn finish_march(state: &mut PlayerState, id: MarchId, cargo: &Resources) {
+    for unit in &mut state.units {
+        if unit.march == Some(id) {
+            unit.march = None;
+        }
+    }
+    for hero in &mut state.heroes {
+        if hero.march == Some(id) {
+            hero.march = None;
+        }
+    }
+    state.marches.retain(|march| *march != id);
+    state.resources.add(cargo);
 }
 
 #[cfg(test)]
@@ -2130,5 +2311,241 @@ mod tests {
         apply(&mut state, &config, &train, later(2_000), 1).unwrap();
         // 60 seconds, 20% faster.
         assert_eq!(state.training[0].done_at, later(2_000 + 50));
+    }
+
+    #[test]
+    fn a_march_needs_a_free_slot_and_idle_units() {
+        let (state, config) = setup();
+        let picked = ids(&state, 3);
+        // No HQ, no marches.
+        let refused = start_march(&mut state.clone(), &config, 1, &picked, None);
+        assert_eq!(refused, Err(RuleError::NoMarchSlot));
+
+        let (mut state, mut config) = with_hq(1);
+        let picked = ids(&state, 3);
+        let try_with = |state: &PlayerState, config: &GameConfig, picked: &[UnitId]| {
+            start_march(&mut state.clone(), config, 1, picked, None)
+        };
+        assert_eq!(
+            try_with(&state, &config, &[]),
+            Err(RuleError::NoUnitsPicked)
+        );
+        let twice = [picked[0], picked[0]];
+        assert_eq!(try_with(&state, &config, &twice), Err(RuleError::SameUnit));
+        assert_eq!(
+            try_with(&state, &config, &[9_999]),
+            Err(RuleError::UnitNotFound)
+        );
+        let crowd = ids(&state, 11);
+        assert_eq!(
+            try_with(&state, &config, &crowd),
+            Err(RuleError::ForceTooLarge)
+        );
+
+        start_march(&mut state, &config, 1, &picked, None).unwrap();
+        assert_eq!(state.marches, [1]);
+        assert_eq!(state.march_units(1).count(), 3);
+        // HQ level 1 has one slot.
+        let others: Vec<UnitId> = ids(&state, 6)[3..].to_vec();
+        assert_eq!(
+            try_with(&state, &config, &others),
+            Err(RuleError::NoMarchSlot)
+        );
+        // With a second slot, the units already away still cannot go.
+        config.world.march_slots = vec![2];
+        assert_eq!(try_with(&state, &config, &picked), Err(RuleError::UnitAway));
+        start_march(&mut state, &config, 2, &others, None).unwrap();
+        assert_eq!(state.marches, [1, 2]);
+    }
+
+    #[test]
+    fn a_unit_on_a_march_can_do_nothing_else() {
+        let (mut state, config) = with_hq(1);
+        rich(&mut state);
+        let picked = ids(&state, 2);
+        let free = state.units[2].id;
+        start_march(&mut state, &config, 1, &picked, None).unwrap();
+        let away = picked[0];
+
+        let commands = [
+            Command::Merge {
+                from: away,
+                to: free,
+            },
+            Command::Merge {
+                from: free,
+                to: away,
+            },
+            Command::Move {
+                unit: away,
+                x: 0,
+                y: 0,
+            },
+            Command::AttackBandits {
+                camp: 0,
+                units: vec![away],
+            },
+            Command::ConvertSpecial { unit: away },
+        ];
+        for command in commands {
+            let refused = refusal(&state, &config, command.clone());
+            assert_eq!(refused, Some(RuleError::UnitAway), "{command:?}");
+        }
+        // Its tile stays reserved.
+        let tile = state.unit(away).unwrap();
+        let onto = Command::Move {
+            unit: free,
+            x: tile.x,
+            y: tile.y,
+        };
+        assert_eq!(
+            refusal(&state, &config, onto),
+            Some(RuleError::TileOccupied)
+        );
+    }
+
+    #[test]
+    fn pirate_loot_reaches_the_player_only_when_the_march_is_home() {
+        let (mut state, config) = with_hq(1);
+        let picked = ids(&state, 6);
+        for unit in &mut state.units {
+            unit.level = 6;
+        }
+        start_march(&mut state, &config, 7, &picked, None).unwrap();
+        let before = state.clone();
+
+        let battle = fight_pirates(&mut state, &config, 7, 1, 42).unwrap();
+        assert!(battle.pirates && battle.report.attacker_won);
+        assert_eq!(battle.report.replay(&config), battle.report);
+        assert_eq!(battle.xp, config.world.pirates[0].xp);
+        assert_eq!(state.xp, before.xp + battle.xp);
+        assert!(battle.loot.gold > 0);
+        assert_eq!(state.resources, before.resources);
+        // The same seed gives the same fight.
+        let again = fight_pirates(&mut before.clone(), &config, 7, 1, 42).unwrap();
+        assert_eq!(again, battle);
+
+        finish_march(&mut state, 7, &battle.loot);
+        assert_eq!(
+            state.resources.gold,
+            before.resources.gold + battle.loot.gold
+        );
+        assert!(state.marches.is_empty());
+        assert!(state.units.iter().all(|unit| unit.march.is_none()));
+    }
+
+    #[test]
+    fn a_fight_lost_to_pirates_leaves_seven_in_ten_wounded() {
+        let (mut state, config) = with_hq(1);
+        let picked = ids(&state, 10);
+        start_march(&mut state, &config, 3, &picked, None).unwrap();
+        let units = state.units.len();
+
+        let battle = fight_pirates(&mut state, &config, 3, 10, 5).unwrap();
+        assert!(!battle.report.attacker_won);
+        assert_eq!((battle.wounded, battle.dead), (7, 3));
+        assert_eq!((battle.xp, battle.loot), (0, Resources::default()));
+        assert_eq!(state.units.len(), units - 10);
+        assert_eq!(state.wounded.len(), 7);
+        // Nobody is left on the march.
+        assert_eq!(march_speed(&state, &config, 3), None);
+        assert_eq!(fight_pirates(&mut state, &config, 3, 1, 5), None);
+        finish_march(&mut state, 3, &Resources::default());
+        assert!(state.marches.is_empty());
+    }
+
+    #[test]
+    fn a_march_is_as_fast_as_its_slowest_branch_and_carries_by_level() {
+        let (mut state, config) = with_hq(1);
+        let picked = ids(&state, 3);
+        state.units[0].branch = Branch::Air;
+        state.units[1].branch = Branch::Navy;
+        state.units[1].level = 4;
+        start_march(&mut state, &config, 1, &picked, None).unwrap();
+        assert_eq!(march_speed(&state, &config, 1), Some(60.0));
+        assert_eq!(march_carry(&state, &config, 1), 6 * 200);
+
+        state.units[2].march = None;
+        assert_eq!(march_speed(&state, &config, 1), Some(90.0));
+        assert_eq!(fight_pirates(&mut state, &config, 1, 99, 1), None);
+    }
+
+    #[test]
+    fn an_island_stored_before_marches_existed_still_loads() {
+        let (state, _) = setup();
+        let mut json = serde_json::to_value(&state).unwrap();
+        json.as_object_mut().unwrap().remove("marches");
+        for unit in json["units"].as_array_mut().unwrap() {
+            unit.as_object_mut().unwrap().remove("march");
+        }
+        assert_eq!(serde_json::from_value::<PlayerState>(json).unwrap(), state);
+    }
+
+    #[test]
+    fn a_hero_leads_one_march_at_a_time_and_not_the_island_meanwhile() {
+        let (mut state, mut config) = with_hq(1);
+        config.world.march_slots = vec![2];
+        for template in ["sergeant", "admiral"] {
+            state.heroes.push(Hero {
+                template: template.into(),
+                xp: 0,
+                march: None,
+            });
+        }
+        state.leader = Some("sergeant".into());
+        let (first, second) = (ids(&state, 2), ids(&state, 4)[2..].to_vec());
+        let home = state.attack_bonuses(&config);
+        assert_eq!(home.attack.army, 0.10);
+
+        let nobody = start_march(&mut state.clone(), &config, 1, &first, Some("general"));
+        assert_eq!(nobody, Err(RuleError::HeroNotFound));
+        start_march(&mut state, &config, 1, &first, Some("sergeant")).unwrap();
+        assert_eq!(state.march_hero(1), Some("sergeant"));
+        let again = start_march(&mut state.clone(), &config, 2, &second, Some("sergeant"));
+        assert_eq!(again, Err(RuleError::HeroAway));
+        // The march fights with its hero; the island fights without him.
+        assert_eq!(state.march_bonuses(&config, 1).attack.army, 0.10);
+        assert_eq!(state.attack_bonuses(&config).attack.army, 0.0);
+        start_march(&mut state, &config, 2, &second, None).unwrap();
+        assert_eq!(state.march_bonuses(&config, 2).attack.army, 0.0);
+
+        // Winning teaches the hero; coming home frees him.
+        for unit in &mut state.units {
+            unit.level = 6;
+        }
+        let battle = fight_pirates(&mut state, &config, 1, 1, 9).unwrap();
+        assert_eq!(battle.report.attacker_bonus.attack.army, 0.10);
+        assert_eq!(state.hero("sergeant").unwrap().xp, battle.xp);
+        finish_march(&mut state, 1, &Resources::default());
+        assert_eq!(state.march_hero(1), None);
+        assert_eq!(state.attack_bonuses(&config).attack.army, 0.10);
+    }
+
+    #[test]
+    fn research_and_a_hero_make_a_march_faster() {
+        let (mut state, mut config) = with_hq(1);
+        config.world.march_slots = vec![2];
+        state.heroes.push(Hero {
+            template: "admiral".into(),
+            xp: 0,
+            march: None,
+        });
+        state.units[0].branch = Branch::Navy;
+        let (navy, army) = (vec![state.units[0].id], vec![state.units[1].id]);
+        start_march(&mut state, &config, 1, &navy, Some("admiral")).unwrap();
+        start_march(&mut state, &config, 2, &army, None).unwrap();
+        // The admiral adds 10% to the navy's 90.
+        assert!((march_speed(&state, &config, 1).unwrap() - 99.0).abs() < 1e-9);
+        assert_eq!(march_speed(&state, &config, 2), Some(60.0));
+        state.tech.insert("army_march".into(), 4);
+        assert!((march_speed(&state, &config, 2).unwrap() - 72.0).abs() < 1e-9);
+        // A hero of another branch does not hurry the army.
+        assert!((march_speed(&state, &config, 1).unwrap() - 99.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_hero_stored_before_marches_existed_still_loads() {
+        let hero: Hero = serde_json::from_str(r#"{"template":"ace","xp":7}"#).unwrap();
+        assert_eq!(hero.march, None);
     }
 }

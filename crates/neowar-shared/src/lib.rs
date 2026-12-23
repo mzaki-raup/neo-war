@@ -4,3 +4,4 @@ pub mod protocol;
 pub mod rng;
 pub mod rules;
 pub mod state;
+pub mod world;

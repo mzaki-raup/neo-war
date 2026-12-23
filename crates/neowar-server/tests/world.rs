@@ -955,3 +955,40 @@ async fn a_push_connection_ends_with_its_session_and_needs_one_to_start() {
     assert!(app.state.hub.users().is_empty());
     let _ = alice_id;
 }
+
+#[tokio::test]
+async fn a_client_that_reconnects_after_a_restart_gets_the_events_from_then_on() {
+    use neowar_net::Push;
+    use neowar_shared::protocol::Event;
+
+    let mut app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 0).await;
+    let mut first = connected(&app, &[&alice]).await.remove(0);
+    // The client is told once that the connection opened.
+    assert!(first.take_opened());
+    assert!(!first.take_opened());
+
+    app.restart().await;
+    drop(first);
+    let admin = app.login(ADMIN, ADMIN_PASSWORD).await;
+    let alice = app.login("alice", PASSWORD).await;
+    // What happens while she is not connected is not kept for her...
+    let mut request = SaveConfigRequest {
+        base_version: 1,
+        config: GameConfig::default(),
+    };
+    admin.save_config(&request).await.unwrap();
+    let mut again = connected(&app, &[&alice]).await.remove(0);
+    assert!(again.take_opened());
+    assert_eq!(pushed(&mut again).await, []);
+    // ...so a client fetches again when it reconnects, and from then on
+    // it is told.
+    assert_eq!(alice.get_config().await.unwrap().version, 2);
+    request.base_version = 2;
+    admin.save_config(&request).await.unwrap();
+    assert_eq!(
+        pushed(&mut again).await,
+        [Push::Event(Event::ConfigChanged)]
+    );
+}

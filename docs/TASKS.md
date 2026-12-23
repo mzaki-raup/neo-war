@@ -100,8 +100,8 @@ Refs: FEAT-0004
 ### Latest Vacant/Free Task
 
 ```
-Version : v0.0.3
-Features : FEAT-0015
+Version : v0.0.4
+Features : FEAT-0019
 Bugs : BUG-0004
 Change Request : CR-0003
 ```
@@ -277,10 +277,85 @@ Milestone M7 — PvP ([ROADMAP.md](ROADMAP.md#m7--pvp)).
 
 ---
 
-## Backlog
+## v0.0.3 — In-Progress
 
-Not scheduled. M7 and M8 are filed as items when they are next; only work
-that would otherwise be forgotten is listed here.
+M8, hardening and release. The milestone's exit is the owner's to run: a
+small group plays for a week without data loss or a blocking bug.
+
+### CR-0002 · Migrate islands instead of replacing them
+- **State:** Completed · **Milestone:** M8
+- [x] An island with an older `schema_version` is migrated forward, never replaced
+- [x] Test: an island saved by each earlier schema loads with its units, buildings and resources intact
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: ARCHITECTURE · CHANGELOG · DECISIONS (supersedes ADR-018)
+- **Notes:** Done 2026-12-23. `PlayerState::from_stored` in `neowar-shared` (ADR-028). Only one earlier schema exists: 1, from M2, with the grid and its units only. Tests: `an_island_of_schema_1_is_brought_forward_with_every_unit`, `an_island_of_schema_2_from_before_buildings_loads_unchanged` (the fields added since M3 are defaults), `an_island_that_cannot_be_read_is_an_error_not_a_new_island`, and on the server `an_island_from_an_older_build_is_kept_and_brought_forward`, which replaces the test that expected a new island. A schema-1 island had no buildings or resources to keep; a unit standing where a bandit camp now is goes to the reserve.
+
+### CR-0001 · The login limit behind a reverse proxy
+- **State:** Completed · **Milestone:** M8
+- [x] Take the client address from a trusted forwarding header when configured, and only then
+- [x] Test: with the setting off, a forged header changes nothing
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: none — server only
+- [x] Docs: ARCHITECTURE · CHANGELOG · DECISIONS
+- **Notes:** Done 2026-12-23. `NEOWAR_TRUSTED_PROXY` holds the proxy's address; only a connection from it has its `X-Forwarded-For` believed, and only the last entry, the one the proxy wrote (ADR-029). Tests: four on the rule in `rate_limit`, and `a_forged_forwarding_header_does_not_get_around_the_address_limit` and `behind_a_trusted_proxy_the_limit_is_per_forwarded_address` on the server. Not tried behind a real proxy: there is none yet (FEAT-0010); the proxy must append to the header, as nginx, Caddy and Traefik do. From M1: the limit is per address and held in memory; behind a proxy every player shares the proxy's address.
+
+### FEAT-0010 · Deployment: Docker Compose, a remote and a first CI run
+- **State:** In-Progress · **Milestone:** M8
+- [ ] A new `infra/` folder with a Docker Compose file, `.env` (git-ignored) and `.env.example` (task 0.2, moved from M0). The compose file pulls the server image from the owner's Forgejo registry (`git.zacx.net`, running in OrbStack on the owner's Mac mini)
+- [ ] Move `db/.env` into `infra/` and remove the `db/` folder; update everything that names `db/.env` (the server's settings, the test harness, `.gitignore`, the rules, README, GOTCHAS)
+- [ ] Build and publish the server image to the Forgejo registry (a Dockerfile, and who builds it — to settle when this is planned)
+- [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
+- [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests
+- [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
+- [x] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB) — done 2026-12-23; run 5 passed the settings check
+- [x] The Forgejo workflow green for a pushed commit — run 6 on `b740a24`, 2026-12-23: the whole gate, 126 tests
+- [ ] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate — written 2026-12-23, not run yet: it runs at the next push
+- [ ] Test: `docker compose up` gives a server that answers the health check
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: the browser client served by the composed server
+- [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
+- **Notes:** The `infra/` layout and the Forgejo registry were asked for by the owner on 2026-12-23, to be done later (after M6 was started). For the compose layout (its own network and so on), follow the owner's other Forgejo projects that use Docker Compose. Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.
+
+### FEAT-0015 · Backup and restore drill
+- **State:** Pending · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
+- **Depends on:** FEAT-0010
+- [ ] A way to back up the database and to restore it into an empty one, in the form the deployment uses
+- [ ] Test: a game is backed up, restored into a clean server, and played on (the key check of `docs/PLAN.md` for M8)
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: the drill run once against the composed server
+- [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
+- **Notes:** Waits for FEAT-0010: how a dump is taken depends on where PostgreSQL runs. A test that shells out to `pg_dump` needs the same major version on the development machine and both CI runners; to settle when planned.
+
+### FEAT-0016 · Client errors and reconnecting
+- **State:** Completed · **Spec:** docs/ROADMAP.md → M8 · **Milestone:** M8
+- [x] A failed request is shown and can be retried; the screen never stays stale without saying so
+- [x] A lost push connection is reopened, and the state fetched again when it is back
+- [x] Test: on the server, a client that reconnects after a restart gets the events from then on
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: browser client — stop and start the server while playing
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Done 2026-12-23. Found on reading: a failed request was already shown, a failed first load already had "Try again", and the push connection was already reopened every five seconds; but nothing said the server was away, and nothing was fetched when it came back. Added: the five-second session check now also tells whether the server answers; while it does not, the corner window says "No connection to the server. Trying again…"; when it does again, or when a dropped push connection opens again, the island and the map are fetched and old error lines cleared, and a failed first load is retried by itself. A failed command is not sent again by itself: the player repeats it, since the server may or may not have applied it and the fetch shows which. Test: `a_client_that_reconnects_after_a_restart_gets_the_events_from_then_on`. No client test: the screens cannot be driven without a window. Tried in the browser: with the map open the server was stopped (the notice appeared within ten seconds), started again, and 777 gold granted at once through the admin API; within ten seconds the notice and the error were gone and the gold showed, without signing in again. **Not tried by hand:** the desktop build; a dropped push connection with the server still reachable; a failed first load. Known: between a connection opening and the server registering it, an event can be missed for a few milliseconds; the map is fetched every five seconds anyway.
+
+### FEAT-0017 · Logging and basic metrics
+- **State:** Pending · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
+- [ ] Settle first what is wanted: which numbers, and read how (a log line, an admin screen, a metrics endpoint)
+- [ ] A request id per HTTP call and a march id per march-loop step in the log, as the architecture says
+- [ ] Test: what is added is asserted; no password or token in any log line
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: the log of a played session read through
+- [ ] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST
+- **Notes:** Needs the owner's answer on what to measure.
+
+### FEAT-0018 · Balance pass with bots
+- **State:** Pending · **Spec:** docs/DESIGN.md · **Milestone:** M8
+- [ ] Collect the findings: `docs/PLAN.md` under M3, M4 and M5, and the Notes of the M6 and M7 items
+- [ ] Propose changes to the default config and show what each bot measures before and after
+- [ ] Test: every milestone's exit bot still passes on the new defaults
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: none — numbers only
+- [ ] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Known so far: gold is the bottleneck and food piles up from M5; a lost defence costs every idle unit (M7). The numbers are the owner's to approve.
 
 ### BUG-0001 · A tap on a menu button is also taken as a click on the island
 - **State:** Pending · **Milestone:** M8
@@ -300,6 +375,12 @@ that would otherwise be forgotten is listed here.
 - [ ] Docs: CHANGELOG · GOTCHAS
 - **Notes:** Found in M4. Cosmetic; may disappear with real art.
 
+---
+
+## Backlog
+
+Not scheduled: work that would otherwise be forgotten.
+
 ### BUG-0003 · The M5 exit bot passed or failed by luck
 - **State:** Completed · **Milestone:** M5 · **Source:** the first GitHub CI run to reach the tests, 2026-12-23
 - [x] The bot goes on until a unit of every branch is on the island, instead of asserting it after stopping
@@ -309,24 +390,6 @@ that would otherwise be forgotten is listed here.
 - [x] App: none — a test only
 - [x] Docs: CHECKLIST · README · GOTCHAS
 - **Notes:** Two faults in the test, none in the game. It stopped as soon as every building and node was done and then asserted a unit of every branch was on the island; when a navy or air building finished last, none was yet. With that fixed, about one run in three never finished: the bot spent every coin on research, upgrades and army training, and never had gold left for a first navy or air unit. Before both fixes, 6 of 19 local runs failed. The M4 bot test may share the pattern of asserting on a random outcome; not examined.
-
-### CR-0001 · The login limit behind a reverse proxy
-- **State:** Pending · **Milestone:** M8
-- [ ] Take the client address from a trusted forwarding header when configured, and only then
-- [ ] Test: with the setting off, a forged header changes nothing
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: ARCHITECTURE · CHANGELOG · DECISIONS
-- **Notes:** From M1: the limit is per address and held in memory; behind a proxy every player shares the proxy's address.
-
-### CR-0002 · Migrate islands instead of replacing them
-- **State:** Pending · **Milestone:** M8
-- [ ] An island with an older `schema_version` is migrated forward, never replaced
-- [ ] Test: an island saved by each earlier schema loads with its units, buildings and resources intact
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — server only
-- [ ] Docs: ARCHITECTURE · CHANGELOG · DECISIONS (supersedes ADR-018)
-- **Notes:** Must be done before real players exist.
 
 ### FEAT-0009 · Guest sandbox
 - **State:** Pending · **Spec:** docs/ROADMAP.md → After version 1
@@ -338,20 +401,3 @@ that would otherwise be forgotten is listed here.
 - [ ] App: browser client — play as a guest until the restart
 - [ ] Docs: DESIGN/ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Requested by the owner on 2026-12-22. After version 1; needs the world map and NPC opponents (M6 at the earliest).
-
-### FEAT-0010 · Deployment: Docker Compose, a remote and a first CI run
-- **State:** In-Progress · **Milestone:** M8
-- [ ] A new `infra/` folder with a Docker Compose file, `.env` (git-ignored) and `.env.example` (task 0.2, moved from M0). The compose file pulls the server image from the owner's Forgejo registry (`git.zacx.net`, running in OrbStack on the owner's Mac mini)
-- [ ] Move `db/.env` into `infra/` and remove the `db/` folder; update everything that names `db/.env` (the server's settings, the test harness, `.gitignore`, the rules, README, GOTCHAS)
-- [ ] Build and publish the server image to the Forgejo registry (a Dockerfile, and who builds it — to settle when this is planned)
-- [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
-- [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests
-- [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
-- [x] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB) — done 2026-12-23; run 5 passed the settings check
-- [x] The Forgejo workflow green for a pushed commit — run 6 on `b740a24`, 2026-12-23: the whole gate, 126 tests
-- [ ] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate
-- [ ] Test: `docker compose up` gives a server that answers the health check
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: the browser client served by the composed server
-- [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
-- **Notes:** The `infra/` layout and the Forgejo registry were asked for by the owner on 2026-12-23, to be done later (after M6 was started). For the compose layout (its own network and so on), follow the owner's other Forgejo projects that use Docker Compose. Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.

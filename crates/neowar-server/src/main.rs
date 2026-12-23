@@ -23,7 +23,8 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind(settings::listen_addr()?).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    let state = AppState::load(db, clock).await?;
+    let mut state = AppState::load(db, clock).await?;
+    state.trusted_proxy = settings::trusted_proxy()?;
     world::spawn_loops(state.clone());
     serve(listener, state).await?;
     Ok(())

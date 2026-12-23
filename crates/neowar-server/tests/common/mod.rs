@@ -4,6 +4,7 @@
 // Each test file uses a different part of this module.
 #![allow(dead_code)]
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -60,7 +61,7 @@ impl TestApp {
             .await
             .unwrap();
 
-        let (client, state, server) = start(&db, &clock).await;
+        let (client, state, server) = start(&db, &clock, None).await;
         Self {
             client,
             clock,
@@ -77,7 +78,14 @@ impl TestApp {
     /// again.
     pub async fn restart(&mut self) {
         self.server.abort();
-        (self.client, self.state, self.server) = start(&self.db, &self.clock).await;
+        (self.client, self.state, self.server) = start(&self.db, &self.clock, None).await;
+    }
+
+    /// Restarts the server as one that sits behind a reverse proxy at
+    /// `proxy` and believes its `X-Forwarded-For`.
+    pub async fn restart_behind(&mut self, proxy: IpAddr) {
+        self.server.abort();
+        (self.client, self.state, self.server) = start(&self.db, &self.clock, Some(proxy)).await;
     }
 
     /// Signs in and returns a client that sends the session token.
@@ -122,10 +130,12 @@ impl TestApp {
 async fn start(
     db: &PgPool,
     clock: &Arc<TestClock>,
+    trusted_proxy: Option<IpAddr>,
 ) -> (Client, AppState, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));
-    let state = AppState::load(db.clone(), clock.clone()).await.unwrap();
+    let mut state = AppState::load(db.clone(), clock.clone()).await.unwrap();
+    state.trusted_proxy = trusted_proxy;
     let serving = state.clone();
     let server = tokio::spawn(async move { serve(listener, serving).await.unwrap() });
     (client, state, server)

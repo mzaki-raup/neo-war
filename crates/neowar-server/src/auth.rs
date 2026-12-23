@@ -9,9 +9,9 @@ use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use axum::Json;
 use axum::extract::{ConnectInfo, FromRequestParts, State};
-use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use chrono::{DateTime, Duration, Utc};
 use neowar_shared::protocol::{ChangePasswordRequest, LoginRequest, LoginResponse, Role, UserInfo};
 use sha2::{Digest, Sha256};
@@ -19,6 +19,7 @@ use sqlx::PgPool;
 
 use crate::AppState;
 use crate::error::{ApiError, ApiResult};
+use crate::rate_limit::client_address;
 
 const SESSION_DAYS: i64 = 7;
 const MIN_PASSWORD_CHARS: usize = 8;
@@ -239,12 +240,17 @@ pub async fn bootstrap_admin(
 
 pub async fn login(
     State(state): State<AppState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> ApiResult<Json<LoginResponse>> {
     let username = request.username.trim().to_lowercase();
     let now = state.clock.now();
-    if !state.login_limiter.allows(&username, address.ip(), now) {
+    let forwarded = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok());
+    let address = client_address(peer.ip(), forwarded, state.trusted_proxy);
+    if !state.login_limiter.allows(&username, address, now) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
@@ -260,9 +266,7 @@ pub async fn login(
     let user = match user {
         Some(user) if verify_password(request.password, user.password_hash.clone()).await? => user,
         _ => {
-            state
-                .login_limiter
-                .record_failure(&username, address.ip(), now);
+            state.login_limiter.record_failure(&username, address, now);
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "invalid_credentials",

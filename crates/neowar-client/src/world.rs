@@ -51,6 +51,8 @@ const RECONNECT_SECONDS: f64 = 5.0;
 struct Link {
     events: Option<Events>,
     retry_at: f64,
+    /// A connection was lost: events may have been missed.
+    dropped: bool,
 }
 
 /// What a finished background call hands back.
@@ -96,6 +98,8 @@ pub struct WorldMap {
     stale: bool,
     message: Option<String>,
     hover: Option<String>,
+    /// The server could not be reached when last checked.
+    was_offline: bool,
 }
 
 #[derive(Component)]
@@ -176,8 +180,7 @@ fn sync(
                 stale: true,
                 ..default()
             };
-            link.events = None;
-            link.retry_at = 0.0;
+            *link = Link::default();
         }
         return;
     }
@@ -191,6 +194,7 @@ fn sync(
             Push::Closed => {
                 link.events = None;
                 link.retry_at = clock + RECONNECT_SECONDS;
+                link.dropped = true;
                 break;
             }
             Push::Event(Event::StateChanged) => island.refetch = true,
@@ -202,6 +206,16 @@ fn sync(
             Push::Event(Event::ConfigChanged) => island.reload = true,
         }
     }
+
+    // Connected again: what was pushed meanwhile never arrived.
+    let opened = link.events.as_mut().is_some_and(Events::take_opened);
+    if (opened && link.dropped) || (map.was_offline && !session.offline) {
+        link.dropped = false;
+        island.refetch = true;
+        map.refresh = true;
+        map.message = None;
+    }
+    map.was_offline = session.offline;
 
     if map.pending.is_some() {
         return;

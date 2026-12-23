@@ -18,7 +18,7 @@ matches `Cargo.lock`; the script's header says how to install both.
 
 `PG_HOST`, `PG_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `NEOWAR_LISTEN`, `NEOWAR_WEB_DIR`, `NEOWAR_ADMIN_USERNAME`,
-`NEOWAR_ADMIN_PASSWORD`. They come from `db/.env`; a variable set in the
+`NEOWAR_ADMIN_PASSWORD`, `NEOWAR_TRUSTED_PROXY` (optional). They come from `db/.env`; a variable set in the
 environment wins over the file.
 
 ## Trying a change by hand

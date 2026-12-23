@@ -142,7 +142,12 @@ Last updated: 2026-12-23
 
 | Item | State | Notes |
 |---|---|---|
-| Balance pass with bots | Pending | Findings so far are in `docs/PLAN.md` under M3, M4 and M5 |
-| Deployment guide, Docker Compose, TLS, backup and restore | Pending | FEAT-0010 |
-| Client errors and reconnect; logging and metrics | Pending | |
-| Art pass | Pending | |
+| Islands from an older build are migrated | Completed | CR-0002 · rule and server tests |
+| Login limit behind a reverse proxy | Completed | CR-0001 · tests; not tried behind a real proxy |
+| Deployment: Docker Compose, TLS, the image | In-Progress | FEAT-0010 · CI is done; the compose file and image are not started |
+| Backup and restore drill | Pending | FEAT-0015 · waits for FEAT-0010 |
+| Client errors and reconnect | Completed | FEAT-0016 · server test; tried in the browser across a server restart; the desktop build not tried |
+| Logging and metrics | Pending | FEAT-0017 · needs the owner's answer on what to measure |
+| Balance pass with bots | Pending | FEAT-0018 · findings so far are in `docs/PLAN.md` under M3, M4 and M5, and in the M6 and M7 items |
+| Menu taps and grid lines | Pending | BUG-0001, BUG-0002 |
+| Art pass | Pending | No art yet |

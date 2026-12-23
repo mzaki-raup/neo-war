@@ -283,3 +283,62 @@ async fn many_failures_from_one_address_lock_that_address() {
         "rate_limited",
     );
 }
+
+/// Tries to sign in over a bare connection, so the test can send an
+/// `X-Forwarded-For` header of its own. Returns the HTTP status.
+async fn login_claiming(app: &TestApp, forwarded_for: &str, name: &str, password: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let host = app
+        .client
+        .base_url()
+        .trim_start_matches("http://")
+        .to_owned();
+    let body = format!(r#"{{"username":"{name}","password":"{password}"}}"#);
+    let request = format!(
+        "POST /api/auth/login HTTP/1.1\r\nHost: {host}\r\nX-Forwarded-For: {forwarded_for}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut stream = tokio::net::TcpStream::connect(&host).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+    response.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_forged_forwarding_header_does_not_get_around_the_address_limit() {
+    let app = TestApp::spawn().await;
+    // No proxy is trusted: each guess claims another address, in vain.
+    for i in 0..20 {
+        let claimed = format!("10.0.0.{i}");
+        let name = format!("guess_{i}");
+        let status = login_claiming(&app, &claimed, &name, "not-the-password").await;
+        assert_eq!(status, 401);
+    }
+    let status = login_claiming(&app, "10.0.1.1", ADMIN, ADMIN_PRESET_PASSWORD).await;
+    assert_eq!(status, 429);
+}
+
+#[tokio::test]
+async fn behind_a_trusted_proxy_the_limit_is_per_forwarded_address() {
+    let mut app = TestApp::spawn().await;
+    // The test's own connections stand in for the proxy's.
+    app.restart_behind("127.0.0.1".parse().unwrap()).await;
+
+    for i in 0..20 {
+        // What the client itself put in the header comes first and is
+        // ignored: the proxy's entry is the last one.
+        let claimed = format!("10.9.9.{i}, 10.0.0.1");
+        let name = format!("guess_{i}");
+        let status = login_claiming(&app, &claimed, &name, "not-the-password").await;
+        assert_eq!(status, 401);
+    }
+    // That player is locked out...
+    let status = login_claiming(&app, "10.0.0.1", ADMIN, ADMIN_PRESET_PASSWORD).await;
+    assert_eq!(status, 429);
+    // ...and another one, through the same proxy, is not.
+    let status = login_claiming(&app, "10.0.0.2", ADMIN, ADMIN_PRESET_PASSWORD).await;
+    assert_eq!(status, 200);
+}

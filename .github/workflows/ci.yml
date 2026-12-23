@@ -33,6 +33,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          # The game client also ships to the browser.
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       # Bevy's Linux build links against these (audio, input devices, Wayland).
       - name: Install Linux packages for Bevy
@@ -42,4 +44,5 @@ jobs:
             pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p neowar-client --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test --workspace

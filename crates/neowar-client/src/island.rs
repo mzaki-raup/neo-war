@@ -102,6 +102,8 @@ pub struct Island {
     pub(crate) show_world: bool,
     /// The first load failed; wait for the player to ask again.
     pub load_failed: bool,
+    /// The server could not be reached when last checked.
+    was_offline: bool,
 
     /// The unit being dragged.
     drag: Option<UnitId>,
@@ -195,6 +197,16 @@ fn follow_session(session: Res<Session>, mut island: ResMut<Island>, time: Res<T
             };
         }
         return;
+    }
+    if session.offline {
+        island.was_offline = true;
+    } else if island.was_offline {
+        // Back: whatever happened meanwhile is fetched, and a first load
+        // that failed is tried again.
+        island.was_offline = false;
+        island.load_failed = false;
+        island.message = None;
+        island.refetch = true;
     }
     if island.pending.is_some() || island.load_failed {
         return;

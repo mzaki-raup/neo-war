@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use neowar_shared::config::GameConfig;
 use neowar_shared::protocol::{ConfigResponse, ReportEntry, StateResponse};
 use neowar_shared::rules::{self, Battle, Command};
-use neowar_shared::state::{PlayerState, SCHEMA_VERSION};
+use neowar_shared::state::PlayerState;
 use sqlx::types::Json as Stored;
 use sqlx::{PgPool, Postgres, Transaction};
 
@@ -89,26 +89,20 @@ pub async fn lock_state(
         crate::world::place(tx, user_id, &config.world).await?;
     }
 
-    // Before the first release, an island saved by an older build is
-    // replaced by a new one rather than converted.
-    let outdated = stored["schema_version"]
-        .as_u64()
-        .is_some_and(|version| version < u64::from(SCHEMA_VERSION));
-    let mut state = if outdated {
-        tracing::warn!("user {user_id}: island from an older build replaced by a new one");
-        PlayerState::new(config).with_peace_shield(config, now)
-    } else {
-        serde_json::from_value(stored).map_err(|error| {
-            tracing::error!("user {user_id}: stored state is unreadable: {error}");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "Something went wrong on the server.",
-            )
-        })?
-    };
+    // An island saved by an older build is brought forward, never replaced.
+    let (mut state, migrated) = PlayerState::from_stored(stored, config).map_err(|error| {
+        tracing::error!("user {user_id}: stored state is unreadable: {error}");
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Something went wrong on the server.",
+        )
+    })?;
+    if migrated {
+        tracing::info!("user {user_id}: island from an older build brought forward");
+    }
     let settled = rules::settle(&mut state, config, now);
-    Ok((state, outdated || settled))
+    Ok((state, migrated || settled))
 }
 
 pub async fn save_state(

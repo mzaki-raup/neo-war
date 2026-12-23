@@ -105,7 +105,7 @@ Operations touching two players (a raid arriving) lock both player rows in ascen
 
 Why: island rules read and write many parts of a player's state at once (a merge touches the grid, units and level caps; a battle touches units, wounded, resources, items and XP). With one document the rules are plain Rust over one struct, they are identical on client and server, and saving is one `UPDATE`. A document is at most a few hundred units and a few dozen buildings.
 
-Cost: SQL cannot easily query inside player state. That is acceptable; nothing in version 1 needs it. The document carries a `schema_version`, and new fields use serde defaults, so old documents keep loading.
+Cost: SQL cannot easily query inside player state. That is acceptable; nothing in version 1 needs it. The document carries a `schema_version`, and new fields use serde defaults, so old documents keep loading. A change defaults cannot cover raises the version, and `PlayerState::from_stored` brings an older island forward when it is next loaded (ADR-028).
 
 ### Tables
 
@@ -204,7 +204,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 
 - Passwords are hashed with Argon2id.
 - Login creates a random 256-bit token. The server stores its SHA-256 and an expiry (7 days by default). The token travels in the `Authorization: Bearer` header.
-- **One session per account.** Signing in replaces the account's previous session, whichever client held it (desktop, browser or the admin client). The replaced client gets `401 unauthorized` on its next call and returns to its sign-in screen. The game client asks `GET /api/me` every 5 seconds while signed in so it notices within moments. The WebSocket of a replaced session is closed at once, but the client still relies on this check: a closed socket alone does not say why.
+- **One session per account.** Signing in replaces the account's previous session, whichever client held it (desktop, browser or the admin client). The replaced client gets `401 unauthorized` on its next call and returns to its sign-in screen. The game client asks `GET /api/me` every 5 seconds while signed in so it notices within moments. The WebSocket of a replaced session is closed at once, but the client still relies on this check: a closed socket alone does not say why. The same check tells the client whether the server answers at all: while it does not, the client says so and keeps trying, and when it answers again, or a dropped WebSocket opens again, the client fetches the island and the map, because events are not kept for a client that was away.
 - Every request looks up the session and the user. A disabled user or a reset password takes effect on the next request.
 - Routes under `/api/admin` require the admin role.
 - **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
@@ -252,7 +252,7 @@ Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` a
 
 ## 12. Deployment
 
-- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials, and the folder of the browser build (`NEOWAR_WEB_DIR`, default `web`).
+- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials, the folder of the browser build (`NEOWAR_WEB_DIR`, default `web`), and the address of the reverse proxy in front of it, if any (`NEOWAR_TRUSTED_PROXY`; only that proxy's `X-Forwarded-For` is believed, for the login limit).
 - `scripts/build-web.ps1` builds the browser client into `web/pkg` (it needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`). It uses the size-focused `web-release` profile and writes a gzip copy of the game file, which the server sends to browsers that accept gzip (about 10 MB instead of 52 MB). Running `wasm-opt` on the output would shrink it further; that is left for M8.
 - Migrations run at startup.
 - A Docker Compose file runs PostgreSQL and the server for local use and small deployments.

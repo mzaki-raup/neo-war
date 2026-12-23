@@ -252,7 +252,7 @@ world map and marches exist (FEAT-0003, FEAT-0008).
 
 ## ADR-018 · An island from an older schema is replaced
 
-**Status:** Implemented M3 · interim, before the first release only
+**Status:** Superseded by ADR-028 (M8)
 
 **Decision.** If a stored island's `schema_version` is lower than the
 build's, it is replaced by a new island at the next load. Since M4 new fields
@@ -431,3 +431,38 @@ hospital has room). Two players of the same age cannot raid each other
 for 48 hours. The M7 exit bots are given an HQ and stronger units in
 stored state, then use only game commands: reaching an HQ by commands
 alone is M4's exit check and takes simulated hours.
+
+---
+
+## ADR-028 · An island from an older schema is migrated
+
+**Status:** Implemented M8 · supersedes ADR-018
+
+**Decision.** `PlayerState::from_stored` reads an island as stored and
+brings an older one forward; the server saves it in the new shape at that
+load. Nothing a player owned is dropped. An island that cannot be read is
+an error, never a reason to hand out a new one. Schema 1 (M2) gains what
+schema 2 added as a new island has it; a unit standing where a bandit camp
+now is moves to the reserve.
+
+**Consequences.** A change that serde defaults cannot cover raises
+`SCHEMA_VERSION` and adds a step here, with a stored island of the old
+shape as its test. ADR-027's line about a replaced island getting a new
+peace shield no longer applies: no island is replaced.
+
+---
+
+## ADR-029 · One trusted proxy, named by address
+
+**Status:** Implemented M8 · interim
+
+**Decision.** `NEOWAR_TRUSTED_PROXY` is the address the reverse proxy
+connects from. Only for a connection from it is `X-Forwarded-For` read,
+and only its last entry, which that proxy wrote. Unset, the header is
+ignored. The address is used for the login limit only.
+
+**Consequences.** One proxy, one hop: a chain of proxies or a proxy whose
+address changes (a container given a new one at each start) needs a
+network range instead, which is left until the deployment is designed
+(FEAT-0010). A proxy that replaces the header instead of appending to it
+also works.

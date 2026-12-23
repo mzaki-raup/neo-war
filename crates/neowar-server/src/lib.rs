@@ -8,7 +8,7 @@ pub mod rate_limit;
 pub mod settings;
 pub mod world;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, RwLock};
 
 use axum::extract::State;
@@ -30,6 +30,8 @@ pub struct AppState {
     pub db: PgPool,
     pub clock: Arc<dyn Clock>,
     pub login_limiter: Arc<LoginLimiter>,
+    /// The reverse proxy whose `X-Forwarded-For` is believed, if any.
+    pub trusted_proxy: Option<IpAddr>,
     /// The players connected for push events.
     pub hub: Arc<push::Hub>,
     /// The config in force. Saving a new version swaps it; see [`AppState::config`].
@@ -44,6 +46,7 @@ impl AppState {
             db,
             clock,
             login_limiter: Arc::default(),
+            trusted_proxy: None,
             hub: Arc::default(),
             live_config: Arc::new(RwLock::new(Arc::new(config))),
         })

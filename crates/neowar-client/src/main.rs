@@ -78,6 +78,8 @@ struct Session {
     /// The background session check in flight, if any. It never blocks the screen.
     check: Option<Mutex<Receiver<Result<UserInfo, Error>>>>,
     check_timer: Timer,
+    /// The last session check could not reach the server.
+    offline: bool,
     error: Option<String>,
 
     server: String,
@@ -97,6 +99,7 @@ impl Default for Session {
             pending: None,
             check: None,
             check_timer: Timer::from_seconds(SESSION_CHECK_SECONDS, TimerMode::Repeating),
+            offline: false,
             error: None,
             server,
             username: String::new(),
@@ -147,6 +150,7 @@ impl Session {
                 self.signed_out_by_server();
                 return;
             }
+            self.offline = matches!(result, Err(Error::Transport(_)));
         }
         if self.check_timer.tick(time.delta()).just_finished() && self.check.is_none() {
             let client = self.client.clone();
@@ -317,6 +321,10 @@ fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island, ma
             me.username,
             me.role.as_str()
         ));
+    }
+    if session.offline {
+        let text = "No connection to the server. Trying again…";
+        ui.colored_label(ui.visuals().warn_fg_color, text);
     }
     map.switch(ui, island);
     island.summary(ui);

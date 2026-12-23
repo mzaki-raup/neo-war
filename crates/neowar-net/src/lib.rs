@@ -58,6 +58,11 @@ pub struct Client {
 }
 
 impl Client {
+    /// The server address this client talks to, without a path.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
     /// `base_url` is the server address without a path, for example `http://127.0.0.1:8080`.
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
@@ -167,6 +172,7 @@ impl Client {
             sender,
             receiver,
             token: Some(token),
+            opened: false,
         })
     }
 
@@ -280,6 +286,8 @@ pub struct Events {
     receiver: ewebsock::WsReceiver,
     /// Sent as the first message once the connection is open.
     token: Option<String>,
+    /// The connection opened and nobody has asked yet.
+    opened: bool,
 }
 
 /// What [`Events::poll`] found.
@@ -300,6 +308,7 @@ impl Events {
                     if let Some(token) = self.token.take() {
                         self.sender.send(WsMessage::Text(token));
                     }
+                    self.opened = true;
                 }
                 WsEvent::Message(WsMessage::Text(text)) => {
                     // An event from a newer server is skipped, not an error.
@@ -312,6 +321,13 @@ impl Events {
             }
         }
         None
+    }
+
+    /// True once, after [`Events::poll`] found the connection open. Events
+    /// from before that moment were never sent here: a caller that depends
+    /// on them fetches what it shows again.
+    pub fn take_opened(&mut self) -> bool {
+        std::mem::take(&mut self.opened)
     }
 }
 

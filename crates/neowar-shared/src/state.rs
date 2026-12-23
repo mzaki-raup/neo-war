@@ -448,6 +448,42 @@ impl PlayerState {
         self.tech_bonus(config, branch, stat) + heroes.sum::<f64>()
     }
 
+    /// Reads an island as it was stored, bringing one saved by an older
+    /// build forward. Nothing the player owned is lost. The flag says the
+    /// island was changed and should be saved again.
+    pub fn from_stored(
+        mut stored: serde_json::Value,
+        config: &GameConfig,
+    ) -> Result<(Self, bool), serde_json::Error> {
+        let version = stored["schema_version"].as_u64().unwrap_or(0);
+        if version >= u64::from(SCHEMA_VERSION) {
+            return Ok((serde_json::from_value(stored)?, false));
+        }
+        // Schema 1 (M2) had only the grid and its units. What came with
+        // schema 2 starts as it does on a new island.
+        let new = serde_json::to_value(Self::new(config))?;
+        if let Some(fields) = stored.as_object_mut() {
+            for field in ["resources", "xp", "reserve", "wounded", "camps"] {
+                fields.entry(field).or_insert_with(|| new[field].clone());
+            }
+            fields.insert("schema_version".into(), SCHEMA_VERSION.into());
+        }
+        let mut state: Self = serde_json::from_value(stored)?;
+        // A bandit camp's tile is never free: a unit standing where a camp
+        // now is waits in the reserve.
+        let (camped, units) = std::mem::take(&mut state.units)
+            .into_iter()
+            .partition(|unit| state.camp_at(unit.x, unit.y).is_some());
+        state.units = units;
+        state.reserve.extend(camped.iter().map(|unit: &Unit| Troop {
+            id: unit.id,
+            branch: unit.branch,
+            level: unit.level,
+            special: unit.special,
+        }));
+        Ok((state, true))
+    }
+
     /// The island as a player first gets it at `now`: under the peace
     /// shield of the config.
     pub fn with_peace_shield(mut self, config: &GameConfig, now: DateTime<Utc>) -> Self {
@@ -537,6 +573,97 @@ mod tests {
         assert_eq!(tiles.len(), 16);
         let ids: HashSet<_> = state.units.iter().map(|unit| unit.id).collect();
         assert_eq!(ids.len(), 16);
+    }
+
+    /// An island as M2 stored it: schema 1, the grid and its units only.
+    /// One unit stands where the default config now has a bandit camp.
+    fn island_of_schema_1() -> serde_json::Value {
+        let camp = GameConfig::default().bandits.camps[0];
+        serde_json::json!({
+            "schema_version": 1,
+            "grid_size": 12,
+            "units": [
+                {"id": 3, "branch": "army", "level": 2, "special": false, "x": 5, "y": 5},
+                {"id": 7, "branch": "army", "level": 1, "special": false, "x": 6, "y": 5},
+                {"id": 9, "branch": "army", "level": 3, "special": false, "x": camp.x, "y": camp.y},
+            ],
+            "next_unit_id": 17,
+        })
+    }
+
+    #[test]
+    fn an_island_of_schema_1_is_brought_forward_with_every_unit() {
+        let config = GameConfig::default();
+        let (state, changed) = PlayerState::from_stored(island_of_schema_1(), &config).unwrap();
+
+        assert!(changed);
+        assert_eq!(state.schema_version, SCHEMA_VERSION);
+        assert_eq!((state.grid_size, state.next_unit_id), (12, 17));
+        // The units on free tiles stay where they were.
+        let units: Vec<_> = state
+            .units
+            .iter()
+            .map(|u| (u.id, u.level, u.x, u.y))
+            .collect();
+        assert_eq!(units, [(3, 2, 5, 5), (7, 1, 6, 5)]);
+        // The one a camp now stands on waits in the reserve.
+        let reserve: Vec<_> = state.reserve.iter().map(|t| (t.id, t.level)).collect();
+        assert_eq!(reserve, [(9, 3)]);
+        // What schema 2 added starts as on a new island.
+        let new = PlayerState::new(&config);
+        assert_eq!(state.camps, new.camps);
+        assert_eq!((state.resources, state.xp), (Resources::default(), 0));
+        for camp in &state.camps {
+            assert!(state.unit_at(camp.x, camp.y).is_none());
+        }
+
+        // Saved and read again, it is left alone.
+        let stored = serde_json::to_value(&state).unwrap();
+        assert_eq!(
+            PlayerState::from_stored(stored, &config).unwrap(),
+            (state, false)
+        );
+    }
+
+    #[test]
+    fn an_island_of_schema_2_from_before_buildings_loads_unchanged() {
+        // As M3 stored it: none of the fields added since.
+        let config = GameConfig::default();
+        let mut stored = serde_json::to_value(PlayerState::new(&config)).unwrap();
+        let fields = stored.as_object_mut().unwrap();
+        for added in [
+            "buildings",
+            "next_building_id",
+            "training",
+            "tech",
+            "research",
+            "heroes",
+            "leader",
+            "marches",
+            "shield_until",
+            "unread_raids",
+        ] {
+            assert!(fields.remove(added).is_some(), "{added}");
+        }
+        for unit in fields["units"].as_array_mut().unwrap() {
+            unit.as_object_mut().unwrap().remove("march");
+        }
+        fields["resources"]["gold"] = 1234.into();
+        fields["xp"] = 500.into();
+
+        let (state, changed) = PlayerState::from_stored(stored, &config).unwrap();
+        assert!(!changed);
+        let mut expected = PlayerState::new(&config);
+        expected.resources.gold = 1234;
+        expected.xp = 500;
+        assert_eq!(state, expected);
+    }
+
+    #[test]
+    fn an_island_that_cannot_be_read_is_an_error_not_a_new_island() {
+        let config = GameConfig::default();
+        let broken = serde_json::json!({"schema_version": 1, "grid_size": "wide"});
+        assert!(PlayerState::from_stored(broken, &config).is_err());
     }
 
     #[test]

@@ -20,6 +20,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added: the work ledger (`docs/TASKS.md`), this changelog, the milestone checklist (`docs/CHECKLIST.md`) and the decision log (`docs/DECISIONS.md`)
 - Added: a root `README.md` with screenshots, project rules for Claude in `.claude/`, and `docs/GOTCHAS.md`
 
+### M8 — Hardening and release
+
+- Changed: an island saved by an older build is brought forward with everything on it, instead of being replaced by a new one (CR-0002)
+- Changed: behind a reverse proxy named in `NEOWAR_TRUSTED_PROXY`, the login limit counts each player's own address, not the proxy's (CR-0001)
+- Added: the game says when it cannot reach the server, keeps trying, and fetches the island and the map again when it is back (FEAT-0016)
+- Changed: the GitHub workflow also lints the game client for the browser (FEAT-0010)
+
 ### M7 — PvP
 
 - Added: raids — send a march to another player's island; every idle unit there defends, and a win carries off up to 20% of its gold, food and oil (FEAT-0011, FEAT-0012)

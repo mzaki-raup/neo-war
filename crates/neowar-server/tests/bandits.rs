@@ -158,23 +158,40 @@ async fn wounded_units_are_healed_for_a_price_and_placed_from_the_reserve() {
 }
 
 #[tokio::test]
-async fn an_island_from_an_older_build_is_replaced() {
+async fn an_island_from_an_older_build_is_kept_and_brought_forward() {
     let app = TestApp::spawn().await;
     let (_, _, player) = admin_and_player(&app).await;
-    player
-        .send_command(&Command::Merge { from: 1, to: 2 })
-        .await
-        .unwrap();
-    sqlx::query(r#"UPDATE players SET state = '{"schema_version": 1, "grid_size": 12, "units": [], "next_unit_id": 1}'"#)
-        .execute(&app.db)
-        .await
-        .unwrap();
+    player.get_state().await.unwrap();
+    // As M2 stored it: schema 1, with a merged unit a new island has not.
+    sqlx::query(
+        r#"UPDATE players SET state = '{"schema_version": 1, "grid_size": 12, "next_unit_id": 17, "units": [
+            {"id": 2, "branch": "army", "level": 2, "special": false, "x": 5, "y": 5},
+            {"id": 3, "branch": "army", "level": 1, "special": false, "x": 6, "y": 5},
+            {"id": 4, "branch": "army", "level": 1, "special": false, "x": 7, "y": 5}]}'"#,
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
 
-    // A new island, with a new island's peace shield.
-    let config = GameConfig::default();
     let state = player.get_state().await.unwrap().state;
-    let new = PlayerState::new(&config).with_peace_shield(&config, app.clock.now());
-    assert_eq!(state, new);
+    let units: Vec<_> = state.units.iter().map(|u| (u.id, u.level)).collect();
+    assert_eq!(units, [(2, 2), (3, 1), (4, 1)]);
+    assert_eq!(state.camps, PlayerState::new(&GameConfig::default()).camps);
+
+    // It was saved in the new shape, and the game goes on from it.
+    let (version,): (i64,) =
+        sqlx::query_as("SELECT (state->>'schema_version')::bigint FROM players")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(version, 2);
+    let merged = player
+        .send_command(&Command::Merge { from: 3, to: 4 })
+        .await
+        .unwrap()
+        .state;
+    assert_eq!(merged.units.len(), 2);
+    assert_eq!(merged.next_unit_id, 17);
 }
 
 // --- Admin: config ---------------------------------------------------------------

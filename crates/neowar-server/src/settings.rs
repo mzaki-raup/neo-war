@@ -1,7 +1,7 @@
 //! Settings read from environment variables.
 
 use std::env;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -31,6 +31,20 @@ pub fn listen_addr() -> Result<SocketAddr> {
     let addr = env::var("NEOWAR_LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".into());
     addr.parse()
         .with_context(|| format!("NEOWAR_LISTEN is not an address: {addr}"))
+}
+
+/// The reverse proxy in front of the server, from `NEOWAR_TRUSTED_PROXY`:
+/// the address its connections come from. Unset when players connect
+/// directly.
+pub fn trusted_proxy() -> Result<Option<IpAddr>> {
+    match env::var("NEOWAR_TRUSTED_PROXY") {
+        Ok(addr) if !addr.trim().is_empty() => addr
+            .trim()
+            .parse()
+            .map(Some)
+            .with_context(|| format!("NEOWAR_TRUSTED_PROXY is not an address: {addr}")),
+        _ => Ok(None),
+    }
 }
 
 /// Folder holding the browser build of the game client, from `NEOWAR_WEB_DIR`,

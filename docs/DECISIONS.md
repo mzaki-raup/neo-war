@@ -452,17 +452,19 @@ peace shield no longer applies: no island is replaced.
 
 ---
 
-## ADR-029 · One trusted proxy, named by address
+## ADR-029 · A trusted proxy is named by address or network
 
 **Status:** Implemented M8 · interim
 
-**Decision.** `NEOWAR_TRUSTED_PROXY` is the address the reverse proxy
-connects from. Only for a connection from it is `X-Forwarded-For` read,
-and only its last entry, which that proxy wrote. Unset, the header is
-ignored. The address is used for the login limit only.
+**Decision.** `NEOWAR_TRUSTED_PROXY` is where the reverse proxy connects
+from: one address, or a network in CIDR form. Only for a connection from
+there is `X-Forwarded-For` read, and only its last entry, which that proxy
+wrote. Unset, the header is ignored. The address is used for the login
+limit only.
 
-**Consequences.** One proxy, one hop: a chain of proxies or a proxy whose
-address changes (a container given a new one at each start) needs a
-network range instead, which is left until the deployment is designed
-(FEAT-0010). A proxy that replaces the header instead of appending to it
-also works.
+**Consequences.** In the compose stack the proxy's address on
+`docker_app_net` can change, so the subnet is named; any container on that
+network could then forge the header, which is accepted for a network of the
+owner's own services. One hop only: the edge here is Cloudflare tunnel →
+Caddy → server, and Caddy must itself put the player's address
+(`CF-Connecting-IP`) in the header, or every player shares one limit.

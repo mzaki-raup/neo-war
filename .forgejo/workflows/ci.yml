@@ -1,9 +1,10 @@
 name: CI
 
 # Forgejo's own workflow. Without this folder Forgejo runs
-# .github/workflows/ci.yml, which cannot work here: the Forgejo instance has
-# one runner, the owner's own Windows machine (shared with the sibling
-# projects), with no Node, no published actions and no containers.
+# .github/workflows/ci.yml, which cannot work here: the gate runs on the
+# owner's own Windows machine (shared with the sibling projects), a runner
+# with no Node, no published actions and no containers. The image is built
+# and deployed by the two jobs at the end, on the Linux runner.
 #
 # The shape follows the sibling project zenith-desklet. Unlike it, this
 # workflow also runs on main: Neo War has no release workflow to own that
@@ -115,3 +116,93 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --locked -j 4
+
+  # The two jobs below run on the Linux runner next to Forgejo (the one the
+  # my-keep-pad, my-election and homepage workflows use), which has Docker
+  # and published actions. They follow those workflows.
+  docker:
+    name: Docker build & push
+    runs-on: ubuntu-latest
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Requires the secrets REGISTRY_USER and REGISTRY_PASSWORD (a token
+      # with package:write on git.zacx.net).
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Build & push nw-server
+        run: |
+          set -e
+          if [ -z "$REGISTRY_USER" ] || [ -z "$REGISTRY_PASSWORD" ]; then
+            echo "::warning::REGISTRY_USER / REGISTRY_PASSWORD secrets are not set — skipping image publish."
+            exit 0
+          fi
+          echo "$REGISTRY_PASSWORD" | docker login git.zacx.net -u "$REGISTRY_USER" --password-stdin
+          # The image holds the server and the browser build of the client;
+          # the first build compiles both and takes a while.
+          docker build \
+            -t git.zacx.net/owner/nw-server:${{ github.sha }} \
+            -t git.zacx.net/owner/nw-server:latest \
+            .
+          docker push git.zacx.net/owner/nw-server:${{ github.sha }}
+          docker push git.zacx.net/owner/nw-server:latest
+
+  # Auto-deploy: pull the image just built and restart only nw-server, pinned
+  # to this commit. PostgreSQL and the shared edge are never recreated.
+  deploy:
+    name: Deploy (pull & restart nw-server)
+    runs-on: ubuntu-latest
+    needs: docker
+    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        shell: bash
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # The job container cannot read the host's infra/.env, so it is written
+      # from a secret holding the whole production file. Without it nothing
+      # is touched.
+      - name: Write infra/.env from secret
+        run: |
+          printf '%s' "${{ secrets.DOTENV_PRODUCTION }}" > infra/.env
+          if ! grep -q '^POSTGRES_PASSWORD=.' infra/.env || [ -z "$REGISTRY_USER" ]; then
+            echo "::warning::DOTENV_PRODUCTION or the registry secrets are not set — skipping the deploy."
+            rm -f infra/.env
+          fi
+
+      - name: Pull the SHA-tagged image and restart nw-server
+        run: |
+          set -e
+          [ -f infra/.env ] || exit 0
+          docker compose version || (apt-get update -qq && apt-get install -y docker-compose-plugin)
+          echo "$REGISTRY_PASSWORD" | docker login git.zacx.net -u "$REGISTRY_USER" --password-stdin
+          export NW_IMAGE_TAG=${{ github.sha }}
+          docker compose -p neowar -f infra/docker-compose.yml pull nw-server
+          docker compose -p neowar -f infra/docker-compose.yml up -d nw-server
+
+      - name: Health check
+        run: |
+          [ -f infra/.env ] || exit 0
+          for i in $(seq 1 20); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' nw-server)
+            [ "$state" = healthy ] && { echo "Deploy healthy."; exit 0; }
+            sleep 5
+          done
+          echo "::error::nw-server is $state after the deploy."
+          exit 1

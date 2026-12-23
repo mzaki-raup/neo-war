@@ -35,7 +35,7 @@ that; if a screen was not tried by hand, say so and name it.
 
 ## What the tests need
 
-- The server tests need the local PostgreSQL from `db/.env`. Each `TestApp`
+- The server tests need the local PostgreSQL from `infra/.env`. Each `TestApp`
   creates its own `neowar_test_<uuid>` database, with a `TestClock` and a
   bootstrap admin, so tests run in parallel and never touch the `neowar`
   database.

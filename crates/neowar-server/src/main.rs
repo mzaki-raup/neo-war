@@ -9,7 +9,7 @@ use sqlx::PgPool;
 #[tokio::main]
 async fn main() -> Result<()> {
     // Local development settings; real environment variables take precedence.
-    dotenvy::from_path("db/.env").ok();
+    dotenvy::from_path("infra/.env").ok();
     tracing_subscriber::fmt::init();
 
     let db = PgPool::connect_with(settings::database()?).await?;

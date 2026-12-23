@@ -100,7 +100,7 @@ after that check actually ran and passed.
 - **One command, one transaction, one player row lock.** Timers are settled
   lazily when a command or a read arrives, not by a background job.
 - **Passwords and tokens never reach a log, a document, a commit or chat.**
-  Local credentials live only in the git-ignored `db/.env`.
+  Local credentials live only in the git-ignored `infra/.env`.
 - **Commit and push only when the owner asks.** `origin` fetches from the
   owner's Forgejo (`git.zacx.net/owner/neo-war`) and pushes to it and to
   GitHub (`github.com/mzaki-raup/neo-war`); the repository is public on both.

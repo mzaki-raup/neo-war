@@ -1,0 +1,87 @@
+# Neo War — production stack. Drops into the shared self-hosted edge at
+# /home/zaki/docker, joining the existing external docker_app_net (Caddy
+# reaches nw-server by name over it). PostgreSQL stays on a network of its
+# own. Mirrors the my-keep-pad conventions.
+#
+# Deploy:  docker compose -p neowar up -d
+# Backups: docker compose -p neowar --profile backup up -d
+name: neowar
+
+services:
+  # The game server. It also serves the browser client at /.
+  nw-server:
+    image: git.zacx.net/owner/nw-server:${NW_IMAGE_TAG:-latest}
+    container_name: nw-server
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file: .env
+    environment:
+      # The in-cluster database address; the account comes from env_file.
+      PG_HOST: nw-postgres
+      PG_PORT: "5432"
+      NEOWAR_LISTEN: 0.0.0.0:8080
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks: [app_net, nw_data]
+    depends_on:
+      nw-postgres:
+        condition: service_healthy
+
+  nw-postgres:
+    image: postgres:18-alpine
+    container_name: nw-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-neowar}
+      POSTGRES_USER: ${POSTGRES_USER:-neowar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # From PostgreSQL 18 the image keeps its data one level down
+      # (/var/lib/postgresql/18/docker), so the volume is mounted here.
+      - nw_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-neowar} -d ${POSTGRES_DB:-neowar}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [nw_data]
+
+  # Scheduled backup: daily at 02:00 UTC, keeps BACKUP_RETAIN_DAYS of dumps.
+  # The PostgreSQL image is used so pg_dump matches the server's version.
+  nw-backup:
+    image: postgres:18-alpine
+    container_name: nw-backup
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      POSTGRES_HOST: nw-postgres
+      POSTGRES_DB: ${POSTGRES_DB:-neowar}
+      POSTGRES_USER: ${POSTGRES_USER:-neowar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_RETAIN_DAYS: "7"
+    volumes:
+      - nw_backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "-c"]
+    command: ["echo '0 2 * * * sh /backup.sh' | crontab - && crond -f -l 8"]
+    networks: [nw_data]
+    depends_on:
+      nw-postgres:
+        condition: service_healthy
+    profiles: [backup]
+
+networks:
+  app_net:
+    external: true
+    name: docker_app_net
+  nw_data:
+    name: nw_data
+
+volumes:
+  nw_pgdata: {}
+  nw_backups: {}

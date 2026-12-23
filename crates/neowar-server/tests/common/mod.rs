@@ -4,12 +4,12 @@
 // Each test file uses a different part of this module.
 #![allow(dead_code)]
 
-use std::net::IpAddr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use neowar_net::Client;
 use neowar_server::clock::{Clock, TestClock};
+use neowar_server::rate_limit::Network;
 use neowar_server::{AppState, MIGRATOR, auth, serve, settings};
 use neowar_shared::protocol::{CreateUserRequest, Role, UserInfo};
 use sqlx::postgres::PgConnectOptions;
@@ -40,7 +40,7 @@ pub fn start_time() -> DateTime<Utc> {
 
 impl TestApp {
     pub async fn spawn() -> Self {
-        dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../../db/.env")).ok();
+        dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../../infra/.env")).ok();
         let admin_options = settings::database().unwrap();
         let db_name = format!("neowar_test_{}", uuid::Uuid::new_v4().simple());
 
@@ -83,7 +83,7 @@ impl TestApp {
 
     /// Restarts the server as one that sits behind a reverse proxy at
     /// `proxy` and believes its `X-Forwarded-For`.
-    pub async fn restart_behind(&mut self, proxy: IpAddr) {
+    pub async fn restart_behind(&mut self, proxy: Network) {
         self.server.abort();
         (self.client, self.state, self.server) = start(&self.db, &self.clock, Some(proxy)).await;
     }
@@ -130,7 +130,7 @@ impl TestApp {
 async fn start(
     db: &PgPool,
     clock: &Arc<TestClock>,
-    trusted_proxy: Option<IpAddr>,
+    trusted_proxy: Option<Network>,
 ) -> (Client, AppState, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));

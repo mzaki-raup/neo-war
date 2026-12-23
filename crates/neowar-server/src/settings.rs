@@ -1,11 +1,13 @@
 //! Settings read from environment variables.
 
 use std::env;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use sqlx::postgres::PgConnectOptions;
+
+use crate::rate_limit::Network;
 
 fn var(name: &str) -> Result<String> {
     env::var(name).with_context(|| format!("environment variable {name} is not set"))
@@ -33,16 +35,14 @@ pub fn listen_addr() -> Result<SocketAddr> {
         .with_context(|| format!("NEOWAR_LISTEN is not an address: {addr}"))
 }
 
-/// The reverse proxy in front of the server, from `NEOWAR_TRUSTED_PROXY`:
-/// the address its connections come from. Unset when players connect
-/// directly.
-pub fn trusted_proxy() -> Result<Option<IpAddr>> {
+/// Where the reverse proxy in front of the server connects from, from
+/// `NEOWAR_TRUSTED_PROXY`: one address, or a network such as
+/// `172.18.0.0/16`. Unset or empty when players connect directly.
+pub fn trusted_proxy() -> Result<Option<Network>> {
     match env::var("NEOWAR_TRUSTED_PROXY") {
-        Ok(addr) if !addr.trim().is_empty() => addr
-            .trim()
-            .parse()
-            .map(Some)
-            .with_context(|| format!("NEOWAR_TRUSTED_PROXY is not an address: {addr}")),
+        Ok(text) if !text.trim().is_empty() => text.trim().parse().map(Some).map_err(|error| {
+            anyhow!("NEOWAR_TRUSTED_PROXY is not an address or a network: {error}")
+        }),
         _ => Ok(None),
     }
 }

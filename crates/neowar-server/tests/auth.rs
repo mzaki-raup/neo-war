@@ -325,7 +325,8 @@ async fn a_forged_forwarding_header_does_not_get_around_the_address_limit() {
 async fn behind_a_trusted_proxy_the_limit_is_per_forwarded_address() {
     let mut app = TestApp::spawn().await;
     // The test's own connections stand in for the proxy's.
-    app.restart_behind("127.0.0.1".parse().unwrap()).await;
+    // The proxy is named by its network, as in the compose stack.
+    app.restart_behind("127.0.0.0/8".parse().unwrap()).await;
 
     for i in 0..20 {
         // What the client itself put in the header comes first and is

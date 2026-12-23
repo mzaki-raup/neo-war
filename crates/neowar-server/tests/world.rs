@@ -816,6 +816,24 @@ async fn pushed(events: &mut neowar_net::Events) -> Vec<neowar_net::Push> {
     seen
 }
 
+/// What the server pushed, when `count` events are expected: waits for
+/// them however busy the machine is, then a moment more, so that one too
+/// many is still seen.
+async fn told(events: &mut neowar_net::Events, count: usize) -> Vec<neowar_net::Push> {
+    let mut seen = Vec::new();
+    for _ in 0..1000 {
+        if seen.len() >= count {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        while let Some(push) = events.poll() {
+            seen.push(push);
+        }
+    }
+    seen.extend(pushed(events).await);
+    seen
+}
+
 /// Waits until the server has closed the connection; nothing else may come
 /// from it first.
 async fn ended(events: &mut neowar_net::Events) {
@@ -877,14 +895,14 @@ async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
     // changed, Dave nothing.
     app.clock.advance(Duration::seconds(480));
     assert_eq!(run_due(&app.state).await.unwrap(), 1);
-    let told = [
+    let expected = [
         Event::StateChanged,
         Event::WorldChanged,
         Event::BattleReport,
     ];
-    assert_eq!(pushed(&mut sockets[0]).await, told.map(Push::Event));
+    assert_eq!(told(&mut sockets[0], 3).await, expected.map(Push::Event));
     assert_eq!(
-        pushed(&mut sockets[1]).await,
+        told(&mut sockets[1], 1).await,
         [Push::Event(Event::WorldChanged)]
     );
     assert_eq!(pushed(&mut sockets[2]).await, []);
@@ -892,8 +910,8 @@ async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
     // Home again: only Alice sees her island.
     app.clock.advance(Duration::seconds(480));
     assert_eq!(run_due(&app.state).await.unwrap(), 1);
-    let told = [Event::StateChanged, Event::WorldChanged];
-    assert_eq!(pushed(&mut sockets[0]).await, told.map(Push::Event));
+    let expected = [Event::StateChanged, Event::WorldChanged];
+    assert_eq!(told(&mut sockets[0], 2).await, expected.map(Push::Event));
     assert_eq!(pushed(&mut sockets[1]).await, []);
     assert_eq!(pushed(&mut sockets[2]).await, []);
 
@@ -904,7 +922,7 @@ async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
     };
     admin.save_config(&request).await.unwrap();
     for events in &mut sockets {
-        assert_eq!(pushed(events).await, [Push::Event(Event::ConfigChanged)]);
+        assert_eq!(told(events, 1).await, [Push::Event(Event::ConfigChanged)]);
     }
 }
 
@@ -988,7 +1006,7 @@ async fn a_client_that_reconnects_after_a_restart_gets_the_events_from_then_on()
     request.base_version = 2;
     admin.save_config(&request).await.unwrap();
     assert_eq!(
-        pushed(&mut again).await,
+        told(&mut again, 1).await,
         [Push::Event(Event::ConfigChanged)]
     );
 }

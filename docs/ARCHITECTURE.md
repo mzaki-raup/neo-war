@@ -252,12 +252,13 @@ Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` a
 
 ## 12. Deployment
 
-- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials, the folder of the browser build (`NEOWAR_WEB_DIR`, default `web`), and the address of the reverse proxy in front of it, if any (`NEOWAR_TRUSTED_PROXY`; only that proxy's `X-Forwarded-For` is believed, for the login limit).
+- The server is a single binary configured by environment variables: database URL, listen address, bootstrap admin credentials, the folder of the browser build (`NEOWAR_WEB_DIR`, default `web`), and where the reverse proxy in front of it connects from, if there is one (`NEOWAR_TRUSTED_PROXY`, an address or a network; only from there is `X-Forwarded-For` believed, for the login limit). On a development machine they are read from `infra/.env`.
 - `scripts/build-web.ps1` builds the browser client into `web/pkg` (it needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`). It uses the size-focused `web-release` profile and writes a gzip copy of the game file, which the server sends to browsers that accept gzip (about 10 MB instead of 52 MB). Running `wasm-opt` on the output would shrink it further; that is left for M8.
 - Migrations run at startup.
-- A Docker Compose file runs PostgreSQL and the server for local use and small deployments.
+- `infra/docker-compose.yml` is the production stack, in the layout of the owner's other self-hosted projects: `nw-server` (the image `git.zacx.net/owner/nw-server`, built from the root `Dockerfile` with the browser client inside), `nw-postgres` and, under the `backup` profile, `nw-backup`. The server joins the shared edge network `docker_app_net`, where the reverse proxy reaches it by name and ends TLS; PostgreSQL is only on the stack's own `nw_data` network. No port is published on the host.
+- On Forgejo a push to `main` that passes the gate builds and pushes the image and restarts `nw-server` pinned to that commit. PostgreSQL is never recreated by a deploy.
 - Logging uses `tracing`, with a request id per HTTP call and a march id per march-loop step.
-- Backups are PostgreSQL dumps; the whole game state is in the one database.
+- Backups are PostgreSQL dumps; the whole game state is in the one database. `nw-backup` writes one each day at 02:00 UTC into the `nw_backups` volume and keeps seven days.
 
 ## 13. Decisions deferred
 

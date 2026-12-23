@@ -8,7 +8,7 @@ pub mod rate_limit;
 pub mod settings;
 pub mod world;
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 
 use axum::extract::State;
@@ -21,7 +21,7 @@ use tower_http::services::ServeDir;
 
 use crate::clock::Clock;
 use crate::game::LiveConfig;
-use crate::rate_limit::LoginLimiter;
+use crate::rate_limit::{LoginLimiter, Network};
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
@@ -30,8 +30,9 @@ pub struct AppState {
     pub db: PgPool,
     pub clock: Arc<dyn Clock>,
     pub login_limiter: Arc<LoginLimiter>,
-    /// The reverse proxy whose `X-Forwarded-For` is believed, if any.
-    pub trusted_proxy: Option<IpAddr>,
+    /// Where the reverse proxy whose `X-Forwarded-For` is believed
+    /// connects from, if there is one.
+    pub trusted_proxy: Option<Network>,
     /// The players connected for push events.
     pub hub: Arc<push::Hub>,
     /// The config in force. Saving a new version swaps it; see [`AppState::config`].

@@ -4,7 +4,7 @@
 
 | Command | Does |
 |---|---|
-| `cargo run -p neowar-server` | The server. Reads `db/.env`, applies migrations, serves the API and the browser client from `web/`. |
+| `cargo run -p neowar-server` | The server. Reads `infra/.env`, applies migrations, serves the API and the browser client from `web/`. |
 | `cargo run -p neowar-client` | The game client on the desktop. |
 | `cargo run -p neowar-admin` | The admin client. |
 | `scripts/build-web.ps1` | Builds the game client for the browser into `web/pkg` (git-ignored). |
@@ -18,7 +18,7 @@ matches `Cargo.lock`; the script's header says how to install both.
 
 `PG_HOST`, `PG_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `NEOWAR_LISTEN`, `NEOWAR_WEB_DIR`, `NEOWAR_ADMIN_USERNAME`,
-`NEOWAR_ADMIN_PASSWORD`, `NEOWAR_TRUSTED_PROXY` (optional). They come from `db/.env`; a variable set in the
+`NEOWAR_ADMIN_PASSWORD`, `NEOWAR_TRUSTED_PROXY` (optional). They come from `infra/.env`; a variable set in the
 environment wins over the file.
 
 ## Trying a change by hand
@@ -35,8 +35,8 @@ Never against the owner's `neowar` database. Use a throwaway one:
 4. Open `http://127.0.0.1:18080/` and try the screen.
 5. Stop **that** server by its process id, and drop `neowar_webcheck`.
 
-Read values out of `db/.env` one at a time
-(`tr -d '\r' < db/.env | grep '^NAME=' | cut -d= -f2-`), straight into the
+Read values out of `infra/.env` one at a time
+(`tr -d '\r' < infra/.env | grep '^NAME=' | cut -d= -f2-`), straight into the
 command that needs them. Never `eval` or `source` the file, and never print a
 value.
 

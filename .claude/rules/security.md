@@ -37,7 +37,7 @@ any of it.
 
 ## Secrets
 
-- `db/.env` is git-ignored and is the only place local credentials live. Never
+- `infra/.env` is git-ignored and is the only place local credentials live. Never
   copy a value from it into a committed file, a document, a log, a memory note
   or chat. Never commit a real password as a default.
 - Test and by-hand runs use made-up credentials on a throwaway database.

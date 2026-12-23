@@ -91,18 +91,8 @@ client, `scripts/` the browser build, `docs/` the design.
 
 You need Rust (stable, edition 2024) and PostgreSQL.
 
-1. Create `db/.env` (it is git-ignored) with your database settings and the
-   first admin account:
-
-   ```
-   PG_HOST=localhost
-   PG_PORT=5432
-   POSTGRES_USER=...
-   POSTGRES_PASSWORD=...
-   POSTGRES_DB=neowar
-   NEOWAR_ADMIN_USERNAME=...
-   NEOWAR_ADMIN_PASSWORD=...
-   ```
+1. Copy `infra/.env.example` to `infra/.env` (it is git-ignored) and set
+   your database settings and the first admin account.
 
 2. Start the server. It applies the migrations, creates the admin account on
    first start and listens on `127.0.0.1:8080` (change with `NEOWAR_LISTEN`).
@@ -136,6 +126,30 @@ You need Rust (stable, edition 2024) and PostgreSQL.
 The admin must change the bootstrap password at first login, and creates the
 player accounts; there is no self-registration.
 
+## Deploying
+
+`infra/docker-compose.yml` runs the server and its PostgreSQL in Docker. It
+expects a reverse proxy on an existing network named `docker_app_net`, which
+reaches the server as `nw-server:8080` and ends TLS; nothing is published on
+the host.
+
+```bash
+cd infra
+cp .env.example .env    # set every change-me
+docker compose -p neowar up -d
+docker compose -p neowar --profile backup up -d    # daily dumps, kept 7 days
+```
+
+The image, `git.zacx.net/owner/nw-server`, is built from the `Dockerfile` in
+the repository root: the server with the browser client inside. On Forgejo, a
+push to `main` that passes the gate builds it, pushes it and restarts
+`nw-server` on that commit, once the secrets `REGISTRY_USER`,
+`REGISTRY_PASSWORD` and `DOTENV_PRODUCTION` (the whole `infra/.env`) are set.
+
+Behind the proxy, set `NEOWAR_TRUSTED_PROXY` to the proxy's address or the
+network's subnet, and have the proxy pass the player's address in
+`X-Forwarded-For`; otherwise every player shares one login limit.
+
 ## Developing
 
 The definition of done is four commands, all green:
@@ -156,7 +170,7 @@ cargo clippy -p neowar-client --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
 ```
 
-The server tests need the PostgreSQL from `db/.env`; each test creates and
+The server tests need the PostgreSQL from `infra/.env`; each test creates and
 uses its own database.
 
 ## Documents

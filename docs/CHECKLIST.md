@@ -144,7 +144,7 @@ Last updated: 2026-12-23
 |---|---|---|
 | Islands from an older build are migrated | Completed | CR-0002 · rule and server tests |
 | Login limit behind a reverse proxy | Completed | CR-0001 · tests; not tried behind a real proxy |
-| Deployment: Docker Compose, TLS, the image | In-Progress | FEAT-0010 · CI is done; the compose file and image are not started |
+| Deployment: Docker Compose, TLS, the image | In-Progress | FEAT-0010 · written in the house layout; **nothing of it has run**: no Docker on the development machine, and the secrets and the proxy entry are the owner's to add |
 | Backup and restore drill | Pending | FEAT-0015 · waits for FEAT-0010 |
 | Client errors and reconnect | Completed | FEAT-0016 · server test; tried in the browser across a server restart; the desktop build not tried |
 | Logging and metrics | Pending | FEAT-0017 · needs the owner's answer on what to measure |

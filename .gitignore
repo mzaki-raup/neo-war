@@ -6,7 +6,7 @@
 /web/pkg/
 
 # Local environment and secrets
-/db/.env
+/infra/.env
 
 # OS / editor
 Thumbs.db

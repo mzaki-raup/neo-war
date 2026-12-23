@@ -9,10 +9,10 @@ then the fix.
 
 - **PostgreSQL on this machine answers on `localhost`, not `127.0.0.1`.**
   Connections to `127.0.0.1` failed authentication while the same credentials
-  worked through `localhost`. `PG_HOST` in `db/.env` is `localhost`; keep it.
-- **`db/.env` had CRLF line endings.** Values read with `cut` carried a
+  worked through `localhost`. `PG_HOST` in `infra/.env` is `localhost`; keep it.
+- **`infra/.env` had CRLF line endings.** Values read with `cut` carried a
   trailing `\r` and the password was refused. Strip it when reading:
-  `tr -d '\r' < db/.env | grep '^NAME=' | cut -d= -f2-`.
+  `tr -d '\r' < infra/.env | grep '^NAME=' | cut -d= -f2-`.
 - **`psql` is not on `PATH`.** It is at
   `C:\Program Files\PostgreSQL\18\bin\psql.exe`.
 
@@ -126,3 +126,24 @@ then the fix.
   field has needed `#[serde(default)]`; when building specs moved from named
   fields to a map in M5, an M4 config fell back to the default table by the
   same mechanism.
+
+- **A push test that waits a fixed moment for an event fails on a busy
+  machine.** `an_event_reaches_the_players_who_can_see_it_and_nobody_else`
+  gave events 300 ms and failed once in a full parallel run. Where events
+  are expected, the tests now wait for that many (`told`); the fixed moment
+  (`pushed`) is only for asserting that nothing comes.
+
+## Deployment
+
+- **`pg_dump` must be as new as the server.** The backup container uses the
+  PostgreSQL image of the same major version, not a small image with whatever
+  client its package manager has.
+- **From PostgreSQL 18 the image's data folder moved.** The volume is mounted
+  at `/var/lib/postgresql`, not `/var/lib/postgresql/data`.
+- **Behind Cloudflare tunnel and Caddy, `X-Forwarded-For` is the tunnel's
+  address** unless Caddy is told to pass `CF-Connecting-IP`. Without that,
+  and `NEOWAR_TRUSTED_PROXY`, twenty wrong passwords from anyone lock every
+  player out for fifteen minutes.
+- **`git.zacx.net` is behind Cloudflare, which refuses uploads over 100 MB.**
+  An image layer larger than that cannot be pushed through it; my-money-flow
+  pushes to Forgejo's container address instead.

@@ -304,15 +304,15 @@ small group plays for a week without data loss or a blocking bug.
 - **State:** In-Progress · **Milestone:** M8
 - [x] A new `infra/` folder with a Docker Compose file, `.env` (git-ignored) and `.env.example` (task 0.2, moved from M0). The compose file pulls the server image from the owner's Forgejo registry (`git.zacx.net`, running in OrbStack on the owner's Mac mini)
 - [x] Move `db/.env` into `infra/` and remove the `db/` folder; update everything that names `db/.env` (the server's settings, the test harness, `.gitignore`, the rules, README, GOTCHAS)
-- [ ] Build and publish the server image to the Forgejo registry — written 2026-12-23 (a root `Dockerfile`; `docker` and `deploy` jobs in the Forgejo workflow). Built on Forgejo run 11 (`1b79c86`, 2026-12-23): 255 MB, 57.7 MB compressed, in 3m51s; **not published** (no registry secrets) and never started as a container
-- [ ] The owner adds the secrets `REGISTRY_USER`, `REGISTRY_PASSWORD` and `DOTENV_PRODUCTION`, and a site entry for `nw-server:8080` in the shared Caddyfile that passes `CF-Connecting-IP` as `X-Forwarded-For`
+- [x] Build and publish the server image to the Forgejo registry — written 2026-12-23 (a root `Dockerfile`; `docker` and `deploy` jobs in the Forgejo workflow). Built on Forgejo run 11 (`1b79c86`, 2026-12-23): 255 MB, 57.7 MB compressed, in 3m51s; published and deployed on run 13 (`02d52eb`), where `nw-server` came up healthy
+- [x] The owner adds the secrets `REGISTRY_USER`, `REGISTRY_PASSWORD` and `DOTENV_PRODUCTION`, and a site entry for `nw-server:8080` in the shared Caddyfile that passes `CF-Connecting-IP` as `X-Forwarded-For`
 - [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
 - [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests
 - [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
 - [x] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB) — done 2026-12-23; run 5 passed the settings check
 - [x] The Forgejo workflow green for a pushed commit — run 6 on `b740a24`, 2026-12-23: the whole gate, 126 tests
 - [x] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate — green on `344a108`, 2026-12-23
-- [ ] Test: `docker compose up` gives a server that answers the health check
+- [x] Test: `docker compose up` gives a server that answers the health check — the deploy job on run 13, and `https://neowar.zacx.net/api/health` answered with `database: true`, 2026-12-23
 - [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
 - [ ] App: the browser client served by the composed server
 - [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
@@ -375,6 +375,15 @@ small group plays for a week without data loss or a blocking bug.
 - [ ] App: browser client — a building shows no lines across it
 - [ ] Docs: CHANGELOG · GOTCHAS
 - **Notes:** Found in M4. Cosmetic; may disappear with real art.
+
+### BUG-0004 · Nothing can be pasted into a text field in the browser
+- **State:** In-Progress · **Milestone:** M8
+- [x] Let the browser handle key presses itself (`prevent_default_event_handling: false` on the window), so Ctrl+V raises the `paste` event the text fields listen for
+- [ ] Test: none possible without a browser — say so
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 188 tests, 2026-12-23
+- [ ] App: browser client — text pasted into the name and password fields
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** Found by the owner on 2026-12-23 at the first sign-in on `neowar.zacx.net`. Tried in the built-in browser on a throwaway server: a Ctrl+V key press is no longer cancelled, and a `paste` event put its text into the focused name field. That browser cannot press a real paste, so the App box waits for a real Ctrl+V.
 
 ---
 

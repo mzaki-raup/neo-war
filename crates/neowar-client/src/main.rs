@@ -22,6 +22,9 @@ fn main() {
                 title: "Neo War".into(),
                 // In a browser, fill the page instead of a fixed-size canvas.
                 fit_canvas_to_parent: true,
+                // Left on, the browser never sees Ctrl+V, so nothing can be
+                // pasted into a text field.
+                prevent_default_event_handling: false,
                 ..default()
             }),
             ..default()

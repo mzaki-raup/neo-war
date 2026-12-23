@@ -77,6 +77,10 @@ then the fix.
 - **A resource that is not `Send` in the browser cannot be a `Resource`.**
   The WebSocket handle is one; it lives in a non-send resource
   (`init_non_send`, `NonSendMut`) beside the world screen's ordinary one.
+- **In a browser, Bevy's window cancels the browser's own handling of every
+  key press unless `prevent_default_event_handling` is `false`.** Left on,
+  Ctrl+V never raises the `paste` event that bevy_egui's text fields listen
+  for, so nothing can be pasted.
 
 ## Driving the browser client from automation
 

@@ -135,10 +135,21 @@ impl Drop for TestApp {
                 .unwrap();
             runtime.block_on(async {
                 let mut conn = options.connect().await.unwrap();
-                sqlx::query(sqlx::AssertSqlSafe(sql))
-                    .execute(&mut conn)
-                    .await
-                    .unwrap();
+                // FORCE ends the other sessions in the database first. A
+                // role that is not a superuser may not end one it does not
+                // own (seen on the CI runner: "permission denied to
+                // terminate process", most likely an autovacuum worker), so
+                // give such a session a few seconds to leave by itself.
+                let mut tries = 0;
+                loop {
+                    let drop = sqlx::query(sqlx::AssertSqlSafe(sql.clone()));
+                    match drop.execute(&mut conn).await {
+                        Ok(_) => break,
+                        Err(error) if tries == 20 => panic!("{error}"),
+                        Err(_) => tries += 1,
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
             });
         })
         .join()

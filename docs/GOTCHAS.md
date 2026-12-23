@@ -40,6 +40,16 @@ then the fix.
   names only tags leaves branches unmatched; give it `branches: ['**']`.
 
 
+- **`DROP DATABASE … WITH (FORCE)` can be refused for a role that is not a
+  superuser.** On the Forgejo runner one test in seventeen failed in its
+  cleanup with "permission denied to terminate process": another role's
+  session (most likely an autovacuum worker) was in the test database, and
+  only its owner or a member of `pg_signal_backend` may end it. The harness
+  now retries the drop for a few seconds. A database left behind is named
+  `neowar_test_<uuid>`.
+- **Forgejo masks secret values anywhere in its logs.** With the CI database
+  user named like the project, crate names in the log read `***-server`.
+
 ## Rust and lints
 
 - **Clippy `type_complexity` on table-shaped test or default data.** A long

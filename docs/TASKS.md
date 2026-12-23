@@ -275,7 +275,7 @@ that would otherwise be forgotten is listed here.
 - [x] A git remote: `origin` on Forgejo, with GitHub as a second push URL (the owner, 2026-12-23)
 - [x] `.github/workflows/ci.yml` green on GitHub for a pushed commit (task 0.7) — `b56ff38`, 2026-12-23: fmt, clippy and 126 tests
 - [x] A `.forgejo/workflows/ci.yml` that suits the Forgejo runner: manual checkout, PowerShell, no containers, the whole gate including the wasm clippy step
-- [ ] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB)
+- [x] The owner sets the Forgejo repository secrets `NEOWAR_CI_PG_USER` and `NEOWAR_CI_PG_PASSWORD` (a PostgreSQL account on the runner with CREATEDB) — done 2026-12-23; run 5 passed the settings check
 - [ ] The Forgejo workflow green for a pushed commit
 - [ ] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate
 - [ ] Test: `docker compose up` gives a server that answers the health check

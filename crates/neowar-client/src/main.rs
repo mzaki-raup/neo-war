@@ -53,6 +53,8 @@ enum Screen {
 /// What a finished background call hands back to the user interface.
 enum Outcome {
     LoggedIn(Result<LoginResponse, Error>),
+    /// The session kept from the last visit was asked about.
+    Resumed(Result<UserInfo, Error>),
     PasswordChanged(Result<(), Error>),
 }
 
@@ -74,6 +76,48 @@ fn default_server() -> String {
         .unwrap_or_default()
 }
 
+/// What "Stay signed in" keeps in the browser: the username and the session
+/// token, never the password.
+#[cfg(target_arch = "wasm32")]
+mod remembered {
+    const KEY: &str = "neowar.session";
+
+    fn storage() -> Option<web_sys::Storage> {
+        web_sys::window()?.local_storage().ok()?
+    }
+
+    pub fn load() -> Option<(String, String)> {
+        let text = storage()?.get_item(KEY).ok()??;
+        let (username, token) = text.split_once('\n')?;
+        Some((username.to_owned(), token.to_owned()))
+    }
+
+    pub fn save(username: &str, token: &str) {
+        if let Some(storage) = storage() {
+            let _ = storage.set_item(KEY, &format!("{username}\n{token}"));
+        }
+    }
+
+    pub fn forget() {
+        if let Some(storage) = storage() {
+            let _ = storage.remove_item(KEY);
+        }
+    }
+}
+
+/// The desktop client keeps nothing: several can run side by side, each
+/// signed in as someone else.
+#[cfg(not(target_arch = "wasm32"))]
+mod remembered {
+    pub fn load() -> Option<(String, String)> {
+        None
+    }
+
+    pub fn save(_username: &str, _token: &str) {}
+
+    pub fn forget() {}
+}
+
 #[derive(Resource)]
 struct Session {
     screen: Screen,
@@ -92,13 +136,15 @@ struct Session {
     password: String,
     new_password: String,
     confirm_password: String,
+    /// "Stay signed in" is ticked.
+    remember: bool,
     me: Option<UserInfo>,
 }
 
 impl Default for Session {
     fn default() -> Self {
         let server = default_server();
-        Self {
+        let mut session = Self {
             screen: Screen::Login,
             client: Client::new(&server),
             pending: None,
@@ -111,8 +157,20 @@ impl Default for Session {
             password: String::new(),
             new_password: String::new(),
             confirm_password: String::new(),
+            remember: false,
             me: None,
+        };
+        // A session kept from the last visit: ask the server whether it stands.
+        if let Some((username, token)) = remembered::load() {
+            session.client = session.client.with_token(token);
+            session.username = username;
+            session.remember = true;
+            let client = session.client.clone();
+            session.pending = Some(Mutex::new(neowar_net::spawn(async move {
+                Outcome::Resumed(client.me().await)
+            })));
         }
+        session
     }
 }
 
@@ -122,11 +180,14 @@ impl Session {
         self.pending = Some(Mutex::new(call));
     }
 
-    /// Back to the sign-in screen, keeping what the player typed there.
+    /// Back to the sign-in screen, keeping what the player typed there. The
+    /// session kept for the next visit is over too.
     fn reset(&mut self) {
+        remembered::forget();
         *self = Self {
             server: self.server.clone(),
             username: self.username.clone(),
+            remember: self.remember,
             ..Self::default()
         };
     }
@@ -183,6 +244,9 @@ impl Session {
         self.pending = None;
         match outcome {
             Outcome::LoggedIn(Ok(response)) => {
+                if self.remember {
+                    remembered::save(&response.user.username, &response.token);
+                }
                 self.client = self.client.with_token(response.token);
                 if response.user.must_change_password {
                     self.screen = Screen::ChangePassword;
@@ -191,6 +255,15 @@ impl Session {
                     self.screen = Screen::Home;
                 }
                 self.me = Some(response.user);
+            }
+            Outcome::Resumed(Ok(user)) => {
+                self.me = Some(user);
+                self.screen = Screen::Home;
+            }
+            // It ended meanwhile: sign in as usual.
+            Outcome::Resumed(result @ Err(_)) if is_signed_out(&result) => {
+                remembered::forget();
+                self.client = Client::new(&self.server);
             }
             Outcome::PasswordChanged(Ok(())) => {
                 self.password.clear();
@@ -201,7 +274,9 @@ impl Session {
             Outcome::PasswordChanged(result @ Err(_)) if is_signed_out(&result) => {
                 self.signed_out_by_server();
             }
-            Outcome::LoggedIn(Err(error)) | Outcome::PasswordChanged(Err(error)) => {
+            Outcome::LoggedIn(Err(error))
+            | Outcome::Resumed(Err(error))
+            | Outcome::PasswordChanged(Err(error)) => {
                 self.error = Some(error.to_string());
             }
         }
@@ -290,6 +365,13 @@ fn login_screen(ui: &mut egui::Ui, session: &mut Session) {
         ui.add(password_field(&mut session.password));
         ui.end_row();
     });
+    // Only a browser keeps a session: see `remembered`.
+    if cfg!(target_arch = "wasm32") {
+        ui.checkbox(&mut session.remember, "Stay signed in")
+            .on_hover_text(
+                "Keeps you signed in on this device for up to a week. Your password is not stored.",
+            );
+    }
     if ui.button("Sign in").clicked() {
         session.client = Client::new(&session.server);
         let (client, username, password) = (

@@ -88,6 +88,9 @@ impl Building {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Training {
     pub troop: Troop,
+    /// When its turn comes: an order waits while every place is taken.
+    #[serde(default)]
+    pub starts_at: DateTime<Utc>,
     pub done_at: DateTime<Utc>,
 }
 

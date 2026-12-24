@@ -122,25 +122,30 @@ async fn training_started_before_logging_out_is_done_at_the_next_login() {
         state.training[0].done_at,
         app.clock.now() + Duration::seconds(240)
     );
-    assert_api_error(player.send_command(&train(1)).await, 422, "training_full");
     assert_api_error(
         player.send_command(&train(4)).await,
         422,
         "level_not_trainable",
     );
+    // The one place is taken: four more wait their turn, a sixth is refused.
+    for _ in 0..4 {
+        player.send_command(&train(1)).await.unwrap();
+    }
+    assert_api_error(player.send_command(&train(1)).await, 422, "training_full");
     let started_at = app.clock.now();
     player.logout().await.unwrap();
 
     // A week passes. Nothing touches the stored island.
     app.clock.advance(Duration::days(7));
     let (untouched, updated_at) = stored(&app).await;
-    assert_eq!(untouched.training.len(), 1);
+    assert_eq!(untouched.training.len(), 5);
     assert!(untouched.reserve.is_empty());
     assert_eq!(updated_at, started_at);
 
     let player = app.login("alice", PASSWORD).await;
     let state = player.get_state().await.unwrap().state;
     assert!(state.training.is_empty());
+    assert_eq!(state.reserve.len(), 5);
     let troop = state.reserve[0];
     assert_eq!((troop.branch, troop.level), (Branch::Army, 3));
     // Settling was saved, and the unit can be put on the island.

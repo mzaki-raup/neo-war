@@ -165,6 +165,15 @@ pub struct TrainingConfig {
     pub base_seconds: PerBranch<u32>,
     /// Cost and time are multiplied by this for each level above 1.
     pub level_factor: f64,
+    /// How many units of one branch can be ordered at a time: those in
+    /// training and those waiting for a place. A branch with more places
+    /// than this still fills every place.
+    #[serde(default = "default_training_queue")]
+    pub queue: u8,
+}
+
+fn default_training_queue() -> u8 {
+    5
 }
 
 impl TrainingConfig {
@@ -1271,6 +1280,7 @@ impl Default for GameConfig {
                     air: 90,
                 },
                 level_factor: 2.0,
+                queue: default_training_queue(),
             },
             healing: HealingConfig {
                 cost_fraction: 0.25,

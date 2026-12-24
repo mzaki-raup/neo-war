@@ -13,6 +13,11 @@
     <!-- pkg/ is produced by scripts/build-web.ps1 -->
     <script type="module">
       import init from "./pkg/neowar-client.js";
+      // Tab belongs to the game (the next text field), not to the browser,
+      // which would take the keyboard away from the canvas.
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Tab") event.preventDefault();
+      });
       init();
     </script>
   </body>

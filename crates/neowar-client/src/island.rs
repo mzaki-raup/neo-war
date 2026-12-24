@@ -33,6 +33,7 @@ impl Plugin for IslandPlugin {
                 pointer,
                 redraw,
                 walk,
+                glide,
                 draw_grid,
             )
                 .chain(),
@@ -64,6 +65,19 @@ struct Walk {
     held: Option<Box<StateResponse>>,
     /// The fight is over and the survivors are walking home.
     back: bool,
+}
+
+/// How long a dropped unit takes to settle on its tile, in seconds.
+const GLIDE_SECONDS: f64 = 0.2;
+
+/// A unit dropped on a tile, sliding from where it was let go.
+struct Glide {
+    unit: UnitId,
+    from: Vec2,
+    to: Vec2,
+    started: f64,
+    /// The server's answer, kept until the unit is there.
+    held: Option<Box<StateResponse>>,
 }
 
 /// Something waiting for the player to click the tile it goes on.
@@ -124,6 +138,8 @@ pub struct Island {
 
     /// The units walking to or from a bandit camp.
     walk: Option<Walk>,
+    /// The unit sliding onto the tile it was dropped on.
+    glide: Option<Glide>,
     /// The unit being dragged.
     drag: Option<UnitId>,
     /// The building being dragged, and which of its tiles is held.
@@ -232,10 +248,14 @@ fn follow_session(session: Res<Session>, mut island: ResMut<Island>, time: Res<T
         island.message = None;
         island.refetch = true;
     }
-    // Nothing is sent while units are on their way to a fight: its answer
-    // is not shown yet.
+    // Nothing is sent while units are on their way to a fight, or a unit is
+    // still sliding onto its tile: the last answer is not shown yet.
     let walking_out = island.walk.as_ref().is_some_and(|walk| !walk.back);
-    if island.pending.is_some() || island.load_failed || walking_out {
+    let held = island
+        .glide
+        .as_ref()
+        .is_some_and(|glide| glide.held.is_some());
+    if island.pending.is_some() || island.load_failed || walking_out || held {
         return;
     }
     let client = session.client.clone();
@@ -296,6 +316,7 @@ fn receive(mut island: ResMut<Island>) {
     else {
         return;
     };
+    let island = &mut *island;
     island.pending = None;
     island.stale = true;
     match loaded {
@@ -305,9 +326,10 @@ fn receive(mut island: ResMut<Island>) {
             island.config_version = config.version;
             island.accept(response);
         }
-        Loaded::State(Ok(response)) => match &mut island.walk {
+        Loaded::State(Ok(response)) => match (&mut island.walk, &mut island.glide) {
             // Shown when the units get there.
-            Some(walk) if !walk.back => walk.held = Some(response),
+            (Some(walk), _) if !walk.back => walk.held = Some(response),
+            (_, Some(glide)) => glide.held = Some(response),
             _ => island.accept(*response),
         },
         Loaded::Island(Err(error)) => {
@@ -316,8 +338,34 @@ fn receive(mut island: ResMut<Island>) {
         }
         Loaded::State(Err(error)) => {
             island.walk = None;
+            island.glide = None;
             island.message = Some(error.to_string());
         }
+    }
+}
+
+/// Every frame: slides a dropped unit onto its tile, then shows what the
+/// server made of the move or the merge.
+fn glide(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transform)>) {
+    let island = &mut *island;
+    let Some(glide) = &mut island.glide else {
+        return;
+    };
+    let done = ((island.clock - glide.started) / GLIDE_SECONDS).min(1.0) as f32;
+    for (sprite, mut transform) in &mut sprites {
+        if sprite.0 == glide.unit {
+            transform.translation = glide.from.lerp(glide.to, done).extend(100.0);
+        }
+    }
+    // It stays there until the answer has come.
+    if done < 1.0 || island.pending.is_some() {
+        return;
+    }
+    let held = glide.held.take();
+    island.glide = None;
+    island.stale = true;
+    if let Some(response) = held {
+        island.accept(*response);
     }
 }
 
@@ -560,7 +608,18 @@ fn pointer(
             y,
         },
     };
+    let to = iso::tile_center(x, y, state.grid_size);
     island.request(command);
+    // Accepted here: it slides from where it was let go onto the tile.
+    if let (Some(from), Some(_)) = (cursor, &island.outbox) {
+        island.glide = Some(Glide {
+            unit: dragged,
+            from,
+            to,
+            started: island.clock,
+            held: None,
+        });
+    }
 }
 
 pub(crate) fn branch_color(branch: Branch) -> Color {
@@ -989,11 +1048,14 @@ impl Island {
             ui.separator();
             ui.strong("Training");
             for job in &state.training {
-                ui.label(format!(
-                    "{}: {}",
-                    describe(&config, job.troop.branch, job.troop.level),
-                    countdown(job.done_at, now)
-                ));
+                let name = describe(&config, job.troop.branch, job.troop.level);
+                ui.label(match job.starts_at > now {
+                    true => format!(
+                        "{name}: waiting, starts in {}",
+                        countdown(job.starts_at, now)
+                    ),
+                    false => format!("{name}: {}", countdown(job.done_at, now)),
+                });
             }
         }
         if !state.reserve.is_empty() {
@@ -1212,10 +1274,11 @@ impl Island {
                 }
                 if let Some(branch) = kind.trains() {
                     ui.separator();
+                    let places = state.training_slots(branch);
                     ui.strong(format!(
-                        "Training ({} of {} places taken)",
+                        "Training ({} ordered of {}, {places} at a time)",
                         state.training_count(branch),
-                        state.training_slots(branch)
+                        places.max(usize::from(config.training.queue))
                     ));
                     let highest = state.trainable_level(config, branch).max(1);
                     self.train_level = self.train_level.clamp(1, highest);

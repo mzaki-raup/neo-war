@@ -101,8 +101,8 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0021
-Bugs : BUG-0004
+Features : FEAT-0024
+Bugs : BUG-0005
 Change Request : CR-0003
 ```
 
@@ -407,6 +407,46 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: browser client on a throwaway database — attack a camp and watch the walk; send a march and look at its marker — 2026-12-24
 - [x] Docs: CHANGELOG · CHECKLIST
 - **Notes:** Asked for by the owner on 2026-12-24, who chose these two out of the options offered (not chosen: gliding on a move or merge, and units walking off the island for a world march). Client only and for the eye only: the server still decides a bandit fight at once, and the client holds its answer for the 0.8 seconds of the walk. Another player's march shows no branch or count, because the server tells nothing about it. Tried in the built-in browser: four units seen in three pictures on their way to a level 4 camp, then the report, and the two survivors back on their tiles; a gathering march of three drawn green with "3" and its direction square, moving along its path. Not seen: the walk back itself (too quick for a picture), another player's march, and the desktop build.
+
+### FEAT-0021 · A training queue of five
+- **State:** Completed · **Spec:** docs/DESIGN.md §6 Training · **Milestone:** M8
+- [x] Config: `training.queue` (5 by default, `#[serde(default)]`) — how many units of one branch can be ordered at a time
+- [x] Rule: an order beyond the training places is paid at once and waits for the first place to come free; a `Training` order carries `starts_at` (`#[serde(default)]`)
+- [x] Client: a waiting order says when it starts; the training panel shows how many are ordered and how many train at a time
+- [x] Test: `orders_beyond_the_training_places_wait_their_turn_up_to_the_queue` (rules), and five orders across a logout in `training_started_before_logging_out_is_done_at_the_next_login` (server)
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 194 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — order five units in a Barracks and read the list — 2026-12-24
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for by the owner on 2026-12-24. What "five" counts was decided while building: ADR-033, interim. An order cannot be cancelled. The stored config on the live server has no `queue` and so reads as 5. Tried in the built-in browser: five Grunts ordered in a level 1 Barracks, the first counting down and the other four "waiting, starts in" a minute apart; a sixth refused with "The training queue is full."; the first then went to the reserve and the next began.
+
+### FEAT-0022 · Units glide when moved or merged
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 · **Milestone:** M8
+- [x] A unit dropped on a free tile or on a unit it merges with slides from where it was let go onto the tile, and the result is shown when it is there
+- [x] Test: none possible without a window; nothing in the rules or the server changed
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 194 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — move a unit and merge two — 2026-12-24
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** Asked for by the owner on 2026-12-24. For the eye only: the client holds the server's answer for the 0.2 seconds of the slide. A drop the rules refuse still snaps back. Tried in the built-in browser with scripted pointer events: a unit dropped on a free tile stayed there, and one dropped on its twin sat on it for a picture before the pair showed as level 2. The slide itself is too quick for a picture; not tried with a real mouse or finger, or on the desktop build.
+
+### BUG-0005 · Tab in the browser leaves the game instead of going to the next field
+- **State:** Completed · **Milestone:** M8
+- [x] The page keeps the Tab key from the browser (`web/index.html`), so the game moves to the next field
+- [x] Test: none possible without a browser
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 194 tests, 2026-12-24
+- [x] App: browser client — type the username, press Tab, type the password — 2026-12-24, on a throwaway server
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** Found by the owner on 2026-12-24. It came with BUG-0004: since the browser handles key presses itself (so that Ctrl+V pastes), it also handled Tab and moved the keyboard off the canvas.
+
+### FEAT-0023 · Stay signed in
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §7 · **Milestone:** M8
+- [x] A "Stay signed in" tick box on the browser's sign-in screen keeps the username and the session token in the browser's storage; the password is never stored
+- [x] At the next visit the game asks the server whether that session stands and opens the island, or shows the sign-in screen if it has ended
+- [x] Signing out, or being signed out by the server, forgets it
+- [x] Test: none possible without a browser; the server is unchanged
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 194 tests, 2026-12-24
+- [x] App: browser client — sign in ticked and reload; sign out and reload — 2026-12-24, on a throwaway server
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for by the owner on 2026-12-24 as "remember login and password"; offered three ways, the owner chose this one (ADR-034). Browser only: the desktop client keeps nothing. Tried: ticked, a reload opened the island without asking; after Sign out the storage was empty and a reload showed the sign-in screen. Not tried: a session that ended on the server while the page was closed (expiry, or a sign-in elsewhere).
 
 ---
 

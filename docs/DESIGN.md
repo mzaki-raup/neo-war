@@ -114,6 +114,7 @@ Only one of each building, except capacity buildings: the HQ level sets how many
 - Training needs the branch's capacity building.
 - Cost per unit: army uses gold and food; navy and air use gold and oil.
 - A unit can be trained directly at any level from 1 up to `level cap − 2`. Cost and time double with each level, so training high is a convenience, not a discount.
+- Up to five units of a branch can be ordered at a time (`training.queue`). As many train at once as the capacity building has places; the rest wait their turn, in the order they were ordered. An order is paid when it is made.
 - Finished units go to the reserve.
 
 ### HQ defaults

@@ -158,7 +158,7 @@ impl std::fmt::Display for RuleError {
             RuleError::HqLevelTooLow => "Upgrade the HQ first.",
             RuleError::PlayerLevelTooLow => "Your player level is too low for that.",
             RuleError::TrainingBuildingRequired => "There is no building to train that unit in.",
-            RuleError::TrainingFull => "Every training place is taken.",
+            RuleError::TrainingFull => "The training queue is full.",
             RuleError::LevelNotTrainable => "Units of that level cannot be trained yet.",
             RuleError::ResearchRequired => "That needs research first.",
             RuleError::TechNotFound => "There is no such research.",
@@ -555,7 +555,7 @@ fn train(
     if level == 0 || level > state.trainable_level(config, branch) {
         return Err(RuleError::LevelNotTrainable);
     }
-    if state.training_count(branch) >= slots {
+    if state.training_count(branch) >= slots.max(usize::from(config.training.queue)) {
         return Err(RuleError::TrainingFull);
     }
     let cost = config.training.cost(branch, level);
@@ -563,6 +563,16 @@ fn train(
         return Err(RuleError::NotEnoughResources);
     }
     state.resources.pay(&cost);
+    // With every place taken it waits for the first one to come free: each
+    // place is held by one of the `slots` orders that finish last.
+    let mut ends: Vec<_> = state
+        .training
+        .iter()
+        .filter(|job| job.troop.branch == branch)
+        .map(|job| job.done_at)
+        .collect();
+    ends.sort_unstable_by(|a, b| b.cmp(a));
+    let starts_at = ends.get(slots - 1).copied().unwrap_or(now).max(now);
     let speed = 1.0 + state.training_bonus(config, branch);
     let seconds = (config.training.seconds(branch, level) / speed).ceil() as i64;
     state.training.push(Training {
@@ -572,7 +582,8 @@ fn train(
             level,
             special: false,
         },
-        done_at: now + Duration::seconds(seconds),
+        starts_at,
+        done_at: starts_at + Duration::seconds(seconds),
     });
     state.next_unit_id += 1;
     Ok(())
@@ -1974,14 +1985,8 @@ mod tests {
             (0, gold - 100)
         );
 
-        // One Barracks of level 1 trains one unit at a time.
-        state.resources.food = 1_000;
-        assert_eq!(
-            run_at(&mut state, train(Branch::Army, 1)),
-            Err(RuleError::TrainingFull)
-        );
-
         // A level-2 soldier takes 120 seconds, then waits in the reserve.
+        state.resources.food = 1_000;
         let done = start + Duration::seconds(120);
         assert_eq!(state.next_timer(), Some(done));
         assert!(!settle(&mut state, &config, done - Duration::seconds(1)));
@@ -1993,6 +1998,76 @@ mod tests {
             (next_id, Branch::Army, 2)
         );
         apply(&mut state, &config, &train(Branch::Army, 1), done, 1).unwrap();
+    }
+
+    #[test]
+    fn orders_beyond_the_training_places_wait_their_turn_up_to_the_queue() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 6),
+            later(60),
+        );
+        let start = later(1_000);
+        let train = Command::Train {
+            branch: Branch::Army,
+            level: 1,
+        };
+        let at = |seconds| start + Duration::seconds(seconds);
+
+        // One place: five orders are trained one after another, a minute each.
+        for _ in 0..5 {
+            apply(&mut state, &config, &train, start, 1).unwrap();
+        }
+        let times = |state: &PlayerState| -> Vec<_> {
+            let jobs = state.training.iter();
+            jobs.map(|job| (job.starts_at, job.done_at)).collect()
+        };
+        let one_by_one: Vec<_> = (0..5).map(|n| (at(n * 60), at(n * 60 + 60))).collect();
+        assert_eq!(times(&state), one_by_one);
+        assert_eq!(
+            apply(&mut state, &config, &train, start, 1),
+            Err(RuleError::TrainingFull)
+        );
+
+        // Two are done after two minutes; a new order goes to the back.
+        assert!(settle(&mut state, &config, at(120)));
+        assert_eq!((state.reserve.len(), state.training.len()), (2, 3));
+        apply(&mut state, &config, &train, at(130), 1).unwrap();
+        assert_eq!(times(&state)[3], (at(300), at(360)));
+
+        // With two places two are trained at once.
+        let (mut state, config) = setup();
+        rich(&mut state);
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 6),
+            later(60),
+        );
+        state.buildings.last_mut().unwrap().level = 2;
+        for _ in 0..5 {
+            apply(&mut state, &config, &train, start, 1).unwrap();
+        }
+        let in_pairs = [(0, 60), (0, 60), (60, 120), (60, 120), (120, 180)];
+        assert_eq!(times(&state), in_pairs.map(|(from, to)| (at(from), at(to))));
+
+        // A queue of none leaves only the places.
+        let mut config = config;
+        config.training.queue = 0;
+        state.training.clear();
+        apply(&mut state, &config, &train, start, 1).unwrap();
+        apply(&mut state, &config, &train, start, 1).unwrap();
+        assert_eq!(
+            apply(&mut state, &config, &train, start, 1),
+            Err(RuleError::TrainingFull)
+        );
     }
 
     #[test]

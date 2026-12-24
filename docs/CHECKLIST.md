@@ -152,4 +152,7 @@ Last updated: 2026-12-23
 | Menu taps and grid lines | Completed | BUG-0001, BUG-0002. Not tried by hand: a real touch tap, and the desktop build |
 | Drag a building to move it | Completed | FEAT-0019 · tried in the browser with scripted pointer events. Not tried by hand: a real mouse or finger, and the desktop build |
 | Units walk to a bandit camp; march markers | Completed | FEAT-0020 · tried in the browser. Not seen: the walk back, another player's march, the desktop build |
+| Training queue of five | Completed | FEAT-0021 · rule and server tests; tried in the browser |
+| Units glide when moved or merged | Completed | FEAT-0022 · tried in the browser with scripted pointer events; not with a real mouse or finger |
+| Tab on the sign-in screen; stay signed in | Completed | BUG-0005, FEAT-0023 · tried in the browser. Not tried: a remembered session that ended on the server meanwhile |
 | Art pass | Pending | No art yet |

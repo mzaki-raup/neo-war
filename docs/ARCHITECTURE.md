@@ -211,7 +211,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 - **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
 - Accounts created by an admin, and passwords reset by an admin, also get `must_change_password`, so the admin never knows a password that stays in use.
 - Login attempts are rate-limited per username and per address.
-- Clients keep the token in memory only. They may remember the server address and the username. In a browser, reloading the page therefore means signing in again.
+- Clients keep the token in memory only, with one exception: in a browser, with "Stay signed in" ticked, the game keeps the username and the token in the browser's local storage and asks the server at the next visit whether the session stands (ADR-034). The password is never stored. Without the tick, reloading the page means signing in again.
 
 ## 8. Configuration
 

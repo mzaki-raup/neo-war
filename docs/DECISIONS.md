@@ -529,3 +529,41 @@ when the tab is opened and on Refresh.
 **Consequences.** The counts start again at zero with every deploy; there
 is no history and no chart. With more than one server each would count its
 own. Nothing here names a player or shows what a call held.
+
+## ADR-033 · A training queue of five per branch
+
+**Status:** Implemented M8 · interim: the owner asked for a queue of five on 2026-12-24; what the five counts was decided while building
+
+**Context.** A branch could train only as many units as its capacity
+buildings have places, and a further order was refused until one finished.
+The owner asked that up to five units can be queued.
+
+**Decision.** `training.queue` (5) is how many units of one branch can be
+ordered at a time, counting those in training and those waiting. A branch
+with more places than that still fills every place. An order is paid when
+it is made, and its start and finish are fixed then: it starts when the
+first place comes free, so the queue runs in order and nothing has to
+happen in between for it to finish on time.
+
+**Consequences.** With one place the five train one after another; with
+five places or more the queue adds nothing. A place gained while orders
+wait (an upgraded Barracks) does not bring them forward. An order cannot be
+cancelled, as before. A queue of 0 gives the old behaviour.
+
+## ADR-034 · "Stay signed in" keeps the session, not the password
+
+**Status:** Implemented M8 · the owner's choice on 2026-12-24
+
+**Context.** The owner asked that the game can remember the login and the
+password. A password kept on the device would sit there readable.
+
+**Decision.** With "Stay signed in" ticked, the browser client keeps the
+username and the session token in the browser's local storage. At the next
+visit it asks the server whether the session stands. The password is never
+stored. Signing out, signing in somewhere else, or the session's end after
+seven days forgets it. The desktop client keeps nothing: several run side
+by side, each signed in as someone else.
+
+**Consequences.** Whoever can read the browser's storage on that device
+can play as that player until the session ends; they cannot learn the
+password. After seven days the password is asked for again.

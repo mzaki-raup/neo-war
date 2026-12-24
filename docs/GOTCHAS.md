@@ -98,7 +98,12 @@ then the fix.
   reaches the game. Give each scripted `PointerEvent` a `getCoalescedEvents`
   that returns the event itself and the move is taken; send `buttons: 1`
   while held. End every `pointerdown` with a `pointerup`, or the button stays
-  down and no later press is seen.
+  down and no later press is seen. With the pane hidden the page draws no
+  frame on its own: take a zoom between the press, each move and the
+  release, or all of them land in one frame and nothing is dragged.
+- **The browser takes Tab unless the page stops it.** The window lets the
+  browser handle key presses (so Ctrl+V pastes); `web/index.html` cancels
+  Tab alone, or the keyboard leaves the canvas.
 - **A single wait is capped at 10 seconds.** Chain several for a longer one.
 - **With the browser pane hidden, typed text never arrives.** Send it as key
   presses, one character at a time, and use test passwords made of lower-case

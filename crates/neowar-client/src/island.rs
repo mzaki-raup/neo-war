@@ -127,7 +127,7 @@ pub struct Island {
     pub message: Option<String>,
     /// What is under the cursor.
     hover: Option<String>,
-    /// Set by the egui pass: the pointer is busy with a window, not the island.
+    /// Set before each frame: the pointer is busy with a window, not the island.
     pub pointer_over_ui: bool,
 }
 
@@ -465,6 +465,24 @@ fn redraw(
     }
     let Some(state) = &island.state else { return };
     let size = state.grid_size;
+    // The grid lines lie under everything that stands on the island.
+    let edge = f32::from(size);
+    for index in 0..=size {
+        let at = f32::from(index);
+        for (from, to) in [
+            (Vec2::new(at, 0.0), Vec2::new(at, edge)),
+            (Vec2::new(0.0, at), Vec2::new(edge, at)),
+        ] {
+            let (from, to) = (iso::to_world(from, size), iso::to_world(to, size));
+            let along = to - from;
+            commands.spawn((
+                IslandSprite,
+                Sprite::from_color(Color::srgb(0.35, 0.4, 0.38), Vec2::new(along.length(), 2.0)),
+                Transform::from_translation(from.midpoint(to).extend(0.5))
+                    .with_rotation(Quat::from_rotation_z(along.to_angle())),
+            ));
+        }
+    }
     // Things nearer the viewer (larger x + y) are drawn on top.
     let depth = |x: u8, y: u8| 1.0 + f32::from(x) + f32::from(y);
     for unit in &state.units {
@@ -560,7 +578,7 @@ fn area_outline(gizmos: &mut Gizmos, x: u8, y: u8, span: u8, size: u8, color: Co
     }
 }
 
-/// Draws the grid lines and the outlines that guide the current action.
+/// Draws the outlines that guide the current action.
 fn draw_grid(
     island: Res<Island>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -574,21 +592,6 @@ fn draw_grid(
         return;
     };
     let size = state.grid_size;
-    let edge = f32::from(size);
-    let line = Color::srgb(0.35, 0.4, 0.38);
-    for index in 0..=size {
-        let at = f32::from(index);
-        gizmos.line_2d(
-            iso::to_world(Vec2::new(at, 0.0), size),
-            iso::to_world(Vec2::new(at, edge), size),
-            line,
-        );
-        gizmos.line_2d(
-            iso::to_world(Vec2::new(0.0, at), size),
-            iso::to_world(Vec2::new(edge, at), size),
-            line,
-        );
-    }
 
     let valid = Color::srgb(0.4, 0.9, 0.4);
     let invalid = Color::srgb(0.9, 0.3, 0.3);

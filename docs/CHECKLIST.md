@@ -149,5 +149,5 @@ Last updated: 2026-12-23
 | Client errors and reconnect | Completed | FEAT-0016 · server test; tried in the browser across a server restart; the desktop build not tried |
 | Logging and metrics | Pending | FEAT-0017 · needs the owner's answer on what to measure |
 | Balance pass with bots | Pending | FEAT-0018 · findings so far are in `docs/PLAN.md` under M3, M4 and M5, and in the M6 and M7 items |
-| Menu taps and grid lines | Pending | BUG-0001, BUG-0002 |
+| Menu taps and grid lines | Completed | BUG-0001, BUG-0002. Not tried by hand: a real touch tap, and the desktop build |
 | Art pass | Pending | No art yet |

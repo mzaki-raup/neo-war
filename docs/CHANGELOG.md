@@ -30,6 +30,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed: the first deploy (Forgejo run 12) created the production PostgreSQL with the test database settings, because the workflow set them for every job; they are now on the `check` job only, and a failed health check prints the server's last lines (FEAT-0010)
 - Added: `infra/scripts/restore.sh`, which restores a backup into an empty database (or over the present one when told to `replace` it), and a server test that backs a game up, restores it into a clean server and plays on (FEAT-0015)
 - Fixed: nothing could be pasted into a text field in the browser, because the window cancelled the browser's own handling of Ctrl+V (BUG-0004)
+- Fixed: a tap on a menu button was also taken as a click on the island, which cancelled a placement that was waiting for its tile (BUG-0001)
+- Fixed: the grid lines were drawn across buildings, units and camps; they now lie under them (BUG-0002)
 - Added: on Forgejo, a push to `main` builds and publishes the image and restarts the server, when the registry and environment secrets are set (FEAT-0010)
 - Changed: local settings moved from `db/.env` to `infra/.env`; the `db/` folder is gone (FEAT-0010)
 - Changed: `NEOWAR_TRUSTED_PROXY` also takes a network such as `172.18.0.0/16` (CR-0001)

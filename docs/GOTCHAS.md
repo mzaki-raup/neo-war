@@ -64,12 +64,17 @@ then the fix.
 
 - **Countdowns must use `Time<Real>`.** With the default game-frame `Time`,
   countdowns ran slow whenever the browser throttled frames.
-- **A click on an egui button is also seen by the island in the same frame**
-  when the pointer arrives and clicks at once (a touch tap, or automation):
-  it cancels a placement that the button just started. A mouse does not
-  trigger it. Not fixed yet; noted in `docs/PLAN.md` under M4.
-- **Grid lines are drawn over building sprites.** Cosmetic; waits for real
-  art.
+- **What egui says about the pointer is a frame old.** The egui pass runs in
+  `PostUpdate`, so `is_pointer_over_egui` and `egui_wants_pointer_input`
+  answer for where the pointer was last frame. A tap arrives and presses in
+  one frame, and the island took the press as its own (it cancelled a
+  placement the player was about to pick). `pointer_over_ui` in `main.rs`
+  asks instead, in `PreUpdate`, whether the cursor is over an egui window
+  now (`layer_id_at`, leaving out the background layer, which covers the
+  whole screen).
+- **A 2D gizmo is drawn over every sprite**, whatever its depth. The grid
+  lines are sprites for that reason; only the outlines that should sit on
+  top are gizmos.
 - **A push connection sends its token only when it is polled.** `Events`
   has no thread of its own: the socket opens in the background, but the token
   goes out from `poll()` when it sees the `Opened` event. A test that opens a
@@ -86,7 +91,9 @@ then the fix.
 
 - **Typed keys are dropped until a frame is forced.** Click the field, take a
   zoom or screenshot, then send the keys; check the field before submitting.
-- **Hover a button before clicking it**, for the same-frame reason above.
+- **A scripted pointer move is ignored**: a `pointermove` made in JavaScript
+  carries no coalesced events, and the window drops it. A scripted
+  `pointerdown` does carry its position.
 - **A single wait is capped at 10 seconds.** Chain several for a longer one.
 - **With the browser pane hidden, typed text never arrives.** Send it as key
   presses, one character at a time, and use test passwords made of lower-case

@@ -359,22 +359,22 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** Known so far: gold is the bottleneck and food piles up from M5; a lost defence costs every idle unit (M7). The numbers are the owner's to approve.
 
 ### BUG-0001 · A tap on a menu button is also taken as a click on the island
-- **State:** Pending · **Milestone:** M8
-- [ ] Ignore island clicks in a frame where egui used the pointer
-- [ ] Test: a reproducing test of the input system, if it can be driven without a window; otherwise say so
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- **State:** Completed · **Milestone:** M8
+- [x] Ignore island clicks while the pointer is over a window, asked before each frame of where the pointer is now (`pointer_over_ui` in `main.rs`)
+- [x] Test: none; the input system cannot be driven without a window
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 189 tests, 2026-12-24
 - [ ] App: browser client with touch emulation — pick a building from the build menu; the placement stays armed
-- [ ] Docs: CHANGELOG · GOTCHAS
-- **Notes:** Found in M4. A mouse does not trigger it; a touch tap or automation does. See `docs/GOTCHAS.md` → Game client.
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** Found in M4. The cause: egui's own answer about the pointer is a frame old, so a press that arrives on a button in one frame was the island's too, and cancelled a placement waiting for its tile. Tried in the built-in browser on a throwaway server with a mouse press that arrives on the button in one frame: before, an armed placement stayed armed (cancelled by the island, armed again by the button); after, each press switches it once (on, off, on, off), and a click on the island still opens a building and places one. The App box stays open because a real touch was not tried: that browser's clicks are mouse clicks, and a scripted touch did not behave like a finger.
 
 ### BUG-0002 · Grid lines are drawn over building sprites
-- **State:** Pending · **Milestone:** M8
-- [ ] Draw buildings above the grid
-- [ ] Test: none possible without a window — say so
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client — a building shows no lines across it
-- [ ] Docs: CHANGELOG · GOTCHAS
-- **Notes:** Found in M4. Cosmetic; may disappear with real art.
+- **State:** Completed · **Milestone:** M8
+- [x] Draw buildings above the grid: the grid lines are sprites under everything, no longer gizmos
+- [x] Test: none possible without a window
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 189 tests, 2026-12-24
+- [x] App: browser client — a building shows no lines across it — the HQ, units and camps, on a throwaway server, 2026-12-24
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** Found in M4. A 2D gizmo is drawn over every sprite, so the lines could not stay gizmos. As sprites they are 2 units thick in the world and thin out when the view is zoomed out. Not tried: the desktop build.
 
 ### BUG-0004 · Nothing can be pasted into a text field in the browser
 - **State:** Completed · **Milestone:** M8

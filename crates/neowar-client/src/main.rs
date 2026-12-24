@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 use island::{Island, IslandPlugin};
 use neowar_net::{Client, Error};
@@ -34,6 +35,7 @@ fn main() {
         .add_plugins(WorldPlugin)
         .init_resource::<Session>()
         .add_systems(Startup, spawn_camera)
+        .add_systems(PreUpdate, pointer_over_ui)
         .add_systems(EguiPrimaryContextPass, session_ui)
         .run();
 }
@@ -252,8 +254,25 @@ fn session_ui(
         island.windows(ctx);
         map.windows(ctx, &mut island);
     }
-    island.pointer_over_ui = ctx.is_pointer_over_egui() || ctx.egui_wants_pointer_input();
     Ok(())
+}
+
+/// Whether the pointer belongs to a window rather than to the island. It is
+/// asked before each frame's input is used, about where the pointer is now:
+/// what egui itself reports is a frame old, and a tap arrives and presses in
+/// the same frame.
+fn pointer_over_ui(
+    mut island: ResMut<Island>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut contexts: EguiContexts,
+) {
+    let Ok(ctx) = contexts.ctx_mut() else { return };
+    // The background layer covers the whole screen; only windows count.
+    let over_window = window.cursor_position().is_some_and(|at| {
+        ctx.layer_id_at(egui::pos2(at.x, at.y))
+            .is_some_and(|layer| layer.order != egui::Order::Background)
+    });
+    island.pointer_over_ui = over_window || ctx.egui_is_using_pointer();
 }
 
 fn login_screen(ui: &mut egui::Ui, session: &mut Session) {

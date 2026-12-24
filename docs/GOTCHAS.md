@@ -94,6 +94,11 @@ then the fix.
 - **A scripted pointer move is ignored**: a `pointermove` made in JavaScript
   carries no coalesced events, and the window drops it. A scripted
   `pointerdown` does carry its position.
+- **To drive a drag, script all of it.** The automation's own drag never
+  reaches the game. Give each scripted `PointerEvent` a `getCoalescedEvents`
+  that returns the event itself and the move is taken; send `buttons: 1`
+  while held. End every `pointerdown` with a `pointerup`, or the button stays
+  down and no later press is seen.
 - **A single wait is capped at 10 seconds.** Chain several for a longer one.
 - **With the browser pane hidden, typed text never arrives.** Send it as key
   presses, one character at a time, and use test passwords made of lower-case

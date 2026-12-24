@@ -42,7 +42,7 @@ There are no storage caps and no passive production in version 1.
 - A square tile grid drawn in isometric (diamond) projection.
 - Starts at **12×12**. Each HQ level adds 2 to each side, up to **24×24** at HQ level 6.
 - A tile holds one thing: a unit, part of a building, or a bandit camp.
-- Units and buildings can be moved to any free tile at no cost. Bandit camps cannot be moved.
+- Units and buildings can be moved to any free tile at no cost, by dragging them. Bandit camps cannot be moved.
 - All three branches stand on the same grid. Ships and planes on land are an accepted abstraction.
 
 ### Units

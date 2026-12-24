@@ -101,7 +101,7 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0019
+Features : FEAT-0020
 Bugs : BUG-0004
 Change Request : CR-0003
 ```
@@ -387,6 +387,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: browser client — text pasted into the name and password fields — the owner, on `neowar.zacx.net`, 2026-12-24
 - [x] Docs: CHANGELOG · GOTCHAS
 - **Notes:** Found by the owner on 2026-12-23 at the first sign-in on `neowar.zacx.net`. Tried in the built-in browser on a throwaway server: a Ctrl+V key press is no longer cancelled, and a `paste` event put its text into the focused name field. That browser cannot press a real paste, so the App box waits for a real Ctrl+V.
+
+### FEAT-0019 · Drag a building to move it
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 · **Milestone:** M8
+- [x] A press on a building that is released where it stands opens its panel, as before; dropped on other tiles it sends `MoveBuilding`
+- [x] While it is dragged the building is drawn where it would land, outlined green or red by the same rule the server checks
+- [x] Test: none possible without a window; the move rule itself is covered in `neowar-shared`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 193 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — drag the HQ to free tiles, onto a unit, and click it without moving — 2026-12-24
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Asked for by the owner on 2026-12-24. Client only: the server already had the move. The Move button in the building panel stays. Tried in the built-in browser with scripted pointer events (its own drag does not reach the game): over free tiles the HQ sits there outlined green and the drop moved it on the server from (0,3) to (11,7); over units it is outlined red and the drop is refused with "That tile is occupied"; released where it stands it opens the panel. Not tried: a real mouse or finger, and the desktop build.
 
 ---
 

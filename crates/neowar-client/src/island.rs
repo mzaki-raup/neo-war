@@ -107,6 +107,8 @@ pub struct Island {
 
     /// The unit being dragged.
     drag: Option<UnitId>,
+    /// The building being dragged, and which of its tiles is held.
+    drag_building: Option<(BuildingId, u8, u8)>,
     placing: Option<Placing>,
     /// The building whose panel is open, and the level picked for training.
     selected: Option<BuildingId>,
@@ -179,6 +181,9 @@ impl Island {
 
 #[derive(Component)]
 struct UnitSprite(UnitId);
+
+#[derive(Component)]
+struct BuildingSprite(BuildingId);
 
 /// Anything drawn for the island; rebuilt when the state changes.
 #[derive(Component)]
@@ -341,11 +346,13 @@ fn pointer(
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
-    mut sprites: Query<(&UnitSprite, &mut Transform)>,
+    mut sprites: Query<(&UnitSprite, &mut Transform), Without<BuildingSprite>>,
+    mut building_sprites: Query<(&BuildingSprite, &mut Transform)>,
 ) {
     let island = &mut *island;
     if island.show_world {
         island.drag = None;
+        island.drag_building = None;
         return;
     }
     let Some((state, config)) = island.state.as_ref().zip(island.config.as_ref()) else {
@@ -395,11 +402,44 @@ fn pointer(
         }
         return;
     }
-    if pressed && let Some(building) = building_here {
-        island.selected = Some(building.id);
-        island.target = None;
-        island.battle = None;
+    if pressed && let (Some(building), Some((x, y))) = (building_here, tile) {
+        // Opened when released where it stands, moved when dropped elsewhere.
+        island.drag_building = Some((building.id, x - building.x, y - building.y));
         island.message = None;
+        return;
+    }
+    if let Some((id, dx, dy)) = island.drag_building {
+        let Some(building) = state.building(id) else {
+            island.drag_building = None;
+            return;
+        };
+        // Where its corner would be, keeping the held tile under the cursor.
+        let corner = tile.and_then(|(x, y)| x.checked_sub(dx).zip(y.checked_sub(dy)));
+        let moved = corner.filter(|corner| *corner != (building.x, building.y));
+        if buttons.pressed(MouseButton::Left) {
+            let (x, y) = moved.unwrap_or((building.x, building.y));
+            let middle = Vec2::new(f32::from(x), f32::from(y)) + f32::from(building.size) / 2.0;
+            for (sprite, mut transform) in &mut building_sprites {
+                if sprite.0 == id {
+                    transform.translation = iso::to_world(middle, state.grid_size).extend(100.0);
+                }
+            }
+            return;
+        }
+        island.drag_building = None;
+        island.stale = true;
+        match moved {
+            Some((x, y)) if island.pending.is_none() => {
+                island.request(Command::MoveBuilding { building: id, x, y });
+            }
+            Some(_) => {}
+            None if corner.is_some() => {
+                island.selected = Some(id);
+                island.target = None;
+                island.battle = None;
+            }
+            None => {}
+        }
         return;
     }
     if pressed && let (Some(unit), None) = (unit_here, &island.pending) {
@@ -550,6 +590,7 @@ fn redraw(
         };
         commands.spawn((
             IslandSprite,
+            BuildingSprite(building.id),
             Sprite::from_color(color, Vec2::new(8.0 + 36.0 * span, 12.0 + 18.0 * span)),
             Transform::from_translation(
                 iso::to_world(middle, size).extend(depth(building.x + far, building.y + far)),
@@ -627,6 +668,20 @@ fn draw_grid(
         };
         let span = placing.size(state, config);
         area_outline(&mut gizmos, x, y, span, size, color);
+    }
+
+    // A building is being dragged: show whether it fits where it would land.
+    if let Some((id, dx, dy)) = island.drag_building
+        && let Some(building) = state.building(id)
+        && let Some((x, y)) = tile.and_then(|(x, y)| x.checked_sub(dx).zip(y.checked_sub(dy)))
+        && (x, y) != (building.x, building.y)
+    {
+        let command = Command::MoveBuilding { building: id, x, y };
+        let color = match rules::check(state, config, &command, now) {
+            Ok(()) => valid,
+            Err(_) => invalid,
+        };
+        area_outline(&mut gizmos, x, y, building.size, size, color);
     }
 
     let Some(dragged) = island.drag else { return };
@@ -824,6 +879,7 @@ impl Island {
         ui.separator();
         ui.label("Drag a unit onto an identical one to merge them.");
         ui.label("Click a bandit camp to attack it, or a building to open it.");
+        ui.label("Drag a building to move it.");
         ui.label("Right-drag moves the view; the wheel zooms.");
         if state.hq_level() > 0 {
             let label = match &state.research {

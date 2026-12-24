@@ -521,13 +521,13 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** Found by Forgejo run 25 (`3bc20d1`): `players_and_anonymous_callers_are_refused_on_every_admin_route` got a transport error where it expected 401. A handler refuses a caller who is not signed in, or not an admin, before it reads the body; when the answer went out before the body had arrived, the server closed the connection, and the next request the client sent on it failed. It depends on timing, so it had passed in every run before; the runner was busy that time. No screen to try: the test is the check.
 
 ### BUG-0006 · An empty page after a new build is deployed
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] The server sends `Cache-Control: no-cache` with the page, its script and the game file, so a browser asks for the newest before using its copy
 - [x] Test (server): `a_browser_is_told_to_ask_before_it_reuses_a_game_file`
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 196 tests, 2026-12-24
 - [ ] App: the live site after the deploy — the script's answer carries `no-cache`: it does not (seen after the deploy of `305a1e9`: the page and the game file carry `no-cache`, the script still `max-age=14400` from Cloudflare, which also still served the old script from its own cache)
 - [x] The page asks for the script under an address that carries the game file's date, so a kept script of an older build is never used (`web/index.html`); seen on a local server: `neowar-client.js?v=<date>` requested and the game started
-- [ ] App: the live site after the next deploy opens with no hard reload
+- [x] App: the live site after the next deploy opens with no hard reload — after the deploy of `aab8cf6` (2026-12-24) the live page asked for `neowar-client.js?v=<the game file's date>` and drew the sign-in page in the Browser pane; not seen on the owner's machine
 - [x] Docs: CHANGELOG · GOTCHAS
 - **Notes:** Found by the owner on 2026-12-24 after the deploy of `7d1ddcf`: the sign-in page was empty. Not seen on the owner's machine by me; the cause is inferred. The server sent no caching header, and Cloudflare in front added `max-age=14400` to the script but not to the game file, so a browser that had played within four hours ran the old script against the new game file, which needs functions the old script does not have. A hard reload cures it. If Cloudflare's "Browser Cache TTL" overrides `no-cache`, that setting is the owner's to change. It does override it (2026-12-24), so the page now names the build in the script's address instead of relying on the header.
 

@@ -126,6 +126,12 @@ then the fix.
   moving the clock. A loop on a real timer would race the test: `SKIP LOCKED`
   makes a pass return while another still holds a march, and the test would
   then read a state that is about to change.
+- **`tracing_subscriber::fmt::init()` shows errors only in a workspace build.**
+  With the `env-filter` feature on it takes the level from `RUST_LOG` and
+  falls back to errors; Bevy turns that feature on for every crate built in
+  the same `cargo` call, so the server left by `cargo test --workspace` was
+  silent while `cargo run -p neowar-server` and the Docker image were not.
+  `main.rs` now gives the level itself.
 - **A test that reads the log must use `capture_log`.** With exactly one
   `tracing` subscriber alive, the thread that reaches a log line first decides
   for every thread whether it is on, and a test running beside it without a

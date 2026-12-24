@@ -36,7 +36,7 @@ Last updated: 2026-12-23
 | Health check and the `Clock` trait | Completed | Tested with the test clock |
 | Test harness: a database per test | Completed | Tests run in parallel |
 | CI workflow | Completed | Green on both forges for `b740a24`. GitHub does not lint the browser target yet (FEAT-0010) |
-| Docker Compose file | Pending | Moved to M8 (BACKLOG: FEAT-0010); development uses the local PostgreSQL |
+| Docker Compose file | Completed | Built in M8 as `infra/docker-compose.yml` (FEAT-0010); development uses the local PostgreSQL |
 
 ## M1 — Accounts and admin
 > **Exit:** Admin bootstraps, creates a player; the player logs in from the game client.
@@ -147,7 +147,7 @@ Last updated: 2026-12-23
 | Deployment: Docker Compose, TLS, the image | Completed | FEAT-0010 · live at `neowar.zacx.net` since 2026-12-23: Forgejo builds, publishes and deploys each push to `main`. **Not tried by hand:** the login limit behind Caddy, and the `backup` profile |
 | Backup and restore drill | In-Progress | FEAT-0015 · a test backs a game up, restores it into a clean server and plays on. **Not tried by hand:** `restore.sh` and the drill against the composed server |
 | Client errors and reconnect | Completed | FEAT-0016 · server test; tried in the browser across a server restart; the desktop build not tried |
-| Logging and metrics | In-Progress | FEAT-0017 · the request and march log lines are built; the numbers need the owner's answer on what to measure. Not tried by hand: the log of a played session |
+| Logging and metrics | In-Progress | FEAT-0017 · the request and march log lines are built; the numbers need the owner's answer on what to measure. Not read: the production log |
 | Balance pass with bots | Completed | FEAT-0018 · one change, measured and approved (buildings and research also cost food, ADR-031). The live server's stored config is not changed by it; the luck in drops, late oil and the cost of a lost defence are left for real play |
 | Menu taps and grid lines | Completed | BUG-0001, BUG-0002. Not tried by hand: a real touch tap, and the desktop build |
 | Art pass | Pending | No art yet |

@@ -344,9 +344,9 @@ small group plays for a week without data loss or a blocking bug.
 - [x] A request id per HTTP call and a march id per march-loop step in the log, as the architecture says
 - [x] Test: what is added is asserted; no password or token in any log line — `each_request_is_logged_under_its_own_id_without_its_secrets`, `each_march_step_is_logged_under_the_march_id`
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 191 tests, 2026-12-24
-- [ ] App: the log of a played session read through
+- [x] App: the log of a played session read through — a throwaway server, 2026-12-24
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST
-- **Notes:** The logging is built (ADR-030); the numbers still need the owner's answer on what to measure. Until then the request line (status and milliseconds per call) is all there is. Read by hand on a throwaway server: sign-in, a refused sign-in, a password change, commands, a page and a missing file each gave one line, and no password, token or query string was in the log. Not read by hand: a march line on a real server (seen in the test only), and a whole played session.
+- **Notes:** The logging is built (ADR-030); the numbers still need the owner's answer on what to measure. Until then the request line (status and milliseconds per call) is all there is. Read by hand on a throwaway server: sign-in, a refused sign-in, a password change, commands, a page and a missing file each gave one line, and no password, token or query string was in the log. A played session was then read through on a throwaway server (sign-ins, a new player, a grant, merges, fights, building the HQ, the map and a gathering march that arrived after eight minutes): 22 request lines, one march line, no secret. That run found the server silent in a build of the whole workspace, fixed by giving the log level in `main.rs` (see GOTCHAS). Not read: the production log on the Mac.
 
 ### FEAT-0018 · Balance pass with bots
 - **State:** Completed · **Spec:** docs/DESIGN.md · **Milestone:** M8

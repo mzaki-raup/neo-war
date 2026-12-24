@@ -10,7 +10,12 @@ use sqlx::PgPool;
 async fn main() -> Result<()> {
     // Local development settings; real environment variables take precedence.
     dotenvy::from_path("infra/.env").ok();
-    tracing_subscriber::fmt::init();
+    // The level is given here: `fmt::init()` takes it from `RUST_LOG`, and
+    // shows errors only when that is unset, in a build where another crate
+    // of the workspace has turned on the `env-filter` feature.
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .init();
 
     let db = PgPool::connect_with(settings::database()?).await?;
     MIGRATOR.run(&db).await?;

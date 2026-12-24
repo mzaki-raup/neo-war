@@ -151,4 +151,5 @@ Last updated: 2026-12-23
 | Balance pass with bots | Completed | FEAT-0018 · one change, measured and approved (buildings and research also cost food, ADR-031). The live server's stored config is not changed by it; the luck in drops, late oil and the cost of a lost defence are left for real play |
 | Menu taps and grid lines | Completed | BUG-0001, BUG-0002. Not tried by hand: a real touch tap, and the desktop build |
 | Drag a building to move it | Completed | FEAT-0019 · tried in the browser with scripted pointer events. Not tried by hand: a real mouse or finger, and the desktop build |
+| Units walk to a bandit camp; march markers | Completed | FEAT-0020 · tried in the browser. Not seen: the walk back, another player's march, the desktop build |
 | Art pass | Pending | No art yet |

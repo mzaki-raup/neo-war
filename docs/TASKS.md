@@ -101,7 +101,7 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0020
+Features : FEAT-0021
 Bugs : BUG-0004
 Change Request : CR-0003
 ```
@@ -397,6 +397,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: browser client on a throwaway database — drag the HQ to free tiles, onto a unit, and click it without moving — 2026-12-24
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Asked for by the owner on 2026-12-24. Client only: the server already had the move. The Move button in the building panel stays. Tried in the built-in browser with scripted pointer events (its own drag does not reach the game): over free tiles the HQ sits there outlined green and the drop moved it on the server from (0,3) to (11,7); over units it is outlined red and the drop is refused with "That tile is occupied"; released where it stands it opens the panel. Not tried: a real mouse or finger, and the desktop build.
+
+### FEAT-0020 · Units walk to a bandit camp, and marches look like units
+- **State:** Completed · **Spec:** docs/DESIGN.md §4, §10 · **Milestone:** M8
+- [x] Island: the units sent against a bandit camp walk to it, the battle report opens when they arrive, and the survivors walk back to their tiles
+- [x] World map: the player's own march is drawn in its strongest unit's branch colour with its unit count, and every march has a small square ahead of it showing its direction
+- [x] Test: none possible without a window; nothing in the rules or the server changed
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 193 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — attack a camp and watch the walk; send a march and look at its marker — 2026-12-24
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** Asked for by the owner on 2026-12-24, who chose these two out of the options offered (not chosen: gliding on a move or merge, and units walking off the island for a world march). Client only and for the eye only: the server still decides a bandit fight at once, and the client holds its answer for the 0.8 seconds of the walk. Another player's march shows no branch or count, because the server tells nothing about it. Tried in the built-in browser: four units seen in three pictures on their way to a level 4 camp, then the report, and the two survivors back on their tiles; a gathering march of three drawn green with "3" and its direction square, moving along its path. Not seen: the walk back itself (too quick for a picture), another player's march, and the desktop build.
 
 ---
 

@@ -411,15 +411,35 @@ fn redraw(
         ));
     }
     for march in &view.marches {
-        let color = match march.own {
-            Some(_) => Color::srgb(0.95, 0.9, 0.6),
-            None => Color::srgb(0.8, 0.5, 0.5),
+        // The player's own march shows its strongest unit's branch and how
+        // many units it has; nothing is known of anyone else's.
+        let own = island.state.as_ref().filter(|_| march.own.is_some());
+        let units = own.map(|state| state.march_units(march.id).collect::<Vec<_>>());
+        let strongest = units.iter().flatten().max_by_key(|unit| unit.level);
+        let (color, label) = match strongest {
+            Some(unit) => (
+                branch_color(unit.branch),
+                units.iter().flatten().count().to_string(),
+            ),
+            None => (Color::srgb(0.8, 0.5, 0.5), String::new()),
+        };
+        // A smaller square ahead of it shows which way it is going.
+        let ahead = match march.state {
+            MarchState::Gathering => Vec2::ZERO,
+            _ => (project(march.to, home) - project(march.from, home)).normalize_or_zero(),
         };
         commands.spawn((
             WorldSprite,
             MarchSprite(march.id),
-            Sprite::from_color(color, Vec2::new(14.0, 14.0)),
+            Sprite::from_color(color, Vec2::new(22.0, 18.0)),
             Transform::from_xyz(0.0, 0.0, 50.0),
+            children![
+                (Text2d::new(label), Transform::from_xyz(0.0, 0.0, 0.5)),
+                (
+                    Sprite::from_color(color, Vec2::new(8.0, 8.0)),
+                    Transform::from_translation((ahead * 16.0).extend(-0.1)),
+                ),
+            ],
         ));
     }
 }

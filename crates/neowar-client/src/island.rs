@@ -32,6 +32,7 @@ impl Plugin for IslandPlugin {
                 move_camera,
                 pointer,
                 redraw,
+                walk,
                 draw_grid,
             )
                 .chain(),
@@ -48,6 +49,22 @@ enum Loaded {
 /// How long to wait before asking the server again about a timer that
 /// should have run out, in seconds.
 const TIMER_RETRY_SECONDS: f64 = 2.0;
+
+/// How long the units sent against a bandit camp take to walk there, and
+/// back, in seconds. For the eye only: the server decides the fight at once.
+const WALK_SECONDS: f64 = 0.8;
+
+/// Units on their way to a bandit camp or back from it.
+struct Walk {
+    units: Vec<UnitId>,
+    camp: (u8, u8),
+    /// This program's clock when this leg began.
+    started: f64,
+    /// The server's answer, kept until the units arrive.
+    held: Option<Box<StateResponse>>,
+    /// The fight is over and the survivors are walking home.
+    back: bool,
+}
 
 /// Something waiting for the player to click the tile it goes on.
 #[derive(Clone, Copy, PartialEq)]
@@ -105,6 +122,8 @@ pub struct Island {
     /// The server could not be reached when last checked.
     was_offline: bool,
 
+    /// The units walking to or from a bandit camp.
+    walk: Option<Walk>,
     /// The unit being dragged.
     drag: Option<UnitId>,
     /// The building being dragged, and which of its tiles is held.
@@ -213,7 +232,10 @@ fn follow_session(session: Res<Session>, mut island: ResMut<Island>, time: Res<T
         island.message = None;
         island.refetch = true;
     }
-    if island.pending.is_some() || island.load_failed {
+    // Nothing is sent while units are on their way to a fight: its answer
+    // is not shown yet.
+    let walking_out = island.walk.as_ref().is_some_and(|walk| !walk.back);
+    if island.pending.is_some() || island.load_failed || walking_out {
         return;
     }
     let client = session.client.clone();
@@ -232,6 +254,17 @@ fn follow_session(session: Res<Session>, mut island: ResMut<Island>, time: Res<T
             )
         })));
     } else if let Some(command) = island.outbox.take() {
+        if let Command::AttackBandits { camp, units } = &command
+            && let Some(camp) = island.state.as_ref().and_then(|s| s.camps.get(*camp))
+        {
+            island.walk = Some(Walk {
+                units: units.clone(),
+                camp: (camp.x, camp.y),
+                started: island.clock,
+                held: None,
+                back: false,
+            });
+        }
         island.pending = Some(Mutex::new(neowar_net::spawn(async move {
             Loaded::State(client.send_command(&command).await.map(Box::new))
         })));
@@ -272,12 +305,63 @@ fn receive(mut island: ResMut<Island>) {
             island.config_version = config.version;
             island.accept(response);
         }
-        Loaded::State(Ok(response)) => island.accept(*response),
+        Loaded::State(Ok(response)) => match &mut island.walk {
+            // Shown when the units get there.
+            Some(walk) if !walk.back => walk.held = Some(response),
+            _ => island.accept(*response),
+        },
         Loaded::Island(Err(error)) => {
             island.load_failed = true;
             island.message = Some(error.to_string());
         }
-        Loaded::State(Err(error)) => island.message = Some(error.to_string()),
+        Loaded::State(Err(error)) => {
+            island.walk = None;
+            island.message = Some(error.to_string());
+        }
+    }
+}
+
+/// Every frame: moves the units sent against a bandit camp towards it, shows
+/// the fight when they arrive, and walks the survivors back to their tiles.
+fn walk(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transform)>) {
+    let island = &mut *island;
+    let Some(walk) = &mut island.walk else { return };
+    let Some(state) = &island.state else { return };
+    // With the world map up there is nothing to watch.
+    let done = match island.show_world {
+        true => 1.0,
+        false => ((island.clock - walk.started) / WALK_SECONDS).min(1.0) as f32,
+    };
+    let size = state.grid_size;
+    let camp = iso::tile_center(walk.camp.0, walk.camp.1, size);
+    for (sprite, mut transform) in &mut sprites {
+        let Some(place) = walk.units.iter().position(|id| *id == sprite.0) else {
+            continue;
+        };
+        let Some(unit) = state.unit(sprite.0) else {
+            continue;
+        };
+        let home = iso::tile_center(unit.x, unit.y, size);
+        // They gather around the camp, not on one spot.
+        let spread = Vec2::new((place % 4) as f32 - 1.5, (place / 4) as f32 + 1.0);
+        let there = camp + spread * Vec2::new(16.0, -12.0);
+        let (from, to) = if walk.back {
+            (there, home)
+        } else {
+            (home, there)
+        };
+        transform.translation = from.lerp(to, done).extend(90.0 + place as f32 * 0.01);
+    }
+    if done < 1.0 {
+        return;
+    }
+    if walk.back {
+        island.walk = None;
+        island.stale = true;
+    } else if let Some(response) = walk.held.take() {
+        walk.back = true;
+        walk.started = island.clock;
+        island.accept(*response);
     }
 }
 

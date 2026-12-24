@@ -730,6 +730,7 @@ fn redraw(
             BuildingKind::CommandCenter => "Cmd",
             BuildingKind::CommunicationCenter => "C",
             BuildingKind::SpecialForceCenter => "SF",
+            BuildingKind::Mint => "M",
         };
         commands.spawn((
             IslandSprite,
@@ -948,6 +949,10 @@ fn building_effect(state: &PlayerState, config: &GameConfig, building: &Building
             "Turns army units up to level {} into special forces.",
             level.saturating_mul(config.special.levels_per_center_level)
         ),
+        BuildingKind::Mint => format!(
+            "Makes {} gold a minute.",
+            config.buildings.mint_gold_per_minute * u64::from(level)
+        ),
         _ => String::new(),
     }
 }
@@ -1156,7 +1161,7 @@ impl Island {
             ui.label(format!(
                 "{} to level {}: {}",
                 building.kind.name(),
-                building.level + 1,
+                building.level + building.rising.max(1),
                 countdown(done, now)
             ));
         }
@@ -1257,6 +1262,34 @@ impl Island {
                     }
                     if let Some(refusal) = refusal {
                         ui.label(refusal.to_string());
+                    }
+                    // One order for every level the HQ allows and the
+                    // player can pay, where that is more than one.
+                    let all = Command::UpgradeMax {
+                        building: building.id,
+                    };
+                    let mut after = state.clone();
+                    let raised = rules::apply(&mut after, config, &all, now, 0)
+                        .ok()
+                        .and_then(|_| after.building(building.id).copied())
+                        .filter(|raised| raised.rising > 1);
+                    if let Some((raised, done)) = raised.and_then(|b| Some((b, b.busy_until?))) {
+                        let paid = |before: u64, after: u64| before.saturating_sub(after);
+                        let cost = Cost {
+                            gold: paid(state.resources.gold, after.resources.gold),
+                            food: paid(state.resources.food, after.resources.food),
+                            oil: paid(state.resources.oil, after.resources.oil),
+                        };
+                        let tools = paid(state.resources.build_tools, after.resources.build_tools);
+                        let label = format!(
+                            "Upgrade to level {}: {}, {}",
+                            building.level + raised.rising,
+                            price(&cost, tools),
+                            countdown(done, now)
+                        );
+                        if ui.button(label).clicked() {
+                            command = Some(all);
+                        }
                     }
                 }
                 let moving = self.placing == Some(Placing::Move(building.id));

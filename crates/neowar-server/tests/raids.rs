@@ -29,6 +29,7 @@ async fn player(
         x: 0,
         y: 3,
         busy_until: None,
+        rising: 0,
     });
     state.next_building_id = 1;
     prepare(&mut state);

@@ -190,3 +190,8 @@ then the fix.
   the server (which reads `env_file`) asked for `neowar`. Those settings now
   sit on the `check` job only. The official image reads them only when its
   volume is empty, so a volume created wrongly has to be removed.
+- **The page, its script and the game file only work as one build.** The
+  script `wasm-bindgen` writes has the functions that build's game file
+  asks for. Cloudflare let browsers keep the script for four hours and not
+  the game file, so after a deploy the page stayed empty (BUG-0006). The
+  server answers every file of `web/` with `Cache-Control: no-cache`.

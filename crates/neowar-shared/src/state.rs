@@ -75,6 +75,10 @@ pub struct Building {
     pub y: u8,
     /// Set while it is being built or upgraded; it gains a level at this time.
     pub busy_until: Option<DateTime<Utc>>,
+    /// How many levels it gains then, when one order raises it more than
+    /// one; 0 means one.
+    #[serde(default)]
+    pub rising: u8,
 }
 
 impl Building {
@@ -84,7 +88,7 @@ impl Building {
     }
 }
 
-/// A unit in training. It joins the reserve when done.
+/// A unit in training. It takes a tile on the island when done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Training {
     pub troop: Troop,
@@ -191,6 +195,9 @@ pub struct PlayerState {
     /// Raids on this island whose reports the player has not opened yet.
     #[serde(default)]
     pub unread_raids: u32,
+    /// The Mint's gold is paid up to this time. `None` without a Mint.
+    #[serde(default)]
+    pub minted_at: Option<DateTime<Utc>>,
 }
 
 /// The tiles a new island's start units stand on: a block at the centre of
@@ -248,6 +255,7 @@ impl PlayerState {
             marches: Vec::new(),
             shield_until: None,
             unread_raids: 0,
+            minted_at: None,
         };
         let kinds = config
             .start
@@ -541,7 +549,9 @@ impl PlayerState {
         let building = self.buildings.iter().filter_map(|b| b.busy_until);
         let training = self.training.iter().map(|job| job.done_at);
         let research = self.research.iter().map(|research| research.done_at);
+        let mint = self.minted_at.map(|at| at + chrono::Duration::minutes(1));
         camps
+            .chain(mint)
             .chain(healing)
             .chain(building)
             .chain(training)

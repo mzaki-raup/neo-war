@@ -567,3 +567,60 @@ by side, each signed in as someone else.
 **Consequences.** Whoever can read the browser's storage on that device
 can play as that player until the session ends; they cannot learn the
 password. After seven days the password is asked for again.
+
+## ADR-035 · A trained unit takes a tile by its building
+
+**Status:** Implemented M8 · interim: the owner asked on 2026-12-24 that a trained unit occupies space on the island or in its building; where it stands and what happens on a full island were decided while building
+
+**Context.** A trained unit went to the reserve and did nothing until the
+player placed it. The design gave the reason: a full grid must never block
+a training timer.
+
+**Decision.** When training finishes, the unit takes the free tile nearest
+its branch's capacity building (the first one built), nearer rows first
+among equals. With no free tile it goes to the reserve as before, which is
+the "in the camp, dock, hangar" of the request: kept until there is room.
+Healed units still go to the reserve.
+
+**Consequences.** The choice of tile is a pure function of the island, so
+the client's preview and the server agree. Trained units defend against a
+raid at once. A unit that went to the reserve on a full island stays there
+until the player places it; it does not walk out when a tile comes free.
+
+## ADR-036 · The Mint: gold every minute, without research or a cap
+
+**Status:** Implemented M8 · the owner asked for the building on 2026-12-24; its numbers and limits are interim
+
+**Context.** Version 1 had no passive production: gold came from fights,
+gathering and raids. The owner asked for a building "like a mint" that
+makes gold per minute.
+
+**Decision.** One Mint per island, built like any other building once the
+HQ stands, with no research before it. It pays
+`buildings.mint_gold_per_minute` (5) for each of its levels for every whole
+minute, at the level it had during that minute, and also while the player
+is away: the gold is worked out when the island is next read, like every
+other timer. There is no cap on what it pays. A stored config from before
+the Mint reads the default spec and rate.
+
+**Consequences.** A player who stays away a month comes back to a month of
+gold, which a raider can take. The tech tree of a stored config has no node
+for the Mint, which is why it waits for none. The client asks for the
+island once a minute while a Mint stands, to show the gold.
+
+## ADR-037 · One order can raise a training building or the Mint several levels
+
+**Status:** Implemented M8 · the owner's choice on 2026-12-24
+
+**Context.** An upgrade adds one level and the builder is then busy. The
+owner asked that some buildings can be upgraded up to the level limit when
+there are resources for it.
+
+**Decision.** `upgrade_max` on a Barracks, Dock, Hangar or Mint adds as
+many levels as the HQ's level allows and the player can pay: gold, food,
+oil and build tools are the sum of the single upgrades and are paid at
+once, and the time is the sum of their times. Other buildings refuse it.
+With nothing but one level possible it is the ordinary upgrade.
+
+**Consequences.** It is the one construction for all that time, and the
+levels all arrive at the end, not one by one. An order cannot be cancelled.

@@ -14,6 +14,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 use axum::extract::{Request, State};
+use axum::http::{HeaderValue, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, patch, post, put};
@@ -23,6 +24,7 @@ use neowar_shared::protocol::HealthResponse;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeader;
 use tracing::Instrument;
 
 use crate::clock::Clock;
@@ -119,7 +121,15 @@ pub fn router(state: AppState) -> Router {
         // page and the API share one origin.
         // The build script leaves a `.gz` next to the large game file; it is
         // sent instead when the browser accepts gzip.
-        .fallback_service(ServeDir::new(settings::web_dir()).precompressed_gzip())
+        // `no-cache`: a browser asks whether its copy is still the newest
+        // before using it. The page, its script and the game file only work
+        // together, and a proxy in front may otherwise let the script be
+        // kept for hours after a new build.
+        .fallback_service(SetResponseHeader::overriding(
+            ServeDir::new(settings::web_dir()).precompressed_gzip(),
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache"),
+        ))
         .layer(middleware::from_fn_with_state(state.clone(), log_request))
         .with_state(state)
 }

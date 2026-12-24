@@ -101,9 +101,9 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0024
-Bugs : BUG-0005
-Change Request : CR-0003
+Features : FEAT-0027
+Bugs : BUG-0007
+Change Request : CR-0004
 ```
 
 ---
@@ -447,6 +447,60 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: browser client — sign in ticked and reload; sign out and reload — 2026-12-24, on a throwaway server
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Asked for by the owner on 2026-12-24 as "remember login and password"; offered three ways, the owner chose this one (ADR-034). Browser only: the desktop client keeps nothing. Tried: ticked, a reload opened the island without asking; after Sign out the storage was empty and a reload showed the sign-in screen. Not tried: a session that ended on the server while the page was closed (expiry, or a sign-in elsewhere).
+
+### FEAT-0024 · A dock at the bottom of the screen switches between island and world
+- **State:** Completed · **Milestone:** M8
+- [x] A bar at the bottom centre of the screen holds one large button: "World" on the island, "Island" on the world map
+- [x] The switch is gone from the corner window; Reports stays there
+- [x] Test: none possible without a window; the server is unchanged
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 196 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — go to the world map and back with the dock — 2026-12-24
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** Asked for by the owner on 2026-12-24, "in a dock below", as war games of this kind have it. One button for now; the dock is where further screens would go. The label was centred on the button after the try; that last touch was not seen in the browser.
+
+### CR-0003 · A trained unit takes a tile on the island
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 Reserve, §4 Training · **Milestone:** M8
+- [x] `settle` puts a finished unit on the free tile nearest its training building; with no free tile it waits in the reserve
+- [x] Test (shared): `a_trained_unit_stands_by_its_building_or_waits_in_the_reserve_when_the_island_is_full`; the training tests read the island instead of the reserve
+- [x] Test (server): `training_started_before_logging_out_is_done_at_the_next_login` finds all five on the island
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 196 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — train a unit and see it appear by the Barracks — 2026-12-24
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for by the owner on 2026-12-24: a trained unit "automatically occupies space in the island or in the camp, dock, hangar". Read as: on the island when there is room, otherwise kept until the player places it (ADR-035, interim). Healed units still go to the reserve. Tried in the browser: a Grunt appeared on the tile beside the Barracks when its minute was up, with nothing in the reserve. Not tried by hand: a full island. Balance, for M8: trained units now defend against a raid without the player placing them.
+
+### BUG-0006 · An empty page after a new build is deployed
+- **State:** In-Progress · **Milestone:** M8
+- [x] The server sends `Cache-Control: no-cache` with the page, its script and the game file, so a browser asks for the newest before using its copy
+- [x] Test (server): `a_browser_is_told_to_ask_before_it_reuses_a_game_file`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 196 tests, 2026-12-24
+- [ ] App: the live site after the deploy — the script's answer carries `no-cache`
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** Found by the owner on 2026-12-24 after the deploy of `7d1ddcf`: the sign-in page was empty. Not seen on the owner's machine by me; the cause is inferred. The server sent no caching header, and Cloudflare in front added `max-age=14400` to the script but not to the game file, so a browser that had played within four hours ran the old script against the new game file, which needs functions the old script does not have. A hard reload cures it. If Cloudflare's "Browser Cache TTL" overrides `no-cache`, that setting is the owner's to change.
+
+### FEAT-0025 · A Mint that makes gold every minute
+- **State:** Completed · **Spec:** docs/DESIGN.md §2, §4 · **Milestone:** M8
+- [x] Config: the `mint` building kind with its spec, and `buildings.mint_gold_per_minute` (5); a stored config without them reads the defaults
+- [x] State: `minted_at`, the time up to which the Mint has paid (`#[serde(default)]`)
+- [x] Rule: `settle` pays for every whole minute, at the level the Mint had during it; the next minute is a timer
+- [x] Test (shared): `the_mint_pays_gold_for_each_whole_minute_and_each_level` · `a_config_stored_before_the_mint_existed_still_loads`
+- [x] Test (server): `a_mint_built_before_logging_out_has_paid_at_the_next_login`
+- [x] Client: the Mint in the build list, drawn as "M", with what it makes in its panel
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 200 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — a Mint on the island, and the gold rising — 2026-12-24
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for by the owner on 2026-12-24. The design had left production buildings out of version 1 (ADR-036). One Mint, no research, no storage cap. Balance, for M8: 5 gold a minute for each level is 7,200 a day at level 1 against 50 for a Grunt; the number was picked without play. Tried in the browser: the Mint drawn as "M", its panel saying "Makes 5 gold a minute", the gold up by 5 after a minute and by 20 a minute at level 4. The Mint was built through the API, not from the build list.
+
+### FEAT-0026 · Raise a training building or the Mint several levels with one order
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
+- [x] Rule: `upgrade_max` raises a Barracks, Dock, Hangar or Mint as many levels as the HQ allows and the player can pay; the sum is paid at once and the times add up
+- [x] State: `Building.rising`, how many levels it gains when done (`#[serde(default)]`)
+- [x] Test (shared): `a_training_building_or_the_mint_goes_up_as_far_as_the_hq_and_the_purse_allow`, with each refusal
+- [x] Test (server): the refusals reach the client, in `a_mint_built_before_logging_out_has_paid_at_the_next_login`
+- [x] Client: a second button in the building's panel with the level it reaches, the price and the time, shown when that is more than one level
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 200 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — raise a Mint from level 1 to 4 with one click — 2026-12-24
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for by the owner on 2026-12-24 for "barrack, dock and airfield, mint"; asked which, the owner chose Barracks, Dock, Hangar and Mint, and one order for many levels (ADR-037). The levels all arrive together at the end. Tried in the browser with the HQ at level 4 and short building times: the button read "Upgrade to level 4" with the summed price and time, took 2,800 gold at once, and the Mint stood at level 4 when the time was up. The Build list said "to level 2" meanwhile; corrected after the try and not seen again. Not tried by hand: a Barracks, Dock or Hangar.
 
 ---
 

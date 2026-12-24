@@ -334,10 +334,11 @@ pub enum BuildingKind {
     CommandCenter,
     CommunicationCenter,
     SpecialForceCenter,
+    Mint,
 }
 
 impl BuildingKind {
-    pub const ALL: [BuildingKind; 13] = [
+    pub const ALL: [BuildingKind; 14] = [
         BuildingKind::Hq,
         BuildingKind::Camp,
         BuildingKind::Barracks,
@@ -351,6 +352,7 @@ impl BuildingKind {
         BuildingKind::CommandCenter,
         BuildingKind::CommunicationCenter,
         BuildingKind::SpecialForceCenter,
+        BuildingKind::Mint,
     ];
 
     pub fn name(self) -> &'static str {
@@ -368,6 +370,7 @@ impl BuildingKind {
             BuildingKind::CommandCenter => "Command Center",
             BuildingKind::CommunicationCenter => "Communication Center",
             BuildingKind::SpecialForceCenter => "Special Force Center",
+            BuildingKind::Mint => "Mint",
         }
     }
 
@@ -397,6 +400,12 @@ impl BuildingKind {
             .find(|branch| BuildingKind::capacity_of(*branch) == self)
     }
 
+    /// Whether one order can raise this building several levels: the
+    /// training buildings and the Mint.
+    pub fn upgrades_at_once(self) -> bool {
+        self.trains().is_some() || self == BuildingKind::Mint
+    }
+
     /// The building that holds and heals the wounded of `branch`.
     pub fn heals(branch: Branch) -> BuildingKind {
         match branch {
@@ -414,8 +423,25 @@ pub struct BuildingsConfig {
     /// What each HQ level gives; first entry for level 1. Its length is the
     /// highest HQ level.
     pub hq_levels: Vec<HqLevel>,
-    /// One entry for every kind of building.
+    /// One entry for every kind of building. A stored config from before a
+    /// kind existed gets that kind's default entry when it is read.
+    #[serde(deserialize_with = "specs_with_new_kinds")]
     pub specs: BTreeMap<BuildingKind, BuildingSpec>,
+    /// Gold the Mint makes each minute, for each of its levels.
+    pub mint_gold_per_minute: u64,
+}
+
+fn specs_with_new_kinds<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<BuildingKind, BuildingSpec>, D::Error> {
+    let mut specs = BTreeMap::<BuildingKind, BuildingSpec>::deserialize(deserializer)?;
+    // Only kinds added since M4: a config that leaves out an older one is
+    // still refused.
+    let defaults = BuildingsConfig::default().specs;
+    specs
+        .entry(BuildingKind::Mint)
+        .or_insert(defaults[&BuildingKind::Mint]);
+    Ok(specs)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,6 +531,7 @@ impl Default for BuildingsConfig {
                 (BuildingKind::CommandCenter, 2, 200, 60, 1, 60),
                 (BuildingKind::CommunicationCenter, 1, 150, 60, 1, 45),
                 (BuildingKind::SpecialForceCenter, 2, 400, 150, 2, 90),
+                (BuildingKind::Mint, 1, 200, 40, 1, 60),
             ]
             .into_iter()
             .map(|(kind, size, gold, oil, build_tools, base_seconds)| {
@@ -523,6 +550,7 @@ impl Default for BuildingsConfig {
                 (kind, spec)
             })
             .collect(),
+            mint_gold_per_minute: 5,
         }
     }
 }
@@ -1908,15 +1936,24 @@ mod tests {
     }
 
     #[test]
+    fn a_config_stored_before_the_mint_existed_still_loads() {
+        let mut json = serde_json::to_value(GameConfig::default()).unwrap();
+        let buildings = json["buildings"].as_object_mut().unwrap();
+        buildings.remove("mint_gold_per_minute");
+        buildings["specs"].as_object_mut().unwrap().remove("mint");
+        let config: GameConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(config, GameConfig::default());
+        config.validate().unwrap();
+    }
+
+    #[test]
     fn the_default_tech_tree_unlocks_every_building_but_the_hq() {
         let config = GameConfig::default();
         for kind in BuildingKind::ALL {
             let unlocked_by = config.tech.unlocks(kind).count();
-            assert_eq!(
-                unlocked_by,
-                usize::from(kind != BuildingKind::Hq),
-                "{kind:?}"
-            );
+            // The Mint, like the HQ, waits for no research (ADR-036).
+            let free = matches!(kind, BuildingKind::Hq | BuildingKind::Mint);
+            assert_eq!(unlocked_by, usize::from(!free), "{kind:?}");
         }
         assert_eq!(config.tech.nodes.len(), 21);
         let weapons = config.tech.node("navy_attack").unwrap();

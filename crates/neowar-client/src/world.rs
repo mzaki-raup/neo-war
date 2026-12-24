@@ -524,15 +524,6 @@ impl WorldMap {
         if island.state.is_none() {
             return;
         }
-        let label = if self.open {
-            "Back to the island"
-        } else {
-            "World map"
-        };
-        if ui.button(label).clicked() {
-            self.open = !self.open;
-            self.target = None;
-        }
         let unread = island.state.as_ref().map_or(0, |state| state.unread_raids);
         if unread > 0 {
             let text = format!("Your island was raided: {unread} unread in Reports.");
@@ -547,12 +538,33 @@ impl WorldMap {
         }
     }
 
+    /// The bar at the bottom of the screen, with the button that goes to the
+    /// world map and back to the island.
+    fn dock(&mut self, ctx: &egui::Context) {
+        egui::Area::new(egui::Id::new("dock"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -8.0))
+            .show(ctx, |ui| {
+                egui::Frame::window(ui.style()).show(ui, |ui| {
+                    let label = if self.open { "Island" } else { "World" };
+                    let text = egui::RichText::new(label).size(20.0).strong();
+                    if ui
+                        .add_sized([120.0, 44.0], egui::Button::new(text))
+                        .clicked()
+                    {
+                        self.open = !self.open;
+                        self.target = None;
+                    }
+                });
+            });
+    }
+
     /// The panels of the world screen.
     pub fn windows(&mut self, ctx: &egui::Context, island: &mut Island) {
         let Some((state, config)) = island.state.clone().zip(island.config.clone()) else {
             return;
         };
         let now = island.now();
+        self.dock(ctx);
         if self.show_reports {
             self.reports_window(ctx, island);
         }

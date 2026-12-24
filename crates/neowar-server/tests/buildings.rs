@@ -118,6 +118,7 @@ async fn training_started_before_logging_out_is_done_at_the_next_login() {
     };
     let state = player.send_command(&train(3)).await.unwrap().state;
     assert_eq!(state.training.len(), 1);
+    let first = state.training[0].troop.id;
     assert_eq!(
         state.training[0].done_at,
         app.clock.now() + Duration::seconds(240)
@@ -144,19 +145,12 @@ async fn training_started_before_logging_out_is_done_at_the_next_login() {
 
     let player = app.login("alice", PASSWORD).await;
     let state = player.get_state().await.unwrap().state;
-    assert!(state.training.is_empty());
-    assert_eq!(state.reserve.len(), 5);
-    let troop = state.reserve[0];
+    assert!(state.training.is_empty() && state.reserve.is_empty());
+    // All five stand on the island, and settling was saved.
+    assert_eq!(state.units.len(), untouched.units.len() + 5);
+    let troop = state.unit(first).unwrap();
     assert_eq!((troop.branch, troop.level), (Branch::Army, 3));
-    // Settling was saved, and the unit can be put on the island.
     assert_eq!(stored(&app).await.0, state);
-    let place = Command::PlaceFromReserve {
-        unit: troop.id,
-        x: 0,
-        y: 0,
-    };
-    let state = player.send_command(&place).await.unwrap().state;
-    assert_eq!(state.unit(troop.id).unwrap().level, 3);
 }
 
 #[tokio::test]
@@ -407,4 +401,44 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
     assert_eq!(wins, fights);
     let hours = finished_at.expect("the bot did not get everything within a simulated day");
     println!("every building, tech node and branch after {hours:.1} hours");
+}
+
+/// The Mint needs no research, and pays for the time the player was away
+/// when they next sign in.
+#[tokio::test]
+async fn a_mint_built_before_logging_out_has_paid_at_the_next_login() {
+    let app = TestApp::spawn().await;
+    let (player, _) = ready_player(&app).await;
+    built(&app, &player, build(BuildingKind::Hq, 0, 3)).await;
+    let state = built(&app, &player, build(BuildingKind::Mint, 1, 8)).await;
+    let mint = state.buildings.last().unwrap().id;
+    assert_eq!(state.minted_at, Some(app.clock.now()));
+
+    // One order for several levels is for training buildings and the Mint,
+    // and still stops at the HQ's level.
+    assert_api_error(
+        player
+            .send_command(&Command::UpgradeMax { building: 0 })
+            .await,
+        422,
+        "not_upgradable_at_once",
+    );
+    assert_api_error(
+        player
+            .send_command(&Command::UpgradeMax { building: mint })
+            .await,
+        422,
+        "hq_level_too_low",
+    );
+    player.logout().await.unwrap();
+
+    app.clock
+        .advance(Duration::hours(2) + Duration::seconds(30));
+    let (untouched, _) = stored(&app).await;
+    assert_eq!(untouched.resources.gold, state.resources.gold);
+
+    let player = app.login("alice", PASSWORD).await;
+    let paid = player.get_state().await.unwrap().state;
+    assert_eq!(paid.resources.gold, state.resources.gold + 5 * 120);
+    assert_eq!(stored(&app).await.0, paid);
 }

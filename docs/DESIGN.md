@@ -33,7 +33,7 @@ A new player starts with 16 level-1 soldiers on a small island with a few bandit
 | Build tools | item | Constructing and upgrading buildings | Drops |
 | Tech crates | item | Weapon and armour upgrades at the Tech Center | Drops |
 
-There are no storage caps and no passive production in version 1.
+There are no storage caps. The one passive income is the Mint's gold (§4).
 
 ## 3. The island
 
@@ -87,11 +87,11 @@ A special-forces unit keeps its level name with a prefix, for example "Elite Sni
 
 ### Reserve
 
-Newly trained and newly healed units go to the reserve, an off-grid pool. The player drags them from the reserve onto free tiles. Units in the reserve do not fight, defend or merge. This means a full grid never blocks a training or healing timer.
+Newly healed units go to the reserve, an off-grid pool, and so does a newly trained unit when the island has no free tile. The player puts them from the reserve onto free tiles. Units in the reserve do not fight, defend or merge. This means a full grid never blocks a training or healing timer.
 
 ## 4. Buildings
 
-Building and upgrading cost gold, food (half as much as gold) and oil, and take time; upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). One building is constructed or upgraded at a time. Every building's level is limited by the HQ level.
+Building and upgrading cost gold, food (half as much as gold) and oil, and take time; upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). One building is constructed or upgraded at a time. Every building's level is limited by the HQ level. A training building (Barracks, Dock, Hangar) and the Mint can also be raised several levels by one order: as many as the HQ allows and the player can pay, for the sum of their costs and times. It is still the one construction.
 
 | Building | Effect of its level |
 |---|---|
@@ -104,6 +104,7 @@ Building and upgrading cost gold, food (half as much as gold) and oil, and take 
 | **Command Center** | Number of heroes the player can own. |
 | **Communication Center** | Vision radius on the world map. |
 | **Special Force Center** | Allows converting army units to special forces; limits the level that can be converted. |
+| **Mint** | Makes gold every minute (`buildings.mint_gold_per_minute` for each level), also while the player is away. Needs no research. |
 
 The three branches are deliberately one pattern: a **cap building** sets how good units may be, and a **capacity building** sets how many train at once.
 
@@ -115,7 +116,7 @@ Only one of each building, except capacity buildings: the HQ level sets how many
 - Cost per unit: army uses gold and food; navy and air use gold and oil.
 - A unit can be trained directly at any level from 1 up to `level cap − 2`. Cost and time double with each level, so training high is a convenience, not a discount.
 - Up to five units of a branch can be ordered at a time (`training.queue`). As many train at once as the capacity building has places; the rest wait their turn, in the order they were ordered. An order is paid when it is made.
-- Finished units go to the reserve.
+- A finished unit takes the free tile nearest its capacity building. With no free tile it goes to the reserve.
 
 ### HQ defaults
 
@@ -290,4 +291,4 @@ A configuration change applies to actions taken after it. Timers that are alread
 
 ## 12. Deliberately left out of version 1
 
-Alliances, chat, mail, leaderboards, events, trading, production buildings, storage caps, scouting, attacking gatherers, island relocation, building destruction, navy-only sea travel rules, and special forces for navy and air.
+Alliances, chat, mail, leaderboards, events, trading, production buildings other than the Mint, storage caps, scouting, attacking gatherers, island relocation, building destruction, navy-only sea travel rules, and special forces for navy and air.

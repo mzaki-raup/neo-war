@@ -399,6 +399,7 @@ mod tests {
             x: 0,
             y: 0,
             busy_until: None,
+            rising: 0,
         });
         assert_eq!(vision_radius(&state, &config), 16.0);
     }

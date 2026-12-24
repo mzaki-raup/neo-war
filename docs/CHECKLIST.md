@@ -155,4 +155,9 @@ Last updated: 2026-12-23
 | Training queue of five | Completed | FEAT-0021 · rule and server tests; tried in the browser |
 | Units glide when moved or merged | Completed | FEAT-0022 · tried in the browser with scripted pointer events; not with a real mouse or finger |
 | Tab on the sign-in screen; stay signed in | Completed | BUG-0005, FEAT-0023 · tried in the browser. Not tried: a remembered session that ended on the server meanwhile |
+| Dock for island and world | Completed | FEAT-0024 · tried in the browser |
+| Trained units take a tile | Completed | CR-0003 · rule and server tests; tried in the browser. Not tried by hand: a full island |
+| Empty page after a deploy | In-Progress | BUG-0006 · server test; the header seen on a local server. Open: the live site after a deploy |
+| The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
+| Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
 | Art pass | Pending | No art yet |

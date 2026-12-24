@@ -28,6 +28,7 @@ async fn player(app: &TestApp, admin: &Client, name: &str, hq: u8) -> (i64, Clie
             x: 0,
             y: 3,
             busy_until: None,
+            rising: 0,
         });
         state.next_building_id = 1;
         let stored = serde_json::to_value(&state).unwrap();

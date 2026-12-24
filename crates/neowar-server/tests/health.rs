@@ -1,5 +1,9 @@
 mod common;
 
+use axum::body::Body;
+use axum::http::Request;
+use tower::ServiceExt;
+
 use chrono::Duration;
 use common::{TestApp, start_time};
 use neowar_shared::protocol::HealthResponse;
@@ -39,4 +43,17 @@ async fn each_app_has_its_own_database() {
         .await
         .unwrap();
     assert_eq!(in_b, None);
+}
+
+/// BUG-0006: a browser that kept the script of an older build next to the
+/// new game file shows an empty page.
+#[tokio::test]
+async fn a_browser_is_told_to_ask_before_it_reuses_a_game_file() {
+    let app = TestApp::spawn().await;
+    for path in ["/", "/pkg/neowar-client.js"] {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let router = neowar_server::router(app.state.clone());
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.headers()["cache-control"], "no-cache", "{path}");
+    }
 }

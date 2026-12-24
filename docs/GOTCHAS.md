@@ -126,6 +126,11 @@ then the fix.
   moving the clock. A loop on a real timer would race the test: `SKIP LOCKED`
   makes a pass return while another still holds a march, and the test would
   then read a state that is about to change.
+- **A test that reads the log must use `capture_log`.** With exactly one
+  `tracing` subscriber alive, the thread that reaches a log line first decides
+  for every thread whether it is on, and a test running beside it without a
+  subscriber decides "off": the log test passed alone and failed with the
+  rest of its file. `capture_log` keeps a second subscriber alive for that.
 - **`TestApp::restart` makes earlier clients useless.** The new server
   listens on a new port; sign in again through `app.login`.
 - **`Option` fields of state moved out by a comparison in a test.** Compare by

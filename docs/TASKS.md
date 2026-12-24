@@ -339,14 +339,14 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** Done 2026-12-23. Found on reading: a failed request was already shown, a failed first load already had "Try again", and the push connection was already reopened every five seconds; but nothing said the server was away, and nothing was fetched when it came back. Added: the five-second session check now also tells whether the server answers; while it does not, the corner window says "No connection to the server. Trying again…"; when it does again, or when a dropped push connection opens again, the island and the map are fetched and old error lines cleared, and a failed first load is retried by itself. A failed command is not sent again by itself: the player repeats it, since the server may or may not have applied it and the fetch shows which. Test: `a_client_that_reconnects_after_a_restart_gets_the_events_from_then_on`. No client test: the screens cannot be driven without a window. Tried in the browser: with the map open the server was stopped (the notice appeared within ten seconds), started again, and 777 gold granted at once through the admin API; within ten seconds the notice and the error were gone and the gold showed, without signing in again. **Not tried by hand:** the desktop build; a dropped push connection with the server still reachable; a failed first load. Known: between a connection opening and the server registering it, an event can be missed for a few milliseconds; the map is fetched every five seconds anyway.
 
 ### FEAT-0017 · Logging and basic metrics
-- **State:** Pending · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
+- **State:** In-Progress · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
 - [ ] Settle first what is wanted: which numbers, and read how (a log line, an admin screen, a metrics endpoint)
-- [ ] A request id per HTTP call and a march id per march-loop step in the log, as the architecture says
-- [ ] Test: what is added is asserted; no password or token in any log line
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] A request id per HTTP call and a march id per march-loop step in the log, as the architecture says
+- [x] Test: what is added is asserted; no password or token in any log line — `each_request_is_logged_under_its_own_id_without_its_secrets`, `each_march_step_is_logged_under_the_march_id`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 191 tests, 2026-12-24
 - [ ] App: the log of a played session read through
-- [ ] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST
-- **Notes:** Needs the owner's answer on what to measure.
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST
+- **Notes:** The logging is built (ADR-030); the numbers still need the owner's answer on what to measure. Until then the request line (status and milliseconds per call) is all there is. Read by hand on a throwaway server: sign-in, a refused sign-in, a password change, commands, a page and a missing file each gave one line, and no password, token or query string was in the log. Not read by hand: a march line on a real server (seen in the test only), and a whole played session.
 
 ### FEAT-0018 · Balance pass with bots
 - **State:** Pending · **Spec:** docs/DESIGN.md · **Milestone:** M8

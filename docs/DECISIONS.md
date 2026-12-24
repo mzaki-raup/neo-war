@@ -1,6 +1,6 @@
 # Decisions (ADR log)
 
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-24
 
 One record per decision a later reader would otherwise have to guess at: a
 dependency, a protocol, a storage format, a rule that departs from the design,
@@ -468,3 +468,23 @@ network could then forge the header, which is accepted for a network of the
 owner's own services. One hop only: the edge here is Cloudflare tunnel →
 Caddy → server, and Caddy must itself put the player's address
 (`CF-Connecting-IP`) in the header, or every player shares one limit.
+
+## ADR-030 · What the server logs for a request and a march
+
+**Status:** Implemented M8 · interim
+
+**Context.** The architecture asks for a request id per HTTP call and a
+march id per march-loop step, and says no more. What numbers the owner wants
+measured is still open (FEAT-0017).
+
+**Decision.** Every HTTP call gives one line when it ends: method, path,
+status and milliseconds, under a `request` span whose id counts up from 1
+since the server started. Only the method and the path are logged, never a
+query string, a header or a body. The health check is logged at debug level
+only. Every resolved march step gives one line under a `march` span with the
+march's id and its owner's. The id is not sent back to the client.
+
+**Consequences.** A request id repeats after a restart; the time on the line
+tells them apart. With no metrics yet, load and slow calls are read from
+these lines. A client cannot quote an id when reporting a problem; returning
+it in a header is a small change if that is wanted.

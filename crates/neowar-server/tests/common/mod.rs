@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use neowar_net::Client;
@@ -209,6 +209,45 @@ fn pg_tool(name: &str, database: &str, args: &[&str]) {
         "{name} failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// What the server has logged since [`capture_log`].
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Collects what is logged on this thread until the guard is dropped. A
+/// test's server runs on the test's own thread, so that is its log.
+pub fn capture_log() -> (Log, tracing::subscriber::DefaultGuard) {
+    // While exactly one subscriber exists, `tracing` lets the thread that
+    // reaches a log line first decide for every thread whether it is on, and
+    // a test running beside this one has none. A second one, kept for the
+    // whole run, makes it ask each subscriber instead.
+    static SECOND: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+    SECOND.get_or_init(|| tracing::Dispatch::new(tracing_subscriber::registry()));
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    (log, tracing::subscriber::set_default(subscriber))
 }
 
 /// Asserts that an API call failed with the given HTTP status and error code.

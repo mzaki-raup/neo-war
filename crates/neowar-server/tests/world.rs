@@ -689,6 +689,25 @@ async fn a_march_gathers_until_it_is_full_and_brings_it_home() {
 }
 
 #[tokio::test]
+async fn each_march_step_is_logged_under_the_march_id() {
+    let (log, _guard) = capture_log();
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_gold(&app, offset(home, 3, 4), 5_000).await;
+    march(&alice, Mission::Gather, offset(home, 3, 4), 3).await;
+    let id = alice.world_view().await.unwrap().marches[0].id;
+    app.clock.advance(Duration::seconds(300));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+
+    let text = log.text();
+    let step = format!("march{{id={id} ");
+    let logged = |line: &&str| line.contains(&step) && line.contains("resolved");
+    assert_eq!(text.lines().filter(logged).count(), 1, "{text}");
+}
+
+#[tokio::test]
 async fn a_recalled_gatherer_brings_what_it_had() {
     let app = TestApp::spawn().await;
     let admin = app.admin().await;

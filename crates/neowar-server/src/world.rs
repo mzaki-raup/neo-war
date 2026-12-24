@@ -21,6 +21,7 @@ use neowar_shared::world::{
 };
 use sqlx::types::Json as Stored;
 use sqlx::{Postgres, Transaction};
+use tracing::Instrument;
 
 use crate::AppState;
 use crate::auth::Active;
@@ -592,9 +593,14 @@ pub async fn run_due(state: &AppState) -> ApiResult<usize> {
         let Some(march) = march else {
             return Ok(resolved);
         };
-        let fight = resolve(&mut tx, &march, &live.config, now).await?;
+        // Whatever is logged while this step is resolved carries the march.
+        let span = tracing::info_span!("march", id = march.id, owner = march.owner_id);
+        let fight = resolve(&mut tx, &march, &live.config, now)
+            .instrument(span.clone())
+            .await?;
         tx.commit().await?;
         resolved += 1;
+        tracing::info!(parent: &span, fought = fight.is_some(), "resolved");
 
         let owner = march.owner_id;
         state.hub.send(owner, Event::StateChanged);

@@ -9,15 +9,20 @@ pub mod settings;
 pub mod world;
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Instant;
 
-use axum::extract::State;
+use axum::extract::{Request, State};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use neowar_shared::protocol::HealthResponse;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
+use tracing::Instrument;
 
 use crate::clock::Clock;
 use crate::game::LiveConfig;
@@ -94,7 +99,29 @@ pub fn router(state: AppState) -> Router {
         // The build script leaves a `.gz` next to the large game file; it is
         // sent instead when the browser accepts gzip.
         .fallback_service(ServeDir::new(settings::web_dir()).precompressed_gzip())
+        .layer(middleware::from_fn(log_request))
         .with_state(state)
+}
+
+/// Logs one line for each HTTP call: what was asked, the status and how long
+/// it took. Everything logged while the call is handled carries its request
+/// id. Only the method and the path are logged: a query string, a header or
+/// a body may hold a password or a token.
+async fn log_request(request: Request, next: Next) -> Response {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let (method, path) = (request.method().clone(), request.uri().path().to_owned());
+    let span = tracing::info_span!("request", id, %method, %path);
+    let started = Instant::now();
+    let response = next.run(request).instrument(span.clone()).await;
+    let (status, ms) = (response.status().as_u16(), started.elapsed().as_millis());
+    // The container's health check asks twice a minute.
+    if path == "/api/health" {
+        tracing::debug!(parent: &span, status, ms, "handled");
+    } else {
+        tracing::info!(parent: &span, status, ms, "handled");
+    }
+    response
 }
 
 /// Serves the API until the task is dropped. Handlers need the client address

@@ -12,7 +12,13 @@
   <body>
     <!-- pkg/ is produced by scripts/build-web.ps1 -->
     <script type="module">
-      import init from "./pkg/neowar-client.js";
+      // The script and the game file only work as one build, and a proxy in
+      // front may keep the script for hours (BUG-0006). The game file is
+      // never kept, so its date names the build, and the script is asked
+      // for under an address that changes with it.
+      const game = await fetch("./pkg/neowar-client_bg.wasm", { method: "HEAD", cache: "no-store" });
+      const build = encodeURIComponent(game.headers.get("last-modified") ?? "");
+      const { default: init } = await import(`./pkg/neowar-client.js?v=${build}`);
       // Tab belongs to the game (the next text field), not to the browser,
       // which would take the keyboard away from the canvas.
       window.addEventListener("keydown", (event) => {

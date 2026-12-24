@@ -46,8 +46,13 @@ pub struct Troop {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wounded {
     pub troop: Troop,
-    /// Set once healing was paid for; the unit joins the reserve at this time.
+    /// Set once healing was paid for; the unit is back on its tile at this
+    /// time.
     pub healing_until: Option<DateTime<Utc>>,
+    /// The tile it keeps while wounded. `None` in an island stored before
+    /// the wounded kept their tiles: that unit joins the reserve when healed.
+    #[serde(default)]
+    pub tile: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +101,10 @@ pub struct Training {
     #[serde(default)]
     pub starts_at: DateTime<Utc>,
     pub done_at: DateTime<Utc>,
+    /// The training building it was ordered in. `None` in an island stored
+    /// before each building had its own queue: the first one of its branch.
+    #[serde(default)]
+    pub building: Option<BuildingId>,
 }
 
 /// The tech node being researched. It gains a level when done.
@@ -310,10 +319,17 @@ impl PlayerState {
         self.buildings.iter().find(|building| building.covers(x, y))
     }
 
+    /// The wounded unit that keeps this tile.
+    pub fn wounded_at(&self, x: u8, y: u8) -> Option<&Wounded> {
+        let here = |wounded: &&Wounded| wounded.tile == Some((x, y));
+        self.wounded.iter().find(here)
+    }
+
     /// Whether a unit could stand here.
     pub fn tile_free(&self, x: u8, y: u8) -> bool {
         self.in_bounds(x, y)
             && self.unit_at(x, y).is_none()
+            && self.wounded_at(x, y).is_none()
             && self.camp_at(x, y).is_none()
             && self.building_at(x, y).is_none()
     }
@@ -328,6 +344,7 @@ impl PlayerState {
                 };
                 self.in_bounds(x, y)
                     && self.unit_at(x, y).is_none()
+                    && self.wounded_at(x, y).is_none()
                     && self.camp_at(x, y).is_none()
                     && self
                         .building_at(x, y)
@@ -379,9 +396,17 @@ impl PlayerState {
         usize::from(self.built_levels(BuildingKind::capacity_of(branch)))
     }
 
-    pub fn training_count(&self, branch: Branch) -> usize {
+    /// The training building an order belongs to.
+    pub fn training_home(&self, job: &Training) -> Option<BuildingId> {
+        let kind = BuildingKind::capacity_of(job.troop.branch);
+        let first = || self.buildings.iter().find(|building| building.kind == kind);
+        job.building.or_else(|| first().map(|building| building.id))
+    }
+
+    /// The orders of one training building, in training and waiting.
+    pub fn training_orders(&self, building: BuildingId) -> impl Iterator<Item = &Training> {
         let jobs = self.training.iter();
-        jobs.filter(|job| job.troop.branch == branch).count()
+        jobs.filter(move |job| self.training_home(job) == Some(building))
     }
 
     /// The player level, from 1.

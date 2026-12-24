@@ -194,4 +194,8 @@ then the fix.
   script `wasm-bindgen` writes has the functions that build's game file
   asks for. Cloudflare let browsers keep the script for four hours and not
   the game file, so after a deploy the page stayed empty (BUG-0006). The
-  server answers every file of `web/` with `Cache-Control: no-cache`.
+  server answers every file of `web/` with `Cache-Control: no-cache`, but
+  Cloudflare replaces that with `max-age=14400` on `.js` (not on the page
+  or the `.wasm`) and keeps its own copy too. So `web/index.html` reads the
+  game file's `Last-Modified` and imports the script as
+  `neowar-client.js?v=<that date>`: a new build is a new address.

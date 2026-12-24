@@ -114,7 +114,7 @@ async fn a_defeated_camp_is_back_after_thirty_minutes() {
 }
 
 #[tokio::test]
-async fn wounded_units_are_healed_for_a_price_and_placed_from_the_reserve() {
+async fn wounded_units_are_healed_for_a_price_and_stand_on_their_tiles_again() {
     let app = TestApp::spawn().await;
     let (admin, info, player) = admin_and_player(&app).await;
     let state = player.get_state().await.unwrap().state;
@@ -148,13 +148,21 @@ async fn wounded_units_are_healed_for_a_price_and_placed_from_the_reserve() {
     app.clock.advance(Duration::seconds(15));
     let healed = player.get_state().await.unwrap().state;
     assert_eq!(healed.wounded.len(), 7);
-    assert_eq!(healed.reserve[0].id, unit);
-
-    let place = Command::PlaceFromReserve { unit, x: 0, y: 0 };
-    let placed = player.send_command(&place).await.unwrap().state;
-    assert!(placed.reserve.is_empty());
-    assert_eq!(placed.unit_at(0, 0).unwrap().id, unit);
-    assert_api_error(player.send_command(&place).await, 422, "unit_not_found");
+    assert!(healed.reserve.is_empty());
+    // It is back where it stood before the fight, and can be moved again.
+    let before = state.unit(unit).unwrap();
+    assert_eq!(healed.unit_at(before.x, before.y).unwrap().id, unit);
+    let away = Command::Move { unit, x: 0, y: 0 };
+    let moved = player.send_command(&away).await.unwrap().state;
+    assert_eq!(moved.unit_at(0, 0).unwrap().id, unit);
+    // A wounded unit's tile is taken.
+    let taken = moved.wounded[0].tile.unwrap();
+    let onto = Command::Move {
+        unit,
+        x: taken.0,
+        y: taken.1,
+    };
+    assert_api_error(player.send_command(&onto).await, 422, "tile_occupied");
 }
 
 #[tokio::test]

@@ -23,7 +23,7 @@ pub enum Command {
     Move { unit: UnitId, x: u8, y: u8 },
     /// Send units from the grid against the bandit camp at index `camp`.
     AttackBandits { camp: usize, units: Vec<UnitId> },
-    /// Pay to heal a wounded unit. It joins the reserve when done.
+    /// Pay to heal a wounded unit. It is back on its tile when done.
     Heal { unit: UnitId },
     /// Put a unit from the reserve onto a free tile.
     PlaceFromReserve { unit: UnitId, x: u8, y: u8 },
@@ -38,7 +38,14 @@ pub enum Command {
     MoveBuilding { building: BuildingId, x: u8, y: u8 },
     /// Start training one unit. When done it takes a free tile by its
     /// training building, or joins the reserve when the island is full.
-    Train { branch: Branch, level: u8 },
+    /// `building` is the training building it is ordered in; without one it
+    /// goes to the building of its branch with the fewest orders.
+    Train {
+        branch: Branch,
+        level: u8,
+        #[serde(default)]
+        building: Option<BuildingId>,
+    },
     /// Start researching the next level of a tech node.
     Research { node: String },
     /// Turn an army unit on the grid into a special-force unit.
@@ -219,7 +226,7 @@ pub struct Battle {
 }
 
 /// Completes every timer that is due at `now`: defeated camps come back,
-/// healed units join the reserve, trained units take a tile on the island,
+/// healed units stand on their tiles again, trained units take a tile,
 /// a building gains its level, and the Mint pays. Returns whether anything
 /// changed.
 pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) -> bool {
@@ -236,7 +243,19 @@ pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) 
     }
     let healed = |wounded: &Wounded| wounded.healing_until.is_some_and(|at| at <= now);
     for wounded in state.wounded.iter().filter(|wounded| healed(wounded)) {
-        state.reserve.push(wounded.troop);
+        let troop = wounded.troop;
+        match wounded.tile {
+            Some((x, y)) => state.units.push(Unit {
+                id: troop.id,
+                branch: troop.branch,
+                level: troop.level,
+                special: troop.special,
+                x,
+                y,
+                march: None,
+            }),
+            None => state.reserve.push(troop),
+        }
         changed = true;
     }
     state.wounded.retain(|wounded| !healed(wounded));
@@ -247,10 +266,13 @@ pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) 
         .filter(|job| job.done_at <= now)
         .collect();
     trained.sort_by_key(|job| job.done_at);
-    let trained: Vec<_> = trained.into_iter().map(|job| job.troop).collect();
+    let trained: Vec<_> = trained
+        .into_iter()
+        .map(|job| (job.troop, state.training_home(job)))
+        .collect();
     state.training.retain(|job| job.done_at > now);
-    for troop in trained {
-        match landing_tile(state, troop.branch) {
+    for (troop, home) in trained {
+        match landing_tile(state, home) {
             Some((x, y)) => state.units.push(Unit {
                 id: troop.id,
                 branch: troop.branch,
@@ -316,14 +338,10 @@ fn mint_pays(state: &mut PlayerState, config: &GameConfig, until: DateTime<Utc>)
     true
 }
 
-/// Where a newly trained unit of `branch` stands: the free tile nearest its
-/// training building. `None` when the island has no free tile.
-fn landing_tile(state: &PlayerState, branch: Branch) -> Option<(u8, u8)> {
-    let kind = BuildingKind::capacity_of(branch);
-    let home = state
-        .buildings
-        .iter()
-        .find(|building| building.kind == kind);
+/// Where a newly trained unit stands: the free tile nearest the building
+/// it was trained in. `None` when the island has no free tile.
+fn landing_tile(state: &PlayerState, home: Option<BuildingId>) -> Option<(u8, u8)> {
+    let home = home.and_then(|id| state.building(id));
     let (home_x, home_y) = home.map_or((0, 0), |building| (building.x, building.y));
     let tiles = (0..state.grid_size).flat_map(|y| (0..state.grid_size).map(move |x| (x, y)));
     tiles
@@ -347,6 +365,9 @@ fn grow_grid(state: &mut PlayerState, config: &GameConfig) {
     }
     for camp in &mut state.camps {
         (camp.x, camp.y) = (camp.x + shift, camp.y + shift);
+    }
+    for wounded in &mut state.wounded {
+        wounded.tile = wounded.tile.map(|(x, y)| (x + shift, y + shift));
     }
     for building in &mut state.buildings {
         (building.x, building.y) = (building.x + shift, building.y + shift);
@@ -374,7 +395,11 @@ pub fn apply(
         Command::Upgrade { building } => upgrade(state, config, building, now)?,
         Command::UpgradeMax { building } => upgrade_max(state, config, building, now)?,
         Command::MoveBuilding { building, x, y } => move_building(state, building, x, y)?,
-        Command::Train { branch, level } => train(state, config, branch, level, now)?,
+        Command::Train {
+            branch,
+            level,
+            building,
+        } => train(state, config, branch, level, building, now)?,
         Command::Research { ref node } => research(state, config, node, now)?,
         Command::ConvertSpecial { unit } => convert_special(state, config, unit)?,
         Command::HireHero { ref template } => hire_hero(state, config, template)?,
@@ -656,16 +681,30 @@ fn train(
     config: &GameConfig,
     branch: Branch,
     level: u8,
+    building: Option<BuildingId>,
     now: DateTime<Utc>,
 ) -> Result<(), RuleError> {
-    let slots = state.training_slots(branch);
-    if slots == 0 {
-        return Err(RuleError::TrainingBuildingRequired);
-    }
+    let kind = BuildingKind::capacity_of(branch);
+    let trains = |building: &&Building| building.kind == kind && building.level > 0;
+    let home = match building {
+        Some(id) => {
+            let named = state.building(id).ok_or(RuleError::BuildingNotFound)?;
+            Some(named).filter(trains)
+        }
+        // The one with the fewest orders; the first built among equals.
+        None => {
+            let homes = state.buildings.iter().filter(trains);
+            homes.min_by_key(|home| state.training_orders(home.id).count())
+        }
+    };
+    let home = *home.ok_or(RuleError::TrainingBuildingRequired)?;
     if level == 0 || level > state.trainable_level(config, branch) {
         return Err(RuleError::LevelNotTrainable);
     }
-    if state.training_count(branch) >= slots.max(usize::from(config.training.queue)) {
+    // Each training building has its own places and its own queue.
+    let slots = usize::from(home.level);
+    let orders = state.training_orders(home.id).count();
+    if orders >= slots.max(usize::from(config.training.queue)) {
         return Err(RuleError::TrainingFull);
     }
     let cost = config.training.cost(branch, level);
@@ -676,9 +715,7 @@ fn train(
     // With every place taken it waits for the first one to come free: each
     // place is held by one of the `slots` orders that finish last.
     let mut ends: Vec<_> = state
-        .training
-        .iter()
-        .filter(|job| job.troop.branch == branch)
+        .training_orders(home.id)
         .map(|job| job.done_at)
         .collect();
     ends.sort_unstable_by(|a, b| b.cmp(a));
@@ -694,6 +731,7 @@ fn train(
         },
         starts_at,
         done_at: starts_at + Duration::seconds(seconds),
+        building: Some(home.id),
     });
     state.next_unit_id += 1;
     Ok(())
@@ -931,8 +969,9 @@ fn group(
 }
 
 /// Removes the units a force lost: the first units of each stack are the
-/// ones lost. `wounded_share` of them are wounded while there is room, the
-/// rest die. Returns how many were wounded and how many died.
+/// ones lost. `wounded_share` of them are wounded while there is room, and
+/// keep their tiles; the rest die. Returns how many were wounded and how
+/// many died.
 fn take_losses(
     state: &mut PlayerState,
     config: &GameConfig,
@@ -958,6 +997,7 @@ fn take_losses(
                         special: unit.special,
                     },
                     healing_until: None,
+                    tile: Some((unit.x, unit.y)),
                 });
                 wounded += 1;
             } else {
@@ -1617,13 +1657,51 @@ mod tests {
                 special: false,
             },
             healing_until: None,
+            tile: Some((unit.x, unit.y)),
         });
         (state, config, unit.id)
     }
 
     #[test]
-    fn healing_charges_the_cost_and_returns_the_unit_to_the_reserve_when_due() {
+    fn a_unit_wounded_in_a_fight_keeps_its_tile_and_can_do_nothing() {
+        let (mut state, config) = setup();
+        let (lost, other) = (state.units[0], state.units[1]);
+        let camp = (0..state.camps.len())
+            .max_by_key(|&index| state.camps[index].level)
+            .unwrap();
+        let attack = Command::AttackBandits {
+            camp,
+            units: vec![lost.id],
+        };
+        run(&mut state, &config, attack).unwrap();
+        assert_eq!(state.wounded[0].tile, Some((lost.x, lost.y)));
+        assert!(state.unit(lost.id).is_none());
+        assert!(!state.tile_free(lost.x, lost.y));
+        let (x, y) = (lost.x, lost.y);
+        let unit = other.id;
+        assert_eq!(
+            refusal(&state, &config, Command::Move { unit, x, y }),
+            Some(RuleError::TileOccupied)
+        );
+        let merge = Command::Merge {
+            from: other.id,
+            to: lost.id,
+        };
+        assert_eq!(
+            refusal(&state, &config, merge),
+            Some(RuleError::UnitNotFound)
+        );
+    }
+
+    #[test]
+    fn healing_charges_the_cost_and_returns_the_unit_to_its_tile_when_due() {
         let (mut state, config, id) = with_one_wounded(3);
+        let tile = state.wounded[0].tile.unwrap();
+        // One from an island stored before the wounded kept their tiles.
+        let mut old = state.wounded[0];
+        (old.troop.id, old.tile) = (9_000, None);
+        old.healing_until = Some(now());
+        state.wounded.push(old);
         state.resources.gold = 60;
         state.resources.food = 50;
         let heal = Command::Heal { unit: id };
@@ -1638,11 +1716,14 @@ mod tests {
             Some(RuleError::AlreadyHealing)
         );
 
-        assert!(!settle(&mut state, &config, due - Duration::seconds(1)));
-        assert!(state.reserve.is_empty());
+        assert!(settle(&mut state, &config, due - Duration::seconds(1)));
+        assert_eq!(state.reserve[0].id, 9_000);
+        assert!(state.unit(id).is_none());
         assert!(settle(&mut state, &config, due));
         assert!(state.wounded.is_empty());
-        assert_eq!((state.reserve[0].id, state.reserve[0].level), (id, 3));
+        let healed = state.unit(id).unwrap();
+        assert_eq!((healed.level, (healed.x, healed.y)), (3, tile));
+        assert_eq!(state.reserve.len(), 1);
     }
 
     #[test]
@@ -2053,7 +2134,11 @@ mod tests {
     fn training_needs_a_barracks_a_free_place_and_the_price() {
         let (mut state, config) = setup();
         rich(&mut state);
-        let train = |branch, level| Command::Train { branch, level };
+        let train = |branch, level| Command::Train {
+            branch,
+            level,
+            building: None,
+        };
         assert_eq!(
             refusal(&state, &config, train(Branch::Army, 1)),
             Some(RuleError::TrainingBuildingRequired)
@@ -2226,6 +2311,79 @@ mod tests {
     }
 
     #[test]
+    fn each_training_building_has_its_own_places_and_queue() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        // HQ 3 allows two Barracks.
+        state.buildings[0].level = 3;
+        let camp = built(&mut state, &config, BuildingKind::Camp, (0, 6), later(100));
+        let near = built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (3, 6),
+            later(200),
+        );
+        let far = built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (13, 13),
+            later(300),
+        );
+        let start = later(1_000);
+        let order = |building| Command::Train {
+            branch: Branch::Army,
+            level: 1,
+            building,
+        };
+        assert_eq!(
+            refusal(&state, &config, order(Some(99))),
+            Some(RuleError::BuildingNotFound)
+        );
+        assert_eq!(
+            refusal(&state, &config, order(Some(camp))),
+            Some(RuleError::TrainingBuildingRequired)
+        );
+
+        // Five in the first, one after another; the sixth is refused there
+        // and taken by the second, which starts at once.
+        for _ in 0..5 {
+            apply(&mut state, &config, &order(Some(near)), start, 1).unwrap();
+        }
+        assert_eq!(
+            refusal(&state, &config, order(Some(near))),
+            Some(RuleError::TrainingFull)
+        );
+        apply(&mut state, &config, &order(Some(far)), start, 1).unwrap();
+        let last = *state.training.last().unwrap();
+        assert_eq!((last.building, last.starts_at), (Some(far), start));
+        assert_eq!(state.training_orders(near).count(), 5);
+        assert_eq!(state.training_orders(far).count(), 1);
+        assert_eq!(state.training[4].starts_at, start + Duration::seconds(240));
+
+        // An order that names no building goes to the one with fewer.
+        apply(&mut state, &config, &order(None), start, 1).unwrap();
+        assert_eq!(state.training_orders(far).count(), 2);
+
+        // An order stored before this counts for the first building.
+        state.training[5].building = None;
+        assert_eq!(state.training_orders(near).count(), 6);
+        state.training[5].building = Some(far);
+
+        // Each unit stands by the building it came from.
+        let fielded = state.units.len();
+        assert!(settle(&mut state, &config, start + Duration::seconds(60)));
+        let by = |unit: &Unit, id| {
+            let home = state.building(id).unwrap();
+            unit.x.abs_diff(home.x).max(unit.y.abs_diff(home.y))
+        };
+        let (first, second) = (state.units[fielded], state.units[fielded + 1]);
+        assert_eq!((by(&first, near), by(&second, far)), (1, 1));
+    }
+
+    #[test]
     fn a_trained_unit_stands_by_its_building_or_waits_in_the_reserve_when_the_island_is_full() {
         let (mut state, config) = setup();
         rich(&mut state);
@@ -2240,6 +2398,7 @@ mod tests {
         let train = Command::Train {
             branch: Branch::Army,
             level: 1,
+            building: None,
         };
         let start = later(1_000);
         apply(&mut state, &config, &train, start, 1).unwrap();
@@ -2291,6 +2450,7 @@ mod tests {
         let train = Command::Train {
             branch: Branch::Army,
             level: 1,
+            building: None,
         };
         let at = |seconds| start + Duration::seconds(seconds);
 
@@ -2362,6 +2522,7 @@ mod tests {
         let train = Command::Train {
             branch: Branch::Army,
             level: 1,
+            building: None,
         };
         apply(&mut state, &config, &train, start, 1).unwrap();
         let camp = Command::Build {
@@ -2542,7 +2703,11 @@ mod tests {
         .into_iter()
         .zip(tiles.chunks(2))
         {
-            let train = Command::Train { branch, level: 1 };
+            let train = Command::Train {
+                branch,
+                level: 1,
+                building: None,
+            };
             assert_eq!(
                 refusal(&state, &config, train.clone()),
                 Some(RuleError::TrainingBuildingRequired)
@@ -2574,6 +2739,7 @@ mod tests {
                 special: false,
             },
             healing_until: None,
+            tile: None,
         };
         state.wounded = (0..10).map(|id| wounded(900 + id, Branch::Army)).collect();
         assert!(!state.wounded_space(&config, Branch::Army));
@@ -2786,6 +2952,7 @@ mod tests {
         let train = Command::Train {
             branch: Branch::Army,
             level: 1,
+            building: None,
         };
         apply(&mut state, &config, &train, later(2_000), 1).unwrap();
         // 60 seconds, 20% faster.
@@ -3180,6 +3347,7 @@ mod tests {
         defender.wounded.push(Wounded {
             troop: troop(&moved[1]),
             healing_until: None,
+            tile: None,
         });
 
         let mut island = defender.clone();

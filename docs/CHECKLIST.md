@@ -157,7 +157,9 @@ Last updated: 2026-12-23
 | Tab on the sign-in screen; stay signed in | Completed | BUG-0005, FEAT-0023 · tried in the browser. Not tried: a remembered session that ended on the server meanwhile |
 | Dock for island and world | Completed | FEAT-0024 · tried in the browser |
 | Trained units take a tile | Completed | CR-0003 · rule and server tests; tried in the browser. Not tried by hand: a full island |
-| Empty page after a deploy | In-Progress | BUG-0006 · server test; the header seen on a local server. Open: the live site after a deploy |
+| Empty page after a deploy | In-Progress | BUG-0006 · server test; the header seen on a local server. The header did not survive Cloudflare for the script; the page now asks for the script by the game file's date. Open: the live site after the next deploy |
 | The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
 | Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
+| A training queue per building | Completed | CR-0004 · 2026-12-24 · tried in the browser with two Barracks. Not tried by hand: Dock, Hangar, a building above level 1 |
+| Wounded units keep their tiles | Completed | CR-0005 · 2026-12-24 · tried in the browser: stay, cannot be dragged, block the tile, heal in place. Not tried by hand: navy and air |
 | Art pass | Pending | No art yet |

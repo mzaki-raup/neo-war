@@ -532,7 +532,7 @@ own. Nothing here names a player or shows what a call held.
 
 ## ADR-033 · A training queue of five per branch
 
-**Status:** Implemented M8 · interim: the owner asked for a queue of five on 2026-12-24; what the five counts was decided while building
+**Status:** Implemented M8 · what the five counts is superseded by ADR-038
 
 **Context.** A branch could train only as many units as its capacity
 buildings have places, and a further order was refused until one finished.
@@ -624,3 +624,41 @@ With nothing but one level possible it is the ordinary upgrade.
 
 **Consequences.** It is the one construction for all that time, and the
 levels all arrive at the end, not one by one. An order cannot be cancelled.
+
+## ADR-038 · The training queue belongs to the building
+
+**Status:** Implemented M8 · the owner's correction on 2026-12-24
+
+**Context.** ADR-033 counted the five orders for a whole branch, and the
+places of every Barracks together. The owner said the queue is per
+building.
+
+**Decision.** An order is made in one training building. That building
+trains as many at once as its own level and holds up to `training.queue`
+orders of its own, in training and waiting. An order that names no
+building (an older client, a script) goes to the building of its branch
+with the fewest orders. The unit stands by the building it came from.
+
+**Consequences.** A second Barracks is a second queue of five. An order
+stored before this has no building and counts for the first one of its
+branch. The rest of ADR-033 stands: paid when ordered, times fixed then,
+no cancelling.
+
+## ADR-039 · A wounded unit keeps its tile
+
+**Status:** Implemented M8 · the owner's request on 2026-12-24
+
+**Context.** A wounded unit left the grid for a pool and, once healed,
+waited in the reserve to be placed again. The owner asked that it still
+occupies its space and only cannot be used.
+
+**Decision.** A unit lost as wounded keeps the tile it stood on. Nothing
+else can stand or be built there, and the unit is not a unit for any
+command: it cannot move, merge, attack, march or defend. Healed, it stands
+on that tile again. The Hospital and Repair Center still limit how many
+can be wounded at once; those beyond die and free their tiles.
+
+**Consequences.** Losses no longer make room on the island; a player with
+many wounded has less space until they heal. The reserve now only takes a
+trained unit that found no free tile, and the wounded of an island stored
+before this.

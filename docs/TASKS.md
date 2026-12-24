@@ -101,9 +101,9 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0027
+Features : FEAT-0028
 Bugs : BUG-0007
-Change Request : CR-0004
+Change Request : CR-0006
 ```
 
 ---
@@ -468,14 +468,41 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Asked for by the owner on 2026-12-24: a trained unit "automatically occupies space in the island or in the camp, dock, hangar". Read as: on the island when there is room, otherwise kept until the player places it (ADR-035, interim). Healed units still go to the reserve. Tried in the browser: a Grunt appeared on the tile beside the Barracks when its minute was up, with nothing in the reserve. Not tried by hand: a full island. Balance, for M8: trained units now defend against a raid without the player placing them.
 
+### CR-0004 · The training queue belongs to each training building
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 Training · **Milestone:** M8
+- [x] `Command::Train` names the building; an order without one goes to the building of its branch with the fewest orders
+- [x] Each Barracks, Dock and Hangar trains as many at once as its own level and holds `training.queue` orders of its own
+- [x] A trained unit stands by the building it was trained in
+- [x] State: `Training.building` (`#[serde(default)]`); an order stored before counts for the first building of its branch
+- [x] Test (shared): `each_training_building_has_its_own_places_and_queue`, with the two new refusals
+- [x] Client: a building's panel orders in that building and counts its own orders
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 202 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — the first Barracks took five orders and refused a sixth ("The training queue is full."); the second then showed "0 ordered of 5", took an order and trained it at the same time as the first; the first's Grunts came to stand beside it
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-24, correcting FEAT-0021: "training queue is per building, not global". Supersedes the count in ADR-033 (ADR-038). Not tried by hand: a Dock or a Hangar, a building above level 1 (several at a time), the desktop build.
+
+### CR-0005 · A wounded unit keeps its tile
+- **State:** Completed · **Spec:** docs/DESIGN.md §3, §8 · **Milestone:** M8
+- [x] State: `Wounded.tile` (`#[serde(default)]`); a tile with a wounded unit is not free for a unit or a building
+- [x] Rule: a unit lost as wounded keeps the tile it stood on; healed, it stands there again instead of joining the reserve; the tiles move with the island when the HQ grows it
+- [x] Test (shared): `a_unit_wounded_in_a_fight_keeps_its_tile_and_can_do_nothing` · `healing_charges_the_cost_and_returns_the_unit_to_its_tile_when_due`
+- [x] Test (server): `wounded_units_are_healed_for_a_price_and_stand_on_their_tiles_again`
+- [x] Client: a wounded unit is drawn on its tile in dark red with its level and "+", and cannot be picked up
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 202 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — four Grunts wounded in a lost fight stayed on their tiles in dark red ("1+"), and kept them when the HQ grew the island; dragging one did nothing; a unit dropped on one was refused ("That tile is occupied."); one healed and stood green on its own tile
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for by the owner on 2026-12-24 (ADR-039). A unit wounded before this has no tile and still joins the reserve when healed. Healing is still started from the Wounded list, not by clicking the unit. Not tried by hand: wounded navy or air units, the desktop build.
+
 ### BUG-0006 · An empty page after a new build is deployed
 - **State:** In-Progress · **Milestone:** M8
 - [x] The server sends `Cache-Control: no-cache` with the page, its script and the game file, so a browser asks for the newest before using its copy
 - [x] Test (server): `a_browser_is_told_to_ask_before_it_reuses_a_game_file`
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 196 tests, 2026-12-24
-- [ ] App: the live site after the deploy — the script's answer carries `no-cache`
+- [ ] App: the live site after the deploy — the script's answer carries `no-cache`: it does not (seen after the deploy of `305a1e9`: the page and the game file carry `no-cache`, the script still `max-age=14400` from Cloudflare, which also still served the old script from its own cache)
+- [x] The page asks for the script under an address that carries the game file's date, so a kept script of an older build is never used (`web/index.html`); seen on a local server: `neowar-client.js?v=<date>` requested and the game started
+- [ ] App: the live site after the next deploy opens with no hard reload
 - [x] Docs: CHANGELOG · GOTCHAS
-- **Notes:** Found by the owner on 2026-12-24 after the deploy of `7d1ddcf`: the sign-in page was empty. Not seen on the owner's machine by me; the cause is inferred. The server sent no caching header, and Cloudflare in front added `max-age=14400` to the script but not to the game file, so a browser that had played within four hours ran the old script against the new game file, which needs functions the old script does not have. A hard reload cures it. If Cloudflare's "Browser Cache TTL" overrides `no-cache`, that setting is the owner's to change.
+- **Notes:** Found by the owner on 2026-12-24 after the deploy of `7d1ddcf`: the sign-in page was empty. Not seen on the owner's machine by me; the cause is inferred. The server sent no caching header, and Cloudflare in front added `max-age=14400` to the script but not to the game file, so a browser that had played within four hours ran the old script against the new game file, which needs functions the old script does not have. A hard reload cures it. If Cloudflare's "Browser Cache TTL" overrides `no-cache`, that setting is the owner's to change. It does override it (2026-12-24), so the page now names the build in the script's address instead of relying on the header.
 
 ### FEAT-0025 · A Mint that makes gold every minute
 - **State:** Completed · **Spec:** docs/DESIGN.md §2, §4 · **Milestone:** M8
@@ -517,6 +544,19 @@ Not scheduled: work that would otherwise be forgotten.
 - [x] App: none — a test only
 - [x] Docs: CHECKLIST · README · GOTCHAS
 - **Notes:** Two faults in the test, none in the game. It stopped as soon as every building and node was done and then asserted a unit of every branch was on the island; when a navy or air building finished last, none was yet. With that fixed, about one run in three never finished: the bot spent every coin on research, upgrades and army training, and never had gold left for a first navy or air unit. Before both fixes, 6 of 19 local runs failed. The M4 bot test may share the pattern of asserting on a random outcome; not examined.
+
+### FEAT-0027 · Desktop releases that update themselves
+- **State:** Pending · **Milestone:** after M8 · **Source:** the owner, 2026-12-24
+- [ ] Read how the sibling projects do it first (`hyper-stack`, `omni-toaster`, `flex-taskbar`): how a release is built and published on each forge, and how the app finds, downloads and applies an update
+- [ ] CI builds the desktop client as a release and publishes it on GitHub and on Forgejo
+- [ ] A build knows which forge it was published on: one downloaded from GitHub looks for updates on GitHub, one from Forgejo on Forgejo
+- [ ] A settings screen in the game shows the version, checks for a newer one, and updates to it
+- [ ] Windows only for now; a download is checked against its published checksum before it replaces the game (the owner, 2026-12-24)
+- [ ] Settle before building: what the server does with a client older than it expects
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: desktop client — update an older release to a newer one, once from each forge
+- [ ] Docs: ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Asked for "later". The game has no settings screen yet. The browser client needs none of this: it is always the server's build.
 
 ### FEAT-0009 · Guest sandbox
 - **State:** Pending · **Spec:** docs/ROADMAP.md → After version 1

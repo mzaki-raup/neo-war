@@ -52,7 +52,7 @@ A unit is defined by **branch** (army, navy, air), **level** (1 and up) and a **
 - **Merge:** drag a unit onto another with the same branch, level and special flag. The two become one unit of the next level on the target tile.
 - **Level cap:** a merge is refused if the result would exceed the branch's level cap. The cap is `4 + level of the branch's cap building` (Camp, Shipyard or Airfield), never above the global maximum of 20.
 - **Strength:** each level multiplies hit points and attack by **2.2**. Two level-3 units merged into one level-4 unit are 10% stronger than they were apart, and take one tile instead of two. That is the reason to merge.
-- A unit is in one of these places: **on the grid** (idle), **on the grid but away** (on a march; the tile stays reserved), **in the reserve**, or **wounded**.
+- A unit is in one of these places: **on the grid** (idle), **on the grid but away** (on a march; the tile stays reserved), **in the reserve**, or **wounded** (it keeps its tile, and can do nothing until healed).
 
 ### Unit names
 
@@ -87,7 +87,7 @@ A special-forces unit keeps its level name with a prefix, for example "Elite Sni
 
 ### Reserve
 
-Newly healed units go to the reserve, an off-grid pool, and so does a newly trained unit when the island has no free tile. The player puts them from the reserve onto free tiles. Units in the reserve do not fight, defend or merge. This means a full grid never blocks a training or healing timer.
+The reserve is an off-grid pool. A newly trained unit goes there when the island has no free tile. The player puts them from the reserve onto free tiles. Units in the reserve do not fight, defend or merge. This means a full grid never blocks a training or healing timer.
 
 ## 4. Buildings
 
@@ -115,8 +115,8 @@ Only one of each building, except capacity buildings: the HQ level sets how many
 - Training needs the branch's capacity building.
 - Cost per unit: army uses gold and food; navy and air use gold and oil.
 - A unit can be trained directly at any level from 1 up to `level cap − 2`. Cost and time double with each level, so training high is a convenience, not a discount.
-- Up to five units of a branch can be ordered at a time (`training.queue`). As many train at once as the capacity building has places; the rest wait their turn, in the order they were ordered. An order is paid when it is made.
-- A finished unit takes the free tile nearest its capacity building. With no free tile it goes to the reserve.
+- Each capacity building has its own queue: up to five units can be ordered in it at a time (`training.queue`). As many train at once as that building has levels; the rest wait their turn, in the order they were ordered. An order is paid when it is made.
+- A finished unit takes the free tile nearest the building it was trained in. With no free tile it goes to the reserve.
 
 ### HQ defaults
 
@@ -195,7 +195,7 @@ Lost units are split into wounded and dead:
 
 Wounded army units go to the Hospital; wounded navy and air units go to the Repair Center. Each has a capacity. **Wounded units beyond capacity die.** Without the building, a base capacity of 10 applies.
 
-Healing costs a fraction of the unit's training cost and takes time. Healed units go to the reserve.
+Healing costs a fraction of the unit's training cost and takes time. A wounded unit stays on its tile, which nothing else can take; healed, it stands there again.
 
 ## 7. Island bandits
 

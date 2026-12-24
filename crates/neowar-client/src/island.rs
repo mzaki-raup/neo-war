@@ -693,6 +693,21 @@ fn redraw(
             )],
         ));
     }
+    // A wounded unit keeps its tile, dark red, and cannot be picked up.
+    for wounded in &state.wounded {
+        let Some((x, y)) = wounded.tile else {
+            continue;
+        };
+        commands.spawn((
+            IslandSprite,
+            Sprite::from_color(Color::srgb(0.38, 0.16, 0.16), Vec2::new(30.0, 26.0)),
+            Transform::from_translation(iso::tile_center(x, y, size).extend(depth(x, y))),
+            children![(
+                Text2d::new(format!("{}+", wounded.troop.level)),
+                Transform::from_xyz(0.0, 0.0, 0.5),
+            )],
+        ));
+    }
     for camp in &state.camps {
         let (color, label) = match camp.respawn_at {
             None => (Color::srgb(0.7, 0.2, 0.15), camp.level.to_string()),
@@ -1307,10 +1322,10 @@ impl Island {
                 }
                 if let Some(branch) = kind.trains() {
                     ui.separator();
-                    let places = state.training_slots(branch);
+                    let places = usize::from(building.level);
                     ui.strong(format!(
                         "Training ({} ordered of {}, {places} at a time)",
-                        state.training_count(branch),
+                        state.training_orders(building.id).count(),
                         places.max(usize::from(config.training.queue))
                     ));
                     let highest = state.trainable_level(config, branch).max(1);
@@ -1321,7 +1336,11 @@ impl Island {
                         ui.label(config.units.name(branch, self.train_level));
                     });
                     let level = self.train_level;
-                    let train = Command::Train { branch, level };
+                    let train = Command::Train {
+                        branch,
+                        level,
+                        building: Some(building.id),
+                    };
                     let refusal = rules::check(state, config, &train, now).err();
                     let cost = config.training.cost(branch, level);
                     let speed = 1.0 + state.training_bonus(config, branch);

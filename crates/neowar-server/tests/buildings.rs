@@ -115,6 +115,7 @@ async fn training_started_before_logging_out_is_done_at_the_next_login() {
     let train = |level| Command::Train {
         branch: Branch::Army,
         level,
+        building: None,
     };
     let state = player.send_command(&train(3)).await.unwrap().state;
     assert_eq!(state.training.len(), 1);
@@ -320,7 +321,11 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
                 || state.reserve.iter().any(has)
                 || state.wounded.iter().any(|wounded| has(&wounded.troop))
                 || state.training.iter().any(|training| has(&training.troop));
-            let train = Command::Train { branch, level: 1 };
+            let train = Command::Train {
+                branch,
+                level: 1,
+                building: None,
+            };
             if !owned && attempt(&app, &bot, &config, &mut state, train).await {
                 trained += 1;
             }
@@ -353,7 +358,11 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
         }
         for branch in Branch::ALL {
             for level in (1..=state.trainable_level(&config, branch)).rev() {
-                let train = Command::Train { branch, level };
+                let train = Command::Train {
+                    branch,
+                    level,
+                    building: None,
+                };
                 while attempt(&app, &bot, &config, &mut state, train.clone()).await {
                     trained += 1;
                 }

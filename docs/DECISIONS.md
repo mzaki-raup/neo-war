@@ -488,3 +488,24 @@ march's id and its owner's. The id is not sent back to the client.
 tells them apart. With no metrics yet, load and slow calls are read from
 these lines. A client cannot quote an id when reporting a problem; returning
 it in a header is a small change if that is wanted.
+
+## ADR-031 · Buildings and research also cost food
+
+**Status:** Implemented M8 · approved by the owner on 2026-12-24
+
+**Context.** From M5 the exit bot ended each run with almost no gold and
+7,900 to 9,600 food at hour four: bandits pay gold, food and oil at about
+5 : 4 : 1.5, but only army training and healing used food, while buildings
+and research took gold and oil.
+
+**Decision.** In the default config a building costs half as much food as
+gold at every level, an unlock node the same, and an upgrade node 100 food
+at its first level. Gold and oil prices stay as they were.
+
+**Consequences.** Measured with the M5 bot: food held at hour four falls to
+2,900–4,100, and the time to reach everything stays where it was (4.7–7.6
+hours in four runs, against 4.2–13.1 in nine). A new player needs 75 food
+for the HQ, which the first bandit camps give. Only a new database gets the
+new defaults; a server with a stored config keeps it until an admin saves
+the new numbers. Not changed, and still open: the luck in tech crates and
+build tools, oil piling up late, and how much a lost defence costs.

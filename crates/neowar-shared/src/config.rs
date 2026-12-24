@@ -499,7 +499,12 @@ impl Default for BuildingsConfig {
             ]
             .into_iter()
             .map(|(kind, size, gold, oil, build_tools, base_seconds)| {
-                let base_cost = Cost { gold, food: 0, oil };
+                // Builders eat: half as much food as gold.
+                let base_cost = Cost {
+                    gold,
+                    food: gold / 2,
+                    oil,
+                };
                 let spec = BuildingSpec {
                     size,
                     base_cost,
@@ -722,7 +727,11 @@ impl Default for TechConfig {
                     effect: TechEffect::Unlock {
                         buildings: buildings.to_vec(),
                     },
-                    cost: Cost { gold, food: 0, oil },
+                    cost: Cost {
+                        gold,
+                        food: gold / 2,
+                        oil,
+                    },
                     tech_crates: 0,
                     seconds,
                 },
@@ -754,7 +763,7 @@ impl Default for TechConfig {
                     },
                     cost: Cost {
                         gold: 200,
-                        food: 0,
+                        food: 100,
                         oil: 0,
                     },
                     tech_crates: 1,

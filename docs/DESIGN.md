@@ -91,7 +91,7 @@ Newly trained and newly healed units go to the reserve, an off-grid pool. The pl
 
 ## 4. Buildings
 
-Building and upgrading cost gold and oil and take time; upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). One building is constructed or upgraded at a time. Every building's level is limited by the HQ level.
+Building and upgrading cost gold, food (half as much as gold) and oil, and take time; upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). One building is constructed or upgraded at a time. Every building's level is limited by the HQ level.
 
 | Building | Effect of its level |
 |---|---|
@@ -135,8 +135,8 @@ One tree holds all research. A node has prerequisites (other nodes, HQ level, so
 
 Two kinds of node:
 
-- **Unlock nodes** cost gold and oil. They make a building or a feature available: Camp and Barracks, Shipyard and Dock, Airfield and Hangar, Hospital, Repair Center, Tech Center, Command Center, Communication Center, Special Force Center.
-- **Upgrade nodes** have several levels and cost tech crates plus gold. They need the Tech Center, and their level cannot exceed the Tech Center's level. They raise one stat for one branch: attack, hit points, training speed, or march speed.
+- **Unlock nodes** cost gold, food (half as much as gold) and oil. They make a building or a feature available: Camp and Barracks, Shipyard and Dock, Airfield and Hangar, Hospital, Repair Center, Tech Center, Command Center, Communication Center, Special Force Center.
+- **Upgrade nodes** have several levels and cost tech crates plus gold and food. They need the Tech Center, and their level cannot exceed the Tech Center's level. They raise one stat for one branch: attack, hit points, training speed, or march speed.
 
 The tech tree screen shows every node with its state (locked, available, in progress, done), cost, missing requirements and remaining time.
 

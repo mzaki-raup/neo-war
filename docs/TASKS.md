@@ -349,14 +349,14 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** The logging is built (ADR-030); the numbers still need the owner's answer on what to measure. Until then the request line (status and milliseconds per call) is all there is. Read by hand on a throwaway server: sign-in, a refused sign-in, a password change, commands, a page and a missing file each gave one line, and no password, token or query string was in the log. Not read by hand: a march line on a real server (seen in the test only), and a whole played session.
 
 ### FEAT-0018 · Balance pass with bots
-- **State:** Pending · **Spec:** docs/DESIGN.md · **Milestone:** M8
-- [ ] Collect the findings: `docs/PLAN.md` under M3, M4 and M5, and the Notes of the M6 and M7 items
-- [ ] Propose changes to the default config and show what each bot measures before and after
-- [ ] Test: every milestone's exit bot still passes on the new defaults
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none — numbers only
-- [ ] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** Known so far: gold is the bottleneck and food piles up from M5; a lost defence costs every idle unit (M7). The numbers are the owner's to approve.
+- **State:** Completed · **Spec:** docs/DESIGN.md · **Milestone:** M8
+- [x] Collect the findings: `docs/PLAN.md` under M3, M4 and M5, and the Notes of the M6 and M7 items
+- [x] Propose changes to the default config and show what each bot measures before and after
+- [x] Test: every milestone's exit bot still passes on the new defaults
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 191 tests, 2026-12-24
+- [x] App: none — numbers only
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Approved by the owner on 2026-12-24 (ADR-031). One change: buildings and research also cost food, half as much as gold (an upgrade node 100). The M5 bot, before (nine runs) and after (four): food held at hour four 7,900–9,600 → 2,900–4,100; gold held at hour four 30–380 → 30–80; everything reached after 4.2–13.1 hours (middle 6.6) → 4.7–7.6. The M3, M4, M7 bots are not touched by it and pass. The rule test of the HQ's price was changed to the new price. **Found and left for the owner:** (1) how long the M5 bot takes swings threefold on luck, because research upgrades need tech crates (15% a fight) and upgrades need build tools (30%), and the bot spends crates on second levels before every node has its first; (2) once everything is built, oil piles up as food did (12,900 after 13 hours); (3) a lost defence costs every idle unit, 30% of them for good (`defender_wounded_share` 0.7) — whether that is too harsh needs real players, the bots cannot tell. **The live server keeps its stored config:** new defaults reach only a new database; on `neowar.zacx.net` the admin saves the new numbers in the admin client.
 
 ### BUG-0001 · A tap on a menu button is also taken as a click on the island
 - **State:** Completed · **Milestone:** M8

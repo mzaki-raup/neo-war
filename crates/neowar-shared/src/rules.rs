@@ -1735,13 +1735,15 @@ mod tests {
             Some(RuleError::NotEnoughResources)
         );
         state.resources.gold = 200;
+        state.resources.food = 100;
         state.resources.oil = 50;
         let unit = state.units[0];
         let camp = state.camps[0];
         run(&mut state, &config, build).unwrap();
 
         // Paid for, standing on its tiles, but not yet an HQ.
-        assert_eq!((state.resources.gold, state.resources.oil), (50, 10));
+        let left = state.resources;
+        assert_eq!((left.gold, left.food, left.oil), (50, 25, 10));
         assert_eq!(state.hq_level(), 0);
         assert!(!state.tile_free(1, 4) && state.tile_free(2, 4));
         assert_eq!(state.next_timer(), Some(later(60)));

@@ -148,6 +148,6 @@ Last updated: 2026-12-23
 | Backup and restore drill | In-Progress | FEAT-0015 · a test backs a game up, restores it into a clean server and plays on. **Not tried by hand:** `restore.sh` and the drill against the composed server |
 | Client errors and reconnect | Completed | FEAT-0016 · server test; tried in the browser across a server restart; the desktop build not tried |
 | Logging and metrics | In-Progress | FEAT-0017 · the request and march log lines are built; the numbers need the owner's answer on what to measure. Not tried by hand: the log of a played session |
-| Balance pass with bots | Pending | FEAT-0018 · findings so far are in `docs/PLAN.md` under M3, M4 and M5, and in the M6 and M7 items |
+| Balance pass with bots | Completed | FEAT-0018 · one change, measured and approved (buildings and research also cost food, ADR-031). The live server's stored config is not changed by it; the luck in drops, late oil and the cost of a lost defence are left for real play |
 | Menu taps and grid lines | Completed | BUG-0001, BUG-0002. Not tried by hand: a real touch tap, and the desktop build |
 | Art pass | Pending | No art yet |

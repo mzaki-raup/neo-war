@@ -31,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added: `infra/scripts/restore.sh`, which restores a backup into an empty database (or over the present one when told to `replace` it), and a server test that backs a game up, restores it into a clean server and plays on (FEAT-0015)
 - Fixed: nothing could be pasted into a text field in the browser, because the window cancelled the browser's own handling of Ctrl+V (BUG-0004)
 - Changed: in the default config, buildings and research also cost food, half as much as gold, so food no longer piles up unused; a server that already has a stored config keeps it (FEAT-0018)
+- Added: a Server tab in the admin client: how long the server has run, accounts, players connected, marches on the map, calls answered, refused and failed, their average time, and march steps and failures (FEAT-0017)
 - Fixed: a server built together with the rest of the workspace logged errors only; the log level is now set in the server itself (FEAT-0017)
 - Added: the server logs one line per HTTP call (method, path, status, milliseconds) under a request id, and one per resolved march step under the march id (FEAT-0017)
 - Fixed: a tap on a menu button was also taken as a click on the island, which cancelled a placement that was waiting for its tile (BUG-0001)

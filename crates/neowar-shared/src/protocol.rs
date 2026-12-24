@@ -162,6 +162,32 @@ pub struct SaveConfigRequest {
     pub config: GameConfig,
 }
 
+/// Answer to `GET /api/admin/metrics`: what the server is doing. The
+/// counts since the start are lost when the server restarts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MetricsResponse {
+    pub server_time: DateTime<Utc>,
+    pub started_at: DateTime<Utc>,
+    pub accounts: u64,
+    pub disabled_accounts: u64,
+    /// Players whose game is connected for push events right now.
+    pub connected: u64,
+    /// Marches on the map right now.
+    pub marches: u64,
+    /// API calls answered since the start, without the health check.
+    pub requests: u64,
+    /// Of those, the ones refused (a 4xx status).
+    pub client_errors: u64,
+    /// Of those, the ones that failed in the server (a 5xx status).
+    pub server_errors: u64,
+    /// The time those calls took, added up, in milliseconds.
+    pub request_ms: u64,
+    /// March steps resolved since the start.
+    pub march_steps: u64,
+    /// Passes of the march loop that failed since the start.
+    pub march_failures: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

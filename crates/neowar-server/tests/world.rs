@@ -708,6 +708,23 @@ async fn each_march_step_is_logged_under_the_march_id() {
 }
 
 #[tokio::test]
+async fn an_admin_sees_the_marches_on_the_map_and_the_steps_resolved() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    put_gold(&app, offset(home, 3, 4), 5_000).await;
+    march(&alice, Mission::Gather, offset(home, 3, 4), 3).await;
+    let seen = admin.metrics().await.unwrap();
+    assert_eq!((seen.marches, seen.march_steps), (1, 0));
+
+    app.clock.advance(Duration::seconds(300));
+    run_due(&app.state).await.unwrap();
+    let seen = admin.metrics().await.unwrap();
+    assert_eq!((seen.marches, seen.march_steps), (1, 1));
+}
+
+#[tokio::test]
 async fn a_recalled_gatherer_brings_what_it_had() {
     let app = TestApp::spawn().await;
     let admin = app.admin().await;

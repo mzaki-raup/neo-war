@@ -7,8 +7,8 @@ use std::sync::mpsc;
 use ehttp::{Method, Request};
 use neowar_shared::protocol::{
     ChangePasswordRequest, ConfigResponse, ConfigVersionInfo, CreateUserRequest, ErrorResponse,
-    Event, HealthResponse, LoginRequest, LoginResponse, ReportEntry, SaveConfigRequest,
-    StateResponse, UpdateUserRequest, UserInfo,
+    Event, HealthResponse, LoginRequest, LoginResponse, MetricsResponse, ReportEntry,
+    SaveConfigRequest, StateResponse, UpdateUserRequest, UserInfo,
 };
 use neowar_shared::rules::Command;
 use neowar_shared::state::{MarchId, Resources};
@@ -228,6 +228,11 @@ impl Client {
             )
             .await?,
         )
+    }
+
+    /// What the server is doing, for an admin.
+    pub async fn metrics(&self) -> Result<MetricsResponse> {
+        self.get("/api/admin/metrics").await
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {

@@ -1,13 +1,15 @@
 //! `/api/admin` handlers. Every one takes the [`Admin`] extractor.
 
+use std::sync::atomic::Ordering;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use neowar_shared::config::GameConfig;
 use neowar_shared::protocol::{
-    ConfigResponse, ConfigVersionInfo, CreateUserRequest, SaveConfigRequest, StateResponse,
-    UpdateUserRequest, UserInfo,
+    ConfigResponse, ConfigVersionInfo, CreateUserRequest, MetricsResponse, SaveConfigRequest,
+    StateResponse, UpdateUserRequest, UserInfo,
 };
 use neowar_shared::state::Resources;
 use sqlx::types::Json as Stored;
@@ -253,4 +255,32 @@ pub async fn grant(
     Json(grant): Json<Resources>,
 ) -> ApiResult<Json<StateResponse>> {
     inspect(&state, id, Some(grant)).await
+}
+
+/// What the server is doing: counts read from the database now, and the
+/// counts kept in memory since the start.
+pub async fn metrics(State(state): State<AppState>, _: Admin) -> ApiResult<Json<MetricsResponse>> {
+    let (accounts, disabled_accounts): (i64, i64) =
+        sqlx::query_as("SELECT count(*), count(*) FILTER (WHERE disabled) FROM users")
+            .fetch_one(&state.db)
+            .await?;
+    let marches: i64 = sqlx::query_scalar("SELECT count(*) FROM marches")
+        .fetch_one(&state.db)
+        .await?;
+    let metrics = &state.metrics;
+    let count = |counter: &std::sync::atomic::AtomicU64| counter.load(Ordering::Relaxed);
+    Ok(Json(MetricsResponse {
+        server_time: state.clock.now(),
+        started_at: metrics.started_at,
+        accounts: accounts as u64,
+        disabled_accounts: disabled_accounts as u64,
+        connected: state.hub.users().len() as u64,
+        marches: marches as u64,
+        requests: count(&metrics.requests),
+        client_errors: count(&metrics.client_errors),
+        server_errors: count(&metrics.server_errors),
+        request_ms: count(&metrics.request_ms),
+        march_steps: count(&metrics.march_steps),
+        march_failures: count(&metrics.march_failures),
+    }))
 }

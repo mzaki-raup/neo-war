@@ -509,3 +509,23 @@ for the HQ, which the first bandit camps give. Only a new database gets the
 new defaults; a server with a stored config keeps it until an admin saves
 the new numbers. Not changed, and still open: the luck in tech crates and
 build tools, oil piling up late, and how much a lost defence costs.
+
+## ADR-032 · The server's numbers are read on an admin screen
+
+**Status:** Implemented M8 · where they are read was the owner's choice on 2026-12-24; which numbers is interim
+
+**Context.** The roadmap asks for basic metrics. The owner chose an admin
+screen over a metrics endpoint or the log alone.
+
+**Decision.** `GET /api/admin/metrics`, for admins only, gives two kinds of
+number. Read from the database when asked: accounts, disabled accounts,
+marches on the map. Kept in memory since the server started: API calls
+answered (the health check left out), how many were refused (4xx) and how
+many failed in the server (5xx), their time added up, march steps resolved
+and passes of the march loop that failed. Players connected is the number
+of push connections. The admin client shows them on a Server tab, fetched
+when the tab is opened and on Refresh.
+
+**Consequences.** The counts start again at zero with every deploy; there
+is no history and no chart. With more than one server each would count its
+own. Nothing here names a player or shows what a call held.

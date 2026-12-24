@@ -81,7 +81,7 @@ the report of a fight that just ended.
 | `crates/neowar-shared` | Game rules, state and config. Pure: time and random seed are arguments, so the client can preview a command and a battle report replays exactly. |
 | `crates/neowar-server` | The authoritative server: accounts, sessions, the command pipeline, storage, the admin API. Tokio, Axum, SQLx. |
 | `crates/neowar-client` | The game client, for desktop and for the browser (WebAssembly). Bevy and egui. |
-| `crates/neowar-admin` | The admin client: accounts, live game config with history and rollback, player inspector. eframe and egui. |
+| `crates/neowar-admin` | The admin client: accounts, live game config with history and rollback, player inspector, server numbers. eframe and egui. |
 | `crates/neowar-net` | HTTP for both clients, on desktop and in the browser. |
 
 `migrations/` holds the database schema, `web/` the page that hosts the browser

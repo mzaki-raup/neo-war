@@ -18,6 +18,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
+use chrono::{DateTime, Utc};
 use neowar_shared::protocol::HealthResponse;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
@@ -40,6 +41,8 @@ pub struct AppState {
     pub trusted_proxy: Option<Network>,
     /// The players connected for push events.
     pub hub: Arc<push::Hub>,
+    /// What the admin's server screen shows.
+    pub metrics: Arc<Metrics>,
     /// The config in force. Saving a new version swaps it; see [`AppState::config`].
     live_config: Arc<RwLock<Arc<LiveConfig>>>,
 }
@@ -48,12 +51,17 @@ impl AppState {
     /// Loads the live game config, storing the default one in an empty database.
     pub async fn load(db: PgPool, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
         let config = LiveConfig::load(&db, clock.now()).await?;
+        let metrics = Metrics {
+            started_at: clock.now(),
+            ..Metrics::default()
+        };
         Ok(Self {
             db,
             clock,
             login_limiter: Arc::default(),
             trusted_proxy: None,
             hub: Arc::default(),
+            metrics: Arc::new(metrics),
             live_config: Arc::new(RwLock::new(Arc::new(config))),
         })
     }
@@ -67,6 +75,18 @@ impl AppState {
     pub fn set_config(&self, config: LiveConfig) {
         *self.live_config.write().unwrap() = Arc::new(config);
     }
+}
+
+/// Counts kept in memory since the server started.
+#[derive(Default)]
+pub struct Metrics {
+    pub started_at: DateTime<Utc>,
+    pub requests: AtomicU64,
+    pub client_errors: AtomicU64,
+    pub server_errors: AtomicU64,
+    pub request_ms: AtomicU64,
+    pub march_steps: AtomicU64,
+    pub march_failures: AtomicU64,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -94,12 +114,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/config/{version}", get(admin::config_version))
         .route("/api/admin/players/{id}/state", get(admin::player_state))
         .route("/api/admin/players/{id}/grant", post(admin::grant))
+        .route("/api/admin/metrics", get(admin::metrics))
         // Everything else is the browser build of the game client, so the
         // page and the API share one origin.
         // The build script leaves a `.gz` next to the large game file; it is
         // sent instead when the browser accepts gzip.
         .fallback_service(ServeDir::new(settings::web_dir()).precompressed_gzip())
-        .layer(middleware::from_fn(log_request))
+        .layer(middleware::from_fn_with_state(state.clone(), log_request))
         .with_state(state)
 }
 
@@ -107,7 +128,7 @@ pub fn router(state: AppState) -> Router {
 /// it took. Everything logged while the call is handled carries its request
 /// id. Only the method and the path are logged: a query string, a header or
 /// a body may hold a password or a token.
-async fn log_request(request: Request, next: Next) -> Response {
+async fn log_request(State(state): State<AppState>, request: Request, next: Next) -> Response {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let (method, path) = (request.method().clone(), request.uri().path().to_owned());
@@ -115,6 +136,16 @@ async fn log_request(request: Request, next: Next) -> Response {
     let started = Instant::now();
     let response = next.run(request).instrument(span.clone()).await;
     let (status, ms) = (response.status().as_u16(), started.elapsed().as_millis());
+    if path.starts_with("/api/") && path != "/api/health" {
+        let metrics = &state.metrics;
+        metrics.requests.fetch_add(1, Ordering::Relaxed);
+        metrics.request_ms.fetch_add(ms as u64, Ordering::Relaxed);
+        match status {
+            400..=499 => metrics.client_errors.fetch_add(1, Ordering::Relaxed),
+            500..=599 => metrics.server_errors.fetch_add(1, Ordering::Relaxed),
+            _ => 0,
+        };
+    }
     // The container's health check asks twice a minute.
     if path == "/api/health" {
         tracing::debug!(parent: &span, status, ms, "handled");

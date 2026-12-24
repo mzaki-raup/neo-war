@@ -1,5 +1,5 @@
 //! Neo War admin client: sign in as an administrator, manage accounts, edit
-//! the game config and inspect players.
+//! the game config, inspect players and see what the server is doing.
 
 mod game;
 
@@ -8,8 +8,8 @@ use std::sync::mpsc::Receiver;
 use eframe::egui;
 use neowar_net::{Client, Error};
 use neowar_shared::protocol::{
-    ConfigResponse, ConfigVersionInfo, CreateUserRequest, LoginResponse, Role, StateResponse,
-    UpdateUserRequest, UserInfo,
+    ConfigResponse, ConfigVersionInfo, CreateUserRequest, LoginResponse, MetricsResponse, Role,
+    StateResponse, UpdateUserRequest, UserInfo,
 };
 use neowar_shared::state::{PlayerState, Resources};
 
@@ -33,6 +33,7 @@ enum Tab {
     Accounts,
     Config,
     Player,
+    Server,
 }
 
 /// What a finished background call hands back to the user interface.
@@ -43,6 +44,7 @@ enum Outcome {
     OldConfig(Result<ConfigResponse, Error>),
     ConfigSaved(Result<ConfigResponse, Error>),
     Player(Result<StateResponse, Error>),
+    Metrics(Result<MetricsResponse, Error>),
     LoggedIn(Result<LoginResponse, Error>),
     PasswordChanged(Result<(), Error>),
     Users(Result<Vec<UserInfo>, Error>),
@@ -81,6 +83,8 @@ struct AdminApp {
     player_text: String,
     inspecting: i64,
     grant: Resources,
+    /// What the server counted when last asked.
+    metrics: Option<MetricsResponse>,
 }
 
 impl Default for AdminApp {
@@ -109,6 +113,7 @@ impl Default for AdminApp {
             player_text: String::new(),
             inspecting: 0,
             grant: Resources::default(),
+            metrics: None,
         }
     }
 }
@@ -163,6 +168,11 @@ impl AdminApp {
     fn load_users(&mut self) {
         let client = self.client.clone();
         self.start(async move { Outcome::Users(client.list_users().await) });
+    }
+
+    fn load_metrics(&mut self) {
+        let client = self.client.clone();
+        self.start(async move { Outcome::Metrics(client.metrics().await) });
     }
 
     fn update_user(&mut self, id: i64, request: UpdateUserRequest) {
@@ -238,10 +248,12 @@ impl AdminApp {
                 self.player_text = pretty(&response.state);
                 self.player = Some((self.inspecting, response.state));
             }
+            Outcome::Metrics(Ok(metrics)) => self.metrics = Some(metrics),
             Outcome::Config(Err(error))
             | Outcome::OldConfig(Err(error))
             | Outcome::ConfigSaved(Err(error))
             | Outcome::Player(Err(error))
+            | Outcome::Metrics(Err(error))
             | Outcome::LoggedIn(Err(error))
             | Outcome::PasswordChanged(Err(error))
             | Outcome::Users(Err(error))
@@ -314,6 +326,10 @@ impl AdminApp {
             ui.selectable_value(&mut self.tab, Tab::Accounts, "Accounts");
             ui.selectable_value(&mut self.tab, Tab::Config, "Game config");
             ui.selectable_value(&mut self.tab, Tab::Player, "Player");
+            ui.selectable_value(&mut self.tab, Tab::Server, "Server");
+            if self.tab == Tab::Server && before != Tab::Server {
+                self.load_metrics();
+            }
             if self.tab == Tab::Config && before != Tab::Config && self.live_version.is_none() {
                 self.load_config();
             }
@@ -326,7 +342,62 @@ impl AdminApp {
             Tab::Accounts => self.users_screen(ui),
             Tab::Config => self.config_screen(ui),
             Tab::Player => self.player_screen(ui),
+            Tab::Server => self.server_screen(ui),
         }
+    }
+
+    /// What the server is doing, as of the last time it was asked.
+    fn server_screen(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Refresh").clicked() {
+            self.load_metrics();
+        }
+        let Some(metrics) = &self.metrics else { return };
+        let up = metrics.server_time - metrics.started_at;
+        let average = metrics
+            .request_ms
+            .checked_div(metrics.requests)
+            .unwrap_or(0);
+        let rows = [
+            (
+                "Running for",
+                format!("{} h {} min", up.num_hours(), up.num_minutes() % 60),
+            ),
+            (
+                "Started",
+                metrics.started_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+            ),
+            (
+                "Accounts",
+                format!(
+                    "{} ({} disabled)",
+                    metrics.accounts, metrics.disabled_accounts
+                ),
+            ),
+            ("Players connected now", metrics.connected.to_string()),
+            ("Marches on the map now", metrics.marches.to_string()),
+            (
+                "Calls answered since the start",
+                metrics.requests.to_string(),
+            ),
+            ("  refused", metrics.client_errors.to_string()),
+            ("  failed in the server", metrics.server_errors.to_string()),
+            ("  average time", format!("{average} ms")),
+            (
+                "March steps resolved since the start",
+                metrics.march_steps.to_string(),
+            ),
+            ("  march loop failures", metrics.march_failures.to_string()),
+        ];
+        egui::Grid::new("server")
+            .num_columns(2)
+            .striped(true)
+            .show(ui, |ui| {
+                for (name, value) in rows {
+                    ui.label(name);
+                    ui.label(value);
+                    ui.end_row();
+                }
+            });
     }
 
     fn users_screen(&mut self, ui: &mut egui::Ui) {

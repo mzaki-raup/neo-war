@@ -239,3 +239,39 @@ async fn updating_a_missing_user_is_not_found() {
         "not_found",
     );
 }
+
+// --- Metrics -----------------------------------------------------------------
+
+#[tokio::test]
+async fn an_admin_reads_what_the_server_counts_and_a_player_may_not() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (alice_info, alice) = app.user(&admin, "alice", Role::Player).await;
+    assert_api_error(alice.metrics().await, 403, "forbidden");
+
+    let before = admin.metrics().await.unwrap();
+    assert_eq!(before.started_at, start_time());
+    assert_eq!((before.accounts, before.disabled_accounts), (2, 0));
+    assert_eq!((before.connected, before.marches), (0, 0));
+    assert_eq!((before.march_steps, before.march_failures), (0, 0));
+    assert_eq!(before.server_errors, 0);
+
+    // Three calls: the read above, one that works and one that is refused.
+    admin.me().await.unwrap();
+    app.client
+        .login("alice", "a-wrong-password")
+        .await
+        .unwrap_err();
+    let disable = UpdateUserRequest {
+        disabled: Some(true),
+        ..Default::default()
+    };
+    admin.update_user(alice_info.id, &disable).await.unwrap();
+    let after = admin.metrics().await.unwrap();
+    assert_eq!(after.requests, before.requests + 4);
+    assert_eq!(after.client_errors, before.client_errors + 1);
+    assert_eq!((after.accounts, after.disabled_accounts), (2, 1));
+    // The health check is not counted.
+    app.client.health().await.unwrap();
+    assert_eq!(admin.metrics().await.unwrap().requests, after.requests + 1);
+}

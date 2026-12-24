@@ -6,6 +6,7 @@
 //! first), then a world object. Placing and restocking hold the map lock.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::atomic::Ordering;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -600,6 +601,7 @@ pub async fn run_due(state: &AppState) -> ApiResult<usize> {
             .await?;
         tx.commit().await?;
         resolved += 1;
+        state.metrics.march_steps.fetch_add(1, Ordering::Relaxed);
         tracing::info!(parent: &span, fought = fight.is_some(), "resolved");
 
         let owner = march.owner_id;
@@ -922,11 +924,16 @@ pub fn spawn_loops(state: AppState) {
             // In a task of its own, so that a panic costs one pass and not
             // the loop.
             let pass = marches.clone();
-            match tokio::spawn(async move { run_due(&pass).await }).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => tracing::error!("march loop: {error:?}"),
-                Err(panic) => tracing::error!("march loop: {panic}"),
-            }
+            let failed = match tokio::spawn(async move { run_due(&pass).await }).await {
+                Ok(Ok(_)) => continue,
+                Ok(Err(error)) => format!("{error:?}"),
+                Err(panic) => panic.to_string(),
+            };
+            tracing::error!("march loop: {failed}");
+            marches
+                .metrics
+                .march_failures
+                .fetch_add(1, Ordering::Relaxed);
         }
     });
     tokio::spawn(async move {

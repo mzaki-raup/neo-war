@@ -67,6 +67,8 @@ services:
     volumes:
       - nw_backups:/backups
       - ./scripts/backup.sh:/backup.sh:ro
+      # Run by hand; its header says how.
+      - ./scripts/restore.sh:/restore.sh:ro
     entrypoint: ["sh", "-c"]
     command: ["echo '0 2 * * * sh /backup.sh' | crontab - && crond -f -l 8"]
     networks: [nw_data]

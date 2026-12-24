@@ -140,6 +140,16 @@ docker compose -p neowar up -d
 docker compose -p neowar --profile backup up -d    # daily dumps, kept 7 days
 ```
 
+To restore a dump, stop the server, restore, and start it again. The script
+only writes into an empty database; add the word `replace` after the file
+name to put the backup in place of the game that is there.
+
+```bash
+docker compose -p neowar stop nw-server
+docker compose -p neowar --profile backup run --rm nw-backup "sh /restore.sh postgres_20270101_020000.sql.gz"
+docker compose -p neowar start nw-server
+```
+
 The image, `git.zacx.net/owner/nw-server`, is built from the `Dockerfile` in
 the repository root: the server with the browser client inside. On Forgejo, a
 push to `main` that passes the gate builds it, and pushes it once the secrets

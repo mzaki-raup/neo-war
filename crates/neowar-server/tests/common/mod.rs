@@ -4,6 +4,8 @@
 // Each test file uses a different part of this module.
 #![allow(dead_code)]
 
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -88,6 +90,43 @@ impl TestApp {
         (self.client, self.state, self.server) = start(&self.db, &self.clock, Some(proxy)).await;
     }
 
+    /// Backs this app's database up with `pg_dump`, restores the dump into a
+    /// new, empty database with `psql` (the commands `infra/scripts` uses),
+    /// and starts a clean server on the copy, at the same time on the clock.
+    pub async fn restored_copy(&self) -> TestApp {
+        let db_name = format!("neowar_test_{}", uuid::Uuid::new_v4().simple());
+        let mut conn = self.admin_options.connect().await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {db_name}")))
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        conn.close().await.unwrap();
+
+        let dump = std::env::temp_dir().join(format!("{db_name}.sql"));
+        pg_tool("pg_dump", &self.db_name, &["-f", dump.to_str().unwrap()]);
+        pg_tool(
+            "psql",
+            &db_name,
+            &["-q", "-v", "ON_ERROR_STOP=1", "-f", dump.to_str().unwrap()],
+        );
+        std::fs::remove_file(&dump).unwrap();
+
+        let db = PgPool::connect_with(self.admin_options.clone().database(&db_name))
+            .await
+            .unwrap();
+        let clock = Arc::new(TestClock::new(self.clock.now()));
+        let (client, state, server) = start(&db, &clock, None).await;
+        TestApp {
+            client,
+            clock,
+            db,
+            state,
+            server,
+            admin_options: self.admin_options.clone(),
+            db_name,
+        }
+    }
+
     /// Signs in and returns a client that sends the session token.
     pub async fn login(&self, username: &str, password: &str) -> Client {
         let response = self.client.login(username, password).await.unwrap();
@@ -139,6 +178,37 @@ async fn start(
     let serving = state.clone();
     let server = tokio::spawn(async move { serve(listener, serving).await.unwrap() });
     (client, state, server)
+}
+
+/// Runs one of PostgreSQL's command-line tools on a database of the test
+/// server and panics with what it printed if it fails. The tool must be of
+/// the server's major version or newer. It is looked for in the folder
+/// `NEOWAR_PG_BIN` names, then where the Windows installer puts it (which is
+/// not on the path), then on the path.
+fn pg_tool(name: &str, database: &str, args: &[&str]) {
+    let var = |name: &str| std::env::var(name).unwrap();
+    let folder = std::env::var("NEOWAR_PG_BIN").map(PathBuf::from).ok();
+    let folder = folder.or_else(|| {
+        let installed = std::fs::read_dir(r"C:\Program Files\PostgreSQL").ok()?;
+        let mut folders: Vec<PathBuf> = installed
+            .filter_map(|entry| Some(entry.ok()?.path().join("bin")))
+            .collect();
+        folders.sort();
+        folders.pop()
+    });
+    let tool = folder.map_or_else(|| PathBuf::from(name), |folder| folder.join(name));
+    let output = Command::new(&tool)
+        .args(["-h", &var("PG_HOST"), "-p", &var("PG_PORT")])
+        .args(["-U", &var("POSTGRES_USER"), "-d", database])
+        .args(args)
+        .env("PGPASSWORD", var("POSTGRES_PASSWORD"))
+        .output()
+        .unwrap_or_else(|error| panic!("could not run {}: {error}", tool.display()));
+    assert!(
+        output.status.success(),
+        "{name} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// Asserts that an API call failed with the given HTTP status and error code.

@@ -258,7 +258,7 @@ Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` a
 - `infra/docker-compose.yml` is the production stack, in the layout of the owner's other self-hosted projects: `nw-server` (the image `git.zacx.net/owner/nw-server`, built from the root `Dockerfile` with the browser client inside), `nw-postgres` and, under the `backup` profile, `nw-backup`. The server joins the shared edge network `docker_app_net`, where the reverse proxy reaches it by name and ends TLS; PostgreSQL is only on the stack's own `nw_data` network. No port is published on the host.
 - On Forgejo a push to `main` that passes the gate builds and pushes the image and restarts `nw-server` pinned to that commit. PostgreSQL is never recreated by a deploy.
 - Logging uses `tracing`, with a request id per HTTP call and a march id per march-loop step.
-- Backups are PostgreSQL dumps; the whole game state is in the one database. `nw-backup` writes one each day at 02:00 UTC into the `nw_backups` volume and keeps seven days.
+- Backups are PostgreSQL dumps; the whole game state is in the one database. `nw-backup` writes one each day at 02:00 UTC into the `nw_backups` volume and keeps seven days. `infra/scripts/restore.sh`, run by hand in the same container with the server stopped, restores one into an empty database, or over the present one when told to `replace` it. A server test backs a game up, restores it into a clean server and plays on.
 
 ## 13. Decisions deferred
 

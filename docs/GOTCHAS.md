@@ -151,6 +151,10 @@ then the fix.
 - **`git.zacx.net` is behind Cloudflare, which refuses uploads over 100 MB.**
   An image layer larger than that cannot be pushed through it; my-money-flow
   pushes to Forgejo's container address instead.
+- **The backup test runs `pg_dump` and `psql`**, which must be of the
+  server's major version or newer. It looks in `NEOWAR_PG_BIN`, then where
+  the Windows installer puts them (not on the path), then on the path. The
+  GitHub runner's own are older, so that workflow installs version 18.
 - **Docker Compose takes a variable from the shell before `infra/.env`.** The
   Forgejo workflow once set the test database's `POSTGRES_DB`, `POSTGRES_USER`
   and `POSTGRES_PASSWORD` for every job, so the first deploy created the

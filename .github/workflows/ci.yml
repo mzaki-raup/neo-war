@@ -12,6 +12,9 @@ env:
   POSTGRES_USER: postgres
   POSTGRES_PASSWORD: postgres
   POSTGRES_DB: postgres
+  # The backup test runs pg_dump and psql, which must be as new as the
+  # database service; the runner's own are older.
+  NEOWAR_PG_BIN: /usr/lib/postgresql/18/bin
 
 jobs:
   check:
@@ -42,6 +45,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - name: Install the PostgreSQL 18 command-line tools
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p neowar-client --target wasm32-unknown-unknown -- -D warnings

@@ -301,7 +301,7 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** Done 2026-12-23. `NEOWAR_TRUSTED_PROXY` holds the proxy's address; only a connection from it has its `X-Forwarded-For` believed, and only the last entry, the one the proxy wrote (ADR-029). Tests: four on the rule in `rate_limit`, and `a_forged_forwarding_header_does_not_get_around_the_address_limit` and `behind_a_trusted_proxy_the_limit_is_per_forwarded_address` on the server. Not tried behind a real proxy: there is none yet (FEAT-0010); the proxy must append to the header, as nginx, Caddy and Traefik do. From M1: the limit is per address and held in memory; behind a proxy every player shares the proxy's address.
 
 ### FEAT-0010 · Deployment: Docker Compose, a remote and a first CI run
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] A new `infra/` folder with a Docker Compose file, `.env` (git-ignored) and `.env.example` (task 0.2, moved from M0). The compose file pulls the server image from the owner's Forgejo registry (`git.zacx.net`, running in OrbStack on the owner's Mac mini)
 - [x] Move `db/.env` into `infra/` and remove the `db/` folder; update everything that names `db/.env` (the server's settings, the test harness, `.gitignore`, the rules, README, GOTCHAS)
 - [x] Build and publish the server image to the Forgejo registry — written 2026-12-23 (a root `Dockerfile`; `docker` and `deploy` jobs in the Forgejo workflow). Built on Forgejo run 11 (`1b79c86`, 2026-12-23): 255 MB, 57.7 MB compressed, in 3m51s; published and deployed on run 13 (`02d52eb`), where `nw-server` came up healthy
@@ -313,20 +313,20 @@ small group plays for a week without data loss or a blocking bug.
 - [x] The Forgejo workflow green for a pushed commit — run 6 on `b740a24`, 2026-12-23: the whole gate, 126 tests
 - [x] Add the wasm clippy step to the GitHub workflow too, so both run the whole gate — green on `344a108`, 2026-12-23
 - [x] Test: `docker compose up` gives a server that answers the health check — the deploy job on run 13, and `https://neowar.zacx.net/api/health` answered with `database: true`, 2026-12-23
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: the browser client served by the composed server
-- [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 188 tests on Forgejo run 14 and on GitHub
+- [x] App: the browser client served by the composed server — the owner signed in on `neowar.zacx.net`, 2026-12-23
+- [x] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
 - **Notes:** 2026-12-23: the layout follows my-keep-pad, homepage, my-election and my-money-flow, read on the owner's Forgejo: a project name, `nw-` container names, `env_file: .env`, memory limits, health checks, the external `docker_app_net` for the proxy and an own `nw_data` network, named volumes, a `backup` profile, and CI that tags the image with the commit and `latest`, skips when the secrets are absent, and restarts only the server. Not copied: a development compose file (development here uses a local PostgreSQL), and my-money-flow's push to Forgejo's container address. Open risks, none tested: the image has not been built, so the Dockerfile may fail; the first build compiles the server and the browser client and may take half an hour on the runner; the layer holding the browser client is about 62 MB, under Cloudflare's 100 MB limit; the two new jobs need a runner with the label `ubuntu-latest` that this repository may use, and if there is none the run waits instead of failing. Earlier notes: The `infra/` layout and the Forgejo registry were asked for by the owner on 2026-12-23, to be done later (after M6 was started). For the compose layout (its own network and so on), follow the owner's other Forgejo projects that use Docker Compose. Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.
 
 ### FEAT-0015 · Backup and restore drill
-- **State:** Pending · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
+- **State:** In-Progress · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
 - **Depends on:** FEAT-0010
-- [ ] A way to back up the database and to restore it into an empty one, in the form the deployment uses
-- [ ] Test: a game is backed up, restored into a clean server, and played on (the key check of `docs/PLAN.md` for M8)
+- [x] A way to back up the database and to restore it into an empty one, in the form the deployment uses — `infra/scripts/backup.sh` and `restore.sh`, both run in `nw-backup`
+- [x] Test: a game is backed up, restored into a clean server, and played on (the key check of `docs/PLAN.md` for M8) — `a_game_backed_up_and_restored_into_a_clean_server_is_played_on`, 2026-12-24
 - [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
 - [ ] App: the drill run once against the composed server
 - [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
-- **Notes:** Waits for FEAT-0010: how a dump is taken depends on where PostgreSQL runs. A test that shells out to `pg_dump` needs the same major version on the development machine and both CI runners; to settle when planned.
+- **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. `restore.sh` has **never run**; the drill against the composed server is the owner's, on the Mac. The GitHub workflow installs the version 18 tools for the test.
 
 ### FEAT-0016 · Client errors and reconnecting
 - **State:** Completed · **Spec:** docs/ROADMAP.md → M8 · **Milestone:** M8
@@ -377,11 +377,11 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** Found in M4. Cosmetic; may disappear with real art.
 
 ### BUG-0004 · Nothing can be pasted into a text field in the browser
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] Let the browser handle key presses itself (`prevent_default_event_handling: false` on the window), so Ctrl+V raises the `paste` event the text fields listen for
-- [ ] Test: none possible without a browser — say so
+- [x] Test: none possible without a browser
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 188 tests, 2026-12-23
-- [ ] App: browser client — text pasted into the name and password fields
+- [x] App: browser client — text pasted into the name and password fields — the owner, on `neowar.zacx.net`, 2026-12-24
 - [x] Docs: CHANGELOG · GOTCHAS
 - **Notes:** Found by the owner on 2026-12-23 at the first sign-in on `neowar.zacx.net`. Tried in the built-in browser on a throwaway server: a Ctrl+V key press is no longer cancelled, and a `paste` event put its text into the focused name field. That browser cannot press a real paste, so the App box waits for a real Ctrl+V.
 

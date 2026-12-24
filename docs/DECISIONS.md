@@ -679,3 +679,24 @@ bonuses of heroes and research, are unchanged.
 **Consequences.** Raids arrive quickly, so there is less time to react to
 one; M8's balance pass should look at it. A server that already stored a
 config keeps its speeds until an admin saves the new ones.
+
+## ADR-041 · Building takes no time
+
+**Status:** Implemented M8 · the owner's request on 2026-12-24
+
+**Context.** A building or an upgrade took from a minute to hours, one at
+a time. The owner asked to skip that timer for every building: with the
+resources, it is built immediately. Training and research keep theirs.
+
+**Decision.** `Build`, `Upgrade` and `UpgradeMax` finish in the command
+that pays for them. Nothing else about them changed: the price, the build
+tools, the HQ level limit, the research a building waits for. Work that a
+stored island had under way still ends at its own time.
+
+**Consequences.** The one-builder rule no longer limits anything, and
+progress is paced by resources, build tools, the player level the HQ
+needs, and research. `buildings.specs[].base_seconds` is unused; it stays
+in the config so stored ones load, for M8 to remove or reuse. The bots'
+times to reach each milestone in `docs/PLAN.md` were measured with build
+times and are now too long. Healing still takes time; it was not asked
+about.

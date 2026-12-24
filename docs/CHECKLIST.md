@@ -161,6 +161,10 @@ Last updated: 2026-12-23
 | The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
 | Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
 | A training queue per building | Completed | CR-0004 · 2026-12-24 · tried in the browser with two Barracks. Not tried by hand: Dock, Hangar, a building above level 1 |
+| Building takes no time | In-Progress | CR-0008 |
+| Research and training sections | In-Progress | CR-0009 |
+| A map click closes windows | In-Progress | CR-0010 |
+| A refused recall lets go of its march | Completed | BUG-0008 · 2026-12-24 · cause inferred, not reproduced |
 | A refusal keeps the connection | Completed | BUG-0007 · 2026-12-24 · server test |
 | A defeated camp faded with its countdown | Completed | CR-0006 · 2026-12-24 · seen counting down in the browser |
 | Faster marches | In-Progress | CR-0007 · 2026-12-24 · 6.3 cells in 38 s on a new server. Open: the live server's stored config still has the old speeds |

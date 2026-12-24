@@ -91,7 +91,7 @@ The reserve is an off-grid pool. A newly trained unit goes there when the island
 
 ## 4. Buildings
 
-Building and upgrading cost gold, food (half as much as gold) and oil, and take time; upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). One building is constructed or upgraded at a time. Every building's level is limited by the HQ level. A training building (Barracks, Dock, Hangar) and the Mint can also be raised several levels by one order: as many as the HQ allows and the player can pay, for the sum of their costs and times. It is still the one construction.
+Building and upgrading cost gold, food (half as much as gold) and oil, and take no time: a building stands, or has its new level, as soon as it is paid for (ADR-041). Only training and research take time. Upgrading also costs build tools (the first construction of a building needs none, so a random drop never blocks a new player). Every building's level is limited by the HQ level. A training building (Barracks, Dock, Hangar) and the Mint can also be raised several levels by one order: as many as the HQ allows and the player can pay, for the sum of their costs.
 
 | Building | Effect of its level |
 |---|---|

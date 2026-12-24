@@ -315,6 +315,13 @@ fn pointer(
 ) {
     let map = &mut *map;
     map.hover = None;
+    // A click on the map closes whatever window is open; one on something
+    // a march can go to opens that again below.
+    let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
+    if clicked {
+        map.show_reports = false;
+        map.target = None;
+    }
     let (Some(view), true) = (&map.view, map.open) else {
         return;
     };
@@ -344,7 +351,6 @@ fn pointer(
     };
     map.hover = Some(object_name(object) + &hint);
 
-    let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
     if clicked && mission.is_some() {
         map.target = Some(object.clone());
         map.hero = None;

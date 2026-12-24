@@ -453,7 +453,11 @@ pub async fn recall(
         save_state(&mut tx, user.id, &player, now).await?;
     }
     if player.march_units(id).next().is_none() {
-        // Nobody to call home; the march loop clears the row.
+        // Nobody to call home; the march loop clears the row. The lock on
+        // it is given up before the answer goes out: a transaction that is
+        // only dropped lets go a moment later, and the loop skips a march
+        // that is still held.
+        tx.rollback().await?;
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             "march_not_found",

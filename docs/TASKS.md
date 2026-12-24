@@ -102,8 +102,8 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0028
-Bugs : BUG-0008
-Change Request : CR-0008
+Bugs : BUG-0009
+Change Request : CR-0011
 ```
 
 ---
@@ -492,6 +492,42 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: browser client on a throwaway database — four Grunts wounded in a lost fight stayed on their tiles in dark red ("1+"), and kept them when the HQ grew the island; dragging one did nothing; a unit dropped on one was refused ("That tile is occupied."); one healed and stood green on its own tile
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Asked for by the owner on 2026-12-24 (ADR-039). A unit wounded before this has no tile and still joins the reserve when healed. Healing is still started from the Wounded list, not by clicking the unit. Not tried by hand: wounded navy or air units, the desktop build.
+
+### CR-0008 · Building and upgrading take no time
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
+- [x] Rule: a build, an upgrade and an upgrade to the limit are done in the command that pays for them; the HQ grows the island and the Mint starts paying at once
+- [x] Work an island was stored with still finishes on its own time, and still refuses a second one meanwhile
+- [x] Test (shared): `the_hq_costs_resources_and_grows_the_island_at_once` · `work_an_island_was_stored_with_still_finishes_on_its_time` · the upgrade, Mint and upgrade-to-the-limit tests expect the level at once
+- [x] Test (server): `the_hq_is_built_at_once_and_grows_the_island`; the helper `built` no longer moves the clock
+- [x] Client: the upgrade buttons show a price and no time
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: browser client on a throwaway database — build and upgrade with no wait
+- [ ] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-24: "every building, can you skip the timer? As long as player have the resource … Only remain the training timer and research timer." `buildings.specs[].base_seconds` and `BuildingsConfig::seconds` are no longer used by any rule; they stay in the config so stored configs load unchanged, and are M8's to remove or reuse (ADR-041). Healing still takes time: the owner named training and research, and healing was not asked about.
+
+### CR-0009 · Research and training each have a section in the side pane
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
+- [x] Client: a "Research" section with what is under way and its countdown (or "Nothing under way") and the button that opens the research window; then "Training", then "Build"
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: browser client on a throwaway database
+- [ ] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-24: "Make different section of it in the side info pane", read as: the two timers that remain each get their own section. Client only.
+
+### CR-0010 · A click on the map closes any open window
+- **State:** In-Progress · **Milestone:** M8
+- [x] Client: a click on the island closes the building, attack, research, battle and Reports windows; one on the world map closes the march and Reports windows; a click on a camp, a building or a map object opens that one
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: browser client on a throwaway database
+- [ ] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-24. A click inside the side pane or inside a window closes nothing, so their own buttons keep working. Client only.
+
+### BUG-0008 · A refused recall kept the march locked for a moment
+- **State:** Completed · **Milestone:** M8
+- [x] `recall` gives up its transaction before it answers that nobody is on the march (`world.rs`)
+- [x] Test (server): `a_march_whose_units_are_gone_ends_instead_of_stopping_the_loop` passes; it could not be made to fail here
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] Docs: CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Found by GitHub's run for `aab8cf6` on 2026-12-24: that test's march loop resolved 0 marches where it expected 1. The cause is inferred, not reproduced: the refused recall returned while its transaction still held the march's row lock (a dropped SQLx transaction rolls back a moment later), and the loop skips a locked march. In the game the loop would simply take it on its next pass.
 
 ### CR-0006 · A defeated camp is shown faded with its countdown
 - **State:** Completed · **Spec:** docs/DESIGN.md §8 · **Milestone:** M8

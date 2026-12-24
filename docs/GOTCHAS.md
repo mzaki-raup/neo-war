@@ -208,3 +208,10 @@ then the fix.
   failed once in CI after months of passing (BUG-0007). `read_body_first`
   in the server's `lib.rs` takes in the body before anything answers; keep
   it the outermost thing a request with a body meets.
+
+- **A dropped SQLx transaction rolls back a moment later, not at once.** A
+  handler that returns an error after `SELECT … FOR UPDATE` has answered
+  before the lock is gone. Something that skips locked rows straight after
+  (the march loop uses `SKIP LOCKED`) then misses that row: one test failed
+  once on a slow GitHub runner (BUG-0008). Call `tx.rollback().await` before
+  such a return where the next step depends on the lock being free.

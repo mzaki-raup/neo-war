@@ -293,6 +293,16 @@ pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) 
         changed = true;
     }
 
+    changed |= finish_buildings(state, config, now);
+    changed
+}
+
+/// Raises every building whose work is over at `now`, and pays the Mint.
+/// Building takes no time, so this follows a build or an upgrade at once;
+/// `settle` calls it too, for the Mint and for work an island stored before
+/// had under way.
+fn finish_buildings(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) -> bool {
+    let mut changed = false;
     // A Mint that finishes now pays up to that moment at its old level.
     let due = |building: &&Building| building.busy_until.is_some_and(|at| at <= now);
     let mint = |building: &&Building| building.kind == BuildingKind::Mint;
@@ -538,14 +548,13 @@ fn check_area(
 }
 
 /// Checks everything about raising a building of `kind` to `level` except
-/// its place, takes the price, and returns when the work is done.
+/// its place, and takes the price. The work itself takes no time.
 fn start_construction(
     state: &mut PlayerState,
     config: &GameConfig,
     kind: BuildingKind,
     level: u8,
-    now: DateTime<Utc>,
-) -> Result<DateTime<Utc>, RuleError> {
+) -> Result<(), RuleError> {
     let buildings = &config.buildings;
     if kind == BuildingKind::Hq {
         let hq = buildings.hq_level(level).ok_or(RuleError::MaxLevel)?;
@@ -567,7 +576,7 @@ fn start_construction(
     }
     state.resources.pay(&cost);
     state.resources.build_tools -= tools;
-    Ok(now + Duration::seconds(buildings.seconds(kind, level)))
+    Ok(())
 }
 
 fn build(
@@ -598,7 +607,7 @@ fn build(
     }
     let size = config.buildings.spec(kind).size;
     check_area(state, x, y, size, None)?;
-    let done = start_construction(state, config, kind, 1, now)?;
+    start_construction(state, config, kind, 1)?;
     state.buildings.push(Building {
         id: state.next_building_id,
         kind,
@@ -606,10 +615,11 @@ fn build(
         size,
         x,
         y,
-        busy_until: Some(done),
+        busy_until: Some(now),
         rising: 0,
     });
     state.next_building_id += 1;
+    finish_buildings(state, config, now);
     Ok(())
 }
 
@@ -621,12 +631,13 @@ fn upgrade(
 ) -> Result<(), RuleError> {
     let building = *state.building(id).ok_or(RuleError::BuildingNotFound)?;
     let level = building.level.checked_add(1).ok_or(RuleError::MaxLevel)?;
-    let done = start_construction(state, config, building.kind, level, now)?;
+    start_construction(state, config, building.kind, level)?;
     for building in &mut state.buildings {
         if building.id == id {
-            building.busy_until = Some(done);
+            building.busy_until = Some(now);
         }
     }
+    finish_buildings(state, config, now);
     Ok(())
 }
 
@@ -644,7 +655,7 @@ fn upgrade_max(
     // The first level is an ordinary upgrade, with its refusals. Each
     // further level is added while the HQ allows it and it can be paid.
     let mut level = building.level.checked_add(1).ok_or(RuleError::MaxLevel)?;
-    let mut done = start_construction(state, config, kind, level, now)?;
+    start_construction(state, config, kind, level)?;
     while level < state.hq_level() {
         let cost = config.buildings.cost(kind, level + 1);
         let tools = config.buildings.build_tools(kind, level + 1);
@@ -654,14 +665,14 @@ fn upgrade_max(
         state.resources.pay(&cost);
         state.resources.build_tools -= tools;
         level += 1;
-        done += Duration::seconds(config.buildings.seconds(kind, level));
     }
     for building in &mut state.buildings {
         if building.id == id {
-            building.busy_until = Some(done);
+            building.busy_until = Some(now);
             building.rising = level - building.level;
         }
     }
+    finish_buildings(state, config, now);
     Ok(())
 }
 
@@ -1905,7 +1916,7 @@ mod tests {
         now() + Duration::seconds(seconds)
     }
 
-    /// Starts a building at `at` and lets it finish. Returns its id.
+    /// Builds a building at `at`. Returns its id.
     fn built(
         state: &mut PlayerState,
         config: &GameConfig,
@@ -1914,13 +1925,11 @@ mod tests {
         at: DateTime<Utc>,
     ) -> BuildingId {
         apply(state, config, &Command::Build { kind, x, y }, at, 1).unwrap();
-        let done = state.construction().unwrap().busy_until.unwrap();
-        assert!(settle(state, config, done));
         state.buildings.last().unwrap().id
     }
 
     #[test]
-    fn the_hq_costs_resources_takes_time_and_then_grows_the_island() {
+    fn the_hq_costs_resources_and_grows_the_island_at_once() {
         let (mut state, config) = setup();
         let build = Command::Build {
             kind: BuildingKind::Hq,
@@ -1943,16 +1952,9 @@ mod tests {
         let camp = state.camps[0];
         run(&mut state, &config, build).unwrap();
 
-        // Paid for, standing on its tiles, but not yet an HQ.
+        // Paid for and an HQ at once: building takes no time.
         let left = state.resources;
         assert_eq!((left.gold, left.food, left.oil), (50, 25, 10));
-        assert_eq!(state.hq_level(), 0);
-        assert!(!state.tile_free(1, 4) && state.tile_free(2, 4));
-        assert_eq!(state.next_timer(), Some(later(60)));
-        assert!(!settle(&mut state, &config, later(59)));
-        assert_eq!((state.grid_size, state.force_size(&config)), (12, 8));
-
-        assert!(settle(&mut state, &config, later(60)));
         assert_eq!(state.hq_level(), 1);
         assert_eq!((state.grid_size, state.force_size(&config)), (14, 10));
         // Everything moved one tile inwards with the larger grid.
@@ -1963,6 +1965,24 @@ mod tests {
         );
         assert_eq!((state.buildings[0].x, state.buildings[0].y), (1, 4));
         assert_eq!(state.next_timer(), None);
+    }
+
+    #[test]
+    fn work_an_island_was_stored_with_still_finishes_on_its_time() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        let hq = built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        // As an earlier build left it: an upgrade under way for a minute.
+        state.buildings[0].busy_until = Some(later(60));
+        assert_eq!(state.next_timer(), Some(later(60)));
+        assert_eq!(
+            refusal(&state, &config, Command::Upgrade { building: hq }),
+            Some(RuleError::BuilderBusy)
+        );
+        assert!(!settle(&mut state, &config, later(59)));
+        assert_eq!(state.hq_level(), 1);
+        assert!(settle(&mut state, &config, later(60)));
+        assert_eq!((state.hq_level(), state.grid_size), (2, 16));
     }
 
     #[test]
@@ -2033,16 +2053,6 @@ mod tests {
             Some(RuleError::HqRequired)
         );
         run(&mut state, &config, build(BuildingKind::Hq, 0, 3)).unwrap();
-        // Still under construction: not an HQ yet, and the builder is busy.
-        assert_eq!(
-            refusal(&state, &config, build(BuildingKind::Camp, 0, 6)),
-            Some(RuleError::HqRequired)
-        );
-        assert_eq!(
-            refusal(&state, &config, Command::Upgrade { building: 0 }),
-            Some(RuleError::BuilderBusy)
-        );
-        settle(&mut state, &config, later(60));
         assert_eq!(
             refusal(&state, &config, build(BuildingKind::Hq, 8, 0)),
             Some(RuleError::BuildingLimit)
@@ -2098,9 +2108,7 @@ mod tests {
         apply(&mut state, &config, &upgrade, later(100), 1).unwrap();
         assert_eq!(state.resources.build_tools, 0);
         assert_eq!(state.resources.gold, gold - 300);
-        // It keeps working at its old level until the upgrade is done.
-        assert_eq!(state.hq_level(), 1);
-        settle(&mut state, &config, later(100 + 120));
+        // The new level is there at once.
         assert_eq!((state.hq_level(), state.grid_size), (2, 16));
 
         // The table ends at level 10.
@@ -2213,15 +2221,14 @@ mod tests {
         assert!(settle(&mut state, &config, at(180)));
         assert_eq!(state.resources.gold, gold + 15);
 
-        // An upgrade pays the old level until it is done, the new one after.
+        // An upgrade is there at once and pays the new level from then on.
         state.buildings[0].level = 2;
         let upgrade = Command::Upgrade { building: mint };
         apply(&mut state, &config, &upgrade, at(180), 1).unwrap();
-        let done = state.building(mint).unwrap().busy_until.unwrap();
         let gold = state.resources.gold;
-        assert_eq!(done, at(300));
+        assert_eq!(state.building(mint).unwrap().level, 2);
         assert!(settle(&mut state, &config, at(420)));
-        assert_eq!(state.resources.gold, gold + 2 * 5 + 2 * 10);
+        assert_eq!(state.resources.gold, gold + 4 * 10);
     }
 
     #[test]
@@ -2254,8 +2261,7 @@ mod tests {
         );
 
         // HQ 4: levels 2, 3 and 4 cost 160 + 320 + 640 gold, half as much
-        // food, 40 + 80 + 160 oil and 1 + 2 + 3 build tools, and take
-        // 60 + 120 + 240 seconds.
+        // food, 40 + 80 + 160 oil and 1 + 2 + 3 build tools.
         state.buildings[0].level = 4;
         let before = state.resources;
         apply(&mut state, &config, &all(barracks), start, 1).unwrap();
@@ -2264,16 +2270,7 @@ mod tests {
         assert_eq!(paid(state.resources.food, before.food), 560);
         assert_eq!(paid(state.resources.oil, before.oil), 280);
         assert_eq!(paid(state.resources.build_tools, before.build_tools), 6);
-        let done = start + Duration::seconds(420);
-        assert_eq!(state.building(barracks).unwrap().busy_until, Some(done));
-        // It is the one construction: nothing else starts meanwhile.
-        assert_eq!(
-            refusal(&state, &config, all(barracks)),
-            Some(RuleError::BuilderBusy)
-        );
-        assert!(!settle(&mut state, &config, done - Duration::seconds(1)));
-        assert_eq!(state.building(barracks).unwrap().level, 1);
-        assert!(settle(&mut state, &config, done));
+        let done = start;
         let raised = *state.building(barracks).unwrap();
         assert_eq!(
             (raised.level, raised.rising, raised.busy_until),
@@ -2289,10 +2286,9 @@ mod tests {
         state.resources.gold = 1_280 + 2_560 + 100;
         apply(&mut state, &config, &all(barracks), done, 1).unwrap();
         assert_eq!(state.resources.gold, 100);
-        assert_eq!(state.building(barracks).unwrap().rising, 2);
+        assert_eq!(state.building(barracks).unwrap().level, 6);
         // And without the price of one level it is refused.
         let mut poor = state.clone();
-        assert!(settle(&mut poor, &config, done + Duration::days(1)));
         let (x, y) = (0..poor.grid_size)
             .map(|x| (x, 0))
             .find(|&(x, y)| poor.tile_free(x, y))
@@ -2301,7 +2297,6 @@ mod tests {
         let mint = Command::Build { kind, x, y };
         poor.resources.gold = 10_000;
         apply(&mut poor, &config, &mint, done + Duration::days(1), 1).unwrap();
-        assert!(settle(&mut poor, &config, done + Duration::days(2)));
         poor.resources.gold = 0;
         let mint = poor.buildings.last().unwrap().id;
         assert_eq!(

@@ -40,12 +40,11 @@ fn build(kind: BuildingKind, x: u8, y: u8) -> Command {
     Command::Build { kind, x, y }
 }
 
-/// Sends a build command and waits until the building stands.
-async fn built(app: &TestApp, player: &Client, command: Command) -> PlayerState {
+/// Sends a build command: the building stands at once.
+async fn built(_app: &TestApp, player: &Client, command: Command) -> PlayerState {
     let state = player.send_command(&command).await.unwrap().state;
-    let done = state.construction().unwrap().busy_until.unwrap();
-    app.clock.advance(done - app.clock.now());
-    player.get_state().await.unwrap().state
+    assert!(state.construction().is_none());
+    state
 }
 
 /// Researches one level of a tech node and waits until it is done.
@@ -67,7 +66,7 @@ async fn stored(app: &TestApp) -> (PlayerState, DateTime<Utc>) {
 }
 
 #[tokio::test]
-async fn the_hq_is_built_over_time_and_grows_the_island() {
+async fn the_hq_is_built_at_once_and_grows_the_island() {
     let app = TestApp::spawn().await;
     let (player, before) = ready_player(&app).await;
 
@@ -76,17 +75,9 @@ async fn the_hq_is_built_over_time_and_grows_the_island() {
         .await
         .unwrap()
         .state;
-    assert_eq!((state.hq_level(), state.grid_size), (0, 12));
     assert_eq!(state.resources.gold, before.resources.gold + 10_000 - 150);
-    assert_api_error(
-        player.send_command(&build(BuildingKind::Camp, 0, 6)).await,
-        422,
-        "hq_required",
-    );
-
-    app.clock.advance(Duration::seconds(59));
-    assert_eq!(player.get_state().await.unwrap().state.hq_level(), 0);
-    app.clock.advance(Duration::seconds(1));
+    assert_eq!((state.hq_level(), state.grid_size), (1, 14));
+    // And it is what the server stored, not only what it answered.
     let state = player.get_state().await.unwrap().state;
     assert_eq!((state.hq_level(), state.grid_size), (1, 14));
     assert_eq!(state.force_size(&GameConfig::default()), 10);

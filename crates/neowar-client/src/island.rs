@@ -537,6 +537,14 @@ fn pointer(
     };
 
     let pressed = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
+    if pressed {
+        // A click on the island closes whatever window is open; one on a
+        // camp or a building opens that one below.
+        island.selected = None;
+        island.target = None;
+        island.show_tech = false;
+        island.battle = None;
+    }
     if pressed && let Some(placing) = island.placing {
         // Something is waiting for its tile.
         island.placing = None;
@@ -1077,26 +1085,28 @@ impl Island {
         ui.label("Click a bandit camp to attack it, or a building to open it.");
         ui.label("Drag a building to move it.");
         ui.label("Right-drag moves the view; the wheel zooms.");
-        if state.hq_level() > 0 {
-            let label = match &state.research {
-                Some(research) => {
-                    let node = config.tech.node(&research.node);
-                    format!(
-                        "Research: {} {}",
-                        node.map_or("?", |node| node.name.as_str()),
-                        countdown(research.done_at, now)
-                    )
-                }
-                None => "Research".to_owned(),
-            };
-            ui.toggle_value(&mut self.show_tech, label);
-        }
         ui.label(self.hover.as_deref().unwrap_or(" "));
         if let Some(message) = &self.message {
             ui.colored_label(ui.visuals().warn_fg_color, message);
         }
 
-        self.build_menu(ui, &state, &config, now);
+        // The two things that take time each have a section of their own.
+        if state.hq_level() > 0 {
+            ui.separator();
+            ui.strong("Research");
+            ui.label(match &state.research {
+                Some(research) => {
+                    let node = config.tech.node(&research.node);
+                    format!(
+                        "{}: {}",
+                        node.map_or("?", |node| node.name.as_str()),
+                        countdown(research.done_at, now)
+                    )
+                }
+                None => "Nothing under way".to_owned(),
+            });
+            ui.toggle_value(&mut self.show_tech, "Open research");
+        }
         if !state.training.is_empty() {
             ui.separator();
             ui.strong("Training");
@@ -1111,6 +1121,7 @@ impl Island {
                 });
             }
         }
+        self.build_menu(ui, &state, &config, now);
         if !state.reserve.is_empty() {
             ui.separator();
             ui.strong("Reserve");
@@ -1320,8 +1331,8 @@ impl Island {
                     let raised = rules::apply(&mut after, config, &all, now, 0)
                         .ok()
                         .and_then(|_| after.building(building.id).copied())
-                        .filter(|raised| raised.rising > 1);
-                    if let Some((raised, done)) = raised.and_then(|b| Some((b, b.busy_until?))) {
+                        .filter(|raised| raised.level > level);
+                    if let Some(raised) = raised {
                         let paid = |before: u64, after: u64| before.saturating_sub(after);
                         let cost = Cost {
                             gold: paid(state.resources.gold, after.resources.gold),
@@ -1329,12 +1340,8 @@ impl Island {
                             oil: paid(state.resources.oil, after.resources.oil),
                         };
                         let tools = paid(state.resources.build_tools, after.resources.build_tools);
-                        let label = format!(
-                            "Upgrade to level {}: {}, {}",
-                            building.level + raised.rising,
-                            price(&cost, tools),
-                            countdown(done, now)
-                        );
+                        let label =
+                            format!("Upgrade to level {}: {}", raised.level, price(&cost, tools));
                         if ui.button(label).clicked() {
                             command = Some(all);
                         }

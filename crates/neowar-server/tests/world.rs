@@ -45,7 +45,7 @@ async fn player(app: &TestApp, admin: &Client, name: &str, hq: u8) -> (i64, Clie
 /// Saves a config in which a level 1 pirate camp is a single army unit, so
 /// that who wins does not depend on luck.
 async fn weak_pirates(admin: &Client) -> GameConfig {
-    let mut config = GameConfig::default();
+    let mut config = walking_config();
     config.world.pirates[0].force = vec![Stack {
         branch: Branch::Army,
         level: 1,
@@ -165,7 +165,7 @@ fn ids(view: &WorldView) -> BTreeSet<i64> {
 
 #[tokio::test]
 async fn a_new_player_gets_an_island_on_the_map_and_keeps_it() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let mut homes = Vec::new();
     for name in ["alice", "bob", "carol"] {
@@ -197,7 +197,7 @@ async fn a_new_player_gets_an_island_on_the_map_and_keeps_it() {
 
 #[tokio::test]
 async fn a_player_from_before_the_map_is_placed_at_the_next_load() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (id, client) = player(&app, &admin, "alice", 0).await;
     sqlx::query("DELETE FROM world_objects")
@@ -218,7 +218,7 @@ async fn a_player_from_before_the_map_is_placed_at_the_next_load() {
 
 #[tokio::test]
 async fn a_full_world_refuses_a_new_island_cleanly() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     sqlx::query(
         "INSERT INTO world_objects (kind, x, y, level)
@@ -239,9 +239,9 @@ async fn a_full_world_refuses_a_new_island_cleanly() {
 
 #[tokio::test]
 async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
-    let mut config = GameConfig::default();
+    let mut config = walking_config();
     config.world.pirate_camps = 40;
     for node in &mut config.world.nodes {
         node.count = 6;
@@ -294,7 +294,7 @@ async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
 /// they are sent exactly the objects inside their sight and none outside it.
 #[tokio::test]
 async fn a_player_is_never_sent_anything_outside_their_sight() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     assert_eq!(populate(&app.state).await.unwrap(), 2160);
 
@@ -382,7 +382,7 @@ async fn a_player_is_never_sent_anything_outside_their_sight() {
 /// time after it.
 #[tokio::test]
 async fn a_march_sent_before_a_restart_arrives_on_time_after_it() {
-    let mut app = TestApp::spawn().await;
+    let mut app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let config = weak_pirates(&admin).await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
@@ -449,7 +449,7 @@ async fn a_march_sent_before_a_restart_arrives_on_time_after_it() {
 
 #[tokio::test]
 async fn a_server_that_was_down_resolves_what_it_missed_in_order_and_on_its_date() {
-    let mut app = TestApp::spawn().await;
+    let mut app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     weak_pirates(&admin).await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
@@ -474,7 +474,7 @@ async fn a_server_that_was_down_resolves_what_it_missed_in_order_and_on_its_date
 
 #[tokio::test]
 async fn two_loops_running_at_once_resolve_each_march_once() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     weak_pirates(&admin).await;
     let mut players = Vec::new();
@@ -506,7 +506,7 @@ async fn two_loops_running_at_once_resolve_each_march_once() {
 
 #[tokio::test]
 async fn a_march_needs_a_slot_a_target_in_sight_and_the_right_mission() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let (_, bob) = player(&app, &admin, "bob", 0).await;
@@ -567,7 +567,7 @@ async fn a_march_needs_a_slot_a_target_in_sight_and_the_right_mission() {
 
 #[tokio::test]
 async fn a_march_that_loses_everyone_ends_where_it_fought() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let home = alice.world_view().await.unwrap().home;
@@ -597,7 +597,7 @@ async fn a_march_that_loses_everyone_ends_where_it_fought() {
 
 #[tokio::test]
 async fn a_recalled_march_turns_around_where_it_is() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let (_, bob) = player(&app, &admin, "bob", 1).await;
@@ -643,7 +643,7 @@ async fn a_recalled_march_turns_around_where_it_is() {
 
 #[tokio::test]
 async fn a_march_gathers_until_it_is_full_and_brings_it_home() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let home = alice.world_view().await.unwrap().home;
@@ -692,7 +692,7 @@ async fn a_march_gathers_until_it_is_full_and_brings_it_home() {
 #[tokio::test]
 async fn each_march_step_is_logged_under_the_march_id() {
     let (log, _guard) = capture_log();
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let home = alice.world_view().await.unwrap().home;
@@ -710,7 +710,7 @@ async fn each_march_step_is_logged_under_the_march_id() {
 
 #[tokio::test]
 async fn an_admin_sees_the_marches_on_the_map_and_the_steps_resolved() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let home = alice.world_view().await.unwrap().home;
@@ -727,7 +727,7 @@ async fn an_admin_sees_the_marches_on_the_map_and_the_steps_resolved() {
 
 #[tokio::test]
 async fn a_recalled_gatherer_brings_what_it_had() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let home = alice.world_view().await.unwrap().home;
@@ -755,7 +755,7 @@ async fn a_recalled_gatherer_brings_what_it_had() {
 
 #[tokio::test]
 async fn a_node_is_gone_once_emptied_and_holds_one_march_at_a_time() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let (bob_id, bob) = player(&app, &admin, "bob", 1).await;
@@ -812,7 +812,7 @@ async fn a_node_is_gone_once_emptied_and_holds_one_march_at_a_time() {
 
 #[tokio::test]
 async fn a_march_whose_units_are_gone_ends_instead_of_stopping_the_loop() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (id, alice) = player(&app, &admin, "alice", 1).await;
     let home = alice.world_view().await.unwrap().home;
@@ -823,7 +823,7 @@ async fn a_march_whose_units_are_gone_ends_instead_of_stopping_the_loop() {
     let march_id = alice.world_view().await.unwrap().marches[0].id;
 
     // The island is replaced, as an older build's would be: no unit is away.
-    let fresh = serde_json::to_value(PlayerState::new(&GameConfig::default())).unwrap();
+    let fresh = serde_json::to_value(PlayerState::new(&walking_config())).unwrap();
     sqlx::query("UPDATE players SET state = $1 WHERE user_id = $2")
         .bind(fresh)
         .bind(id)
@@ -907,7 +907,7 @@ async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
     use neowar_net::Push;
     use neowar_shared::protocol::Event;
 
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     weak_pirates(&admin).await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
@@ -955,7 +955,7 @@ async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
     // A new config is everybody's business.
     let request = SaveConfigRequest {
         base_version: 2,
-        config: GameConfig::default(),
+        config: walking_config(),
     };
     admin.save_config(&request).await.unwrap();
     for events in &mut sockets {
@@ -965,7 +965,7 @@ async fn an_event_reaches_the_players_who_can_see_it_and_nobody_else() {
 
 #[tokio::test]
 async fn a_push_connection_ends_with_its_session_and_needs_one_to_start() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (alice_id, alice) = player(&app, &admin, "alice", 0).await;
     let (_, bob) = player(&app, &admin, "bob", 0).await;
@@ -1016,7 +1016,7 @@ async fn a_client_that_reconnects_after_a_restart_gets_the_events_from_then_on()
     use neowar_net::Push;
     use neowar_shared::protocol::Event;
 
-    let mut app = TestApp::spawn().await;
+    let mut app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 0).await;
     let mut first = connected(&app, &[&alice]).await.remove(0);
@@ -1031,7 +1031,7 @@ async fn a_client_that_reconnects_after_a_restart_gets_the_events_from_then_on()
     // What happens while she is not connected is not kept for her...
     let mut request = SaveConfigRequest {
         base_version: 1,
-        config: GameConfig::default(),
+        config: walking_config(),
     };
     admin.save_config(&request).await.unwrap();
     let mut again = connected(&app, &[&alice]).await.remove(0);

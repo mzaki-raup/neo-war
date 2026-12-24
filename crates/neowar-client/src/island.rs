@@ -32,6 +32,7 @@ impl Plugin for IslandPlugin {
                 move_camera,
                 pointer,
                 redraw,
+                count_down,
                 walk,
                 glide,
                 draw_grid,
@@ -344,6 +345,21 @@ fn receive(mut island: ResMut<Island>) {
     }
 }
 
+/// The countdown on a beaten camp, and when it runs out.
+#[derive(Component)]
+struct CampReturn(DateTime<Utc>);
+
+/// Every frame: keeps the countdowns on beaten camps running.
+fn count_down(island: Res<Island>, mut labels: Query<(&CampReturn, &mut Text2d)>) {
+    let now = island.now();
+    for (camp, mut label) in &mut labels {
+        let left = countdown(camp.0, now);
+        if label.0 != left {
+            label.0 = left;
+        }
+    }
+}
+
 /// Every frame: slides a dropped unit onto its tile, then shows what the
 /// server made of the move or the merge.
 fn glide(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transform)>) {
@@ -512,7 +528,11 @@ fn pointer(
         (_, Some((_, camp))) if camp.respawn_at.is_none() => {
             Some(format!("Bandit camp (Lv {}): click to attack", camp.level))
         }
-        (_, Some(_)) => Some("Defeated camp: the bandits will be back".into()),
+        (_, Some((_, camp))) => Some(format!(
+            "Defeated camp: the bandits are back in {}",
+            camp.respawn_at
+                .map_or(String::new(), |back| countdown(back, island.now()))
+        )),
         _ => None,
     };
 
@@ -709,18 +729,31 @@ fn redraw(
         ));
     }
     for camp in &state.camps {
-        let (color, label) = match camp.respawn_at {
-            None => (Color::srgb(0.7, 0.2, 0.15), camp.level.to_string()),
-            Some(_) => (Color::srgb(0.25, 0.22, 0.22), String::new()),
+        let at = iso::tile_center(camp.x, camp.y, size).extend(depth(camp.x, camp.y));
+        let shape = Vec2::new(40.0, 22.0);
+        match camp.respawn_at {
+            None => commands.spawn((
+                IslandSprite,
+                Sprite::from_color(Color::srgb(0.7, 0.2, 0.15), shape),
+                Transform::from_translation(at),
+                children![(
+                    Text2d::new(camp.level.to_string()),
+                    Transform::from_xyz(0.0, 0.0, 0.5)
+                )],
+            )),
+            // A beaten camp is a faded one that counts down to its return.
+            Some(back) => commands.spawn((
+                IslandSprite,
+                Sprite::from_color(Color::srgba(0.7, 0.2, 0.15, 0.3), shape),
+                Transform::from_translation(at),
+                children![(
+                    Text2d::new(countdown(back, island.now())),
+                    TextFont::from_font_size(13.0),
+                    CampReturn(back),
+                    Transform::from_xyz(0.0, 0.0, 0.5),
+                )],
+            )),
         };
-        commands.spawn((
-            IslandSprite,
-            Sprite::from_color(color, Vec2::new(40.0, 22.0)),
-            Transform::from_translation(
-                iso::tile_center(camp.x, camp.y, size).extend(depth(camp.x, camp.y)),
-            ),
-            children![(Text2d::new(label), Transform::from_xyz(0.0, 0.0, 0.5))],
-        ));
     }
     for building in &state.buildings {
         let span = f32::from(building.size);

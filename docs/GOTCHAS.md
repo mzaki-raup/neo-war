@@ -199,3 +199,12 @@ then the fix.
   or the `.wasm`) and keeps its own copy too. So `web/index.html` reads the
   game file's `Last-Modified` and imports the script as
   `neowar-client.js?v=<that date>`: a new build is a new address.
+
+- **An answer sent before the request body arrived closes the connection.**
+  A handler whose sign-in check fails never reads the body. If the body is
+  still on its way when the answer goes out, the server drops the
+  connection, and the client's next request on it fails ("connection was
+  aborted", os error 10053 on Windows). It depends on timing: one test
+  failed once in CI after months of passing (BUG-0007). `read_body_first`
+  in the server's `lib.rs` takes in the body before anything answers; keep
+  it the outermost thing a request with a body meets.

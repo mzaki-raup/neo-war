@@ -54,7 +54,7 @@ fn veterans(level: u8) -> impl FnOnce(&mut PlayerState) {
 
 /// A config in which new islands have no peace shield.
 async fn no_peace_shield(admin: &Client) -> GameConfig {
-    let mut config = GameConfig::default();
+    let mut config = walking_config();
     config.pvp.peace_shield_hours = 0;
     let request = SaveConfigRequest {
         base_version: 1,
@@ -153,9 +153,9 @@ async fn shield_seen(viewer: &Client, owner: &str) -> Option<chrono::DateTime<ch
 /// the way.
 #[tokio::test]
 async fn two_bots_raid_each_other_through_a_full_cycle() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
-    let config = GameConfig::default();
+    let config = walking_config();
     let start = app.clock.now();
     let hours = Duration::hours;
     let walk = Duration::seconds(300);
@@ -294,7 +294,7 @@ async fn two_bots_raid_each_other_through_a_full_cycle() {
 
 #[tokio::test]
 async fn two_raids_arriving_together_fight_once_and_lose_nothing() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     no_peace_shield(&admin).await;
     // Bob's id lies between the raiders': both lock orders are used.
@@ -342,7 +342,7 @@ async fn two_raids_arriving_together_fight_once_and_lose_nothing() {
 
 #[tokio::test]
 async fn a_raid_needs_another_players_unshielded_island_in_sight() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", |_| {}).await;
     let (bob_id, bob) = player(&app, &admin, "bob", |_| {}).await;
@@ -416,7 +416,7 @@ async fn a_raid_needs_another_players_unshielded_island_in_sight() {
 
 #[tokio::test]
 async fn a_player_raided_while_logged_out_finds_the_report_at_the_next_login() {
-    let app = TestApp::spawn().await;
+    let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     no_peace_shield(&admin).await;
     let (alice_id, alice) = player(&app, &admin, "alice", veterans(5)).await;

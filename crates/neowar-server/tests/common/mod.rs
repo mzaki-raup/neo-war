@@ -13,6 +13,7 @@ use neowar_net::Client;
 use neowar_server::clock::{Clock, TestClock};
 use neowar_server::rate_limit::Network;
 use neowar_server::{AppState, MIGRATOR, auth, serve, settings};
+use neowar_shared::config::GameConfig;
 use neowar_shared::protocol::{CreateUserRequest, Role, UserInfo};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgPool};
@@ -40,8 +41,30 @@ pub fn start_time() -> DateTime<Utc> {
     "2026-01-01T00:00:00Z".parse().unwrap()
 }
 
+/// The default config with marches at one cell a minute for the army, the
+/// speed the timings in the world and raid tests are written for. The
+/// default speed is a number a designer tunes; these tests are about what
+/// a march does, not how fast the default is.
+pub fn walking_config() -> GameConfig {
+    let mut config = GameConfig::default();
+    config.world.march_speed.army = 60.0;
+    config.world.march_speed.navy = 90.0;
+    config.world.march_speed.air = 180.0;
+    config
+}
+
 impl TestApp {
     pub async fn spawn() -> Self {
+        Self::spawn_with(None).await
+    }
+
+    /// A server whose marches move at the speed the world and raid tests
+    /// were timed for (see `walking_config`).
+    pub async fn spawn_walking() -> Self {
+        Self::spawn_with(Some(walking_config())).await
+    }
+
+    async fn spawn_with(config: Option<GameConfig>) -> Self {
         dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../../infra/.env")).ok();
         let admin_options = settings::database().unwrap();
         let db_name = format!("neowar_test_{}", uuid::Uuid::new_v4().simple());
@@ -62,6 +85,17 @@ impl TestApp {
         auth::bootstrap_admin(&db, clock.now(), ADMIN, ADMIN_PRESET_PASSWORD)
             .await
             .unwrap();
+
+        if let Some(config) = config {
+            sqlx::query(
+                "INSERT INTO game_configs (version, config, updated_at) VALUES (1, $1, $2)",
+            )
+            .bind(sqlx::types::Json(config))
+            .bind(clock.now())
+            .execute(&db)
+            .await
+            .unwrap();
+        }
 
         let (client, state, server) = start(&db, &clock, None).await;
         Self {

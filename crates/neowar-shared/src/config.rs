@@ -1112,9 +1112,9 @@ impl Default for WorldConfig {
             vision_per_level: 4,
             march_vision: 2,
             march_speed: PerBranch {
-                army: 60.0,
-                navy: 90.0,
-                air: 180.0,
+                army: 600.0,
+                navy: 900.0,
+                air: 1800.0,
             },
             march_slots: vec![1, 1, 2, 2, 3, 3, 3, 4],
             pirate_camps: 1000,

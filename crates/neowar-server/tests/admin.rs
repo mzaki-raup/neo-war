@@ -275,3 +275,61 @@ async fn an_admin_reads_what_the_server_counts_and_a_player_may_not() {
     app.client.health().await.unwrap();
     assert_eq!(admin.metrics().await.unwrap().requests, after.requests + 1);
 }
+
+/// One HTTP answer's status line, read off `stream` up to the end of its body.
+async fn answer(stream: &mut tokio::net::TcpStream) -> String {
+    use tokio::io::AsyncReadExt;
+    let mut seen = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        let text = String::from_utf8_lossy(&seen).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")?
+                        .trim()
+                        .parse()
+                        .ok()
+                })
+                .unwrap_or(0usize);
+            if body.len() >= length {
+                return head.lines().next().unwrap_or_default().to_owned();
+            }
+        }
+        match stream.read(&mut chunk).await {
+            Ok(read) if read > 0 => seen.extend_from_slice(&chunk[..read]),
+            closed => panic!("the server closed the connection: {closed:?}"),
+        }
+    }
+}
+
+/// A refusal must not cost the caller its connection. The server used to
+/// answer 401 before the body had arrived and then close the connection,
+/// so the caller's next request on it failed (BUG-0007).
+#[tokio::test]
+async fn a_request_refused_before_its_body_arrived_leaves_the_connection_usable() {
+    use tokio::io::AsyncWriteExt;
+    let app = TestApp::spawn().await;
+    let address = app
+        .client
+        .base_url()
+        .trim_start_matches("http://")
+        .to_owned();
+    let mut stream = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let body = r#"{"role":"admin"}"#;
+    let head = format!(
+        "PATCH /api/admin/users/1 HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+
+    stream.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    stream.write_all(body.as_bytes()).await.unwrap();
+    assert!(answer(&mut stream).await.contains("401"));
+
+    let next = format!("GET /api/admin/users HTTP/1.1\r\nHost: {address}\r\n\r\n");
+    stream.write_all(next.as_bytes()).await.unwrap();
+    assert!(answer(&mut stream).await.contains("401"));
+}

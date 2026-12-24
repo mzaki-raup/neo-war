@@ -201,7 +201,7 @@ Healing costs a fraction of the unit's training cost and takes time. A wounded u
 
 - A new island has **6 bandit camps**, levels 1 to 6, on fixed tiles.
 - The player picks units for a force and attacks. The fight is instant; there is no march.
-- A defeated camp disappears and **respawns after 30 minutes** at a level based on the player's level.
+- A defeated camp stays on its tile, faded, with a countdown, and **respawns after 30 minutes** at a level based on the player's level.
 - Victory gives player XP and one roll on the loot table for that camp level.
 
 ### Loot
@@ -256,7 +256,7 @@ Heroes are hired at the Command Center for gold and gems, from a list of hero te
 A march sends a force from the player's island to a target cell and back.
 
 - The player needs a free march slot. Slots come from the HQ level.
-- Travel time is distance divided by the speed of the slowest branch in the force.
+- Travel time is distance divided by the speed of the slowest branch in the force. By default the army covers 600 cells an hour, the navy 900 and the air force 1,800: ten cells take the army a minute.
 - Units on a march stay on their tiles, greyed out, and cannot merge, move or defend.
 - A march can be recalled while travelling out; it turns around from where it is. A march that is gathering can be recalled too: it leaves with what it has gathered so far.
 

@@ -161,5 +161,8 @@ Last updated: 2026-12-23
 | The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
 | Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
 | A training queue per building | Completed | CR-0004 · 2026-12-24 · tried in the browser with two Barracks. Not tried by hand: Dock, Hangar, a building above level 1 |
+| A refusal keeps the connection | Completed | BUG-0007 · 2026-12-24 · server test |
+| A defeated camp faded with its countdown | Completed | CR-0006 · 2026-12-24 · seen counting down in the browser |
+| Faster marches | In-Progress | CR-0007 · 2026-12-24 · 6.3 cells in 38 s on a new server. Open: the live server's stored config still has the old speeds |
 | Wounded units keep their tiles | Completed | CR-0005 · 2026-12-24 · tried in the browser: stay, cannot be dragged, block the tile, heal in place. Not tried by hand: navy and air |
 | Art pass | Pending | No art yet |

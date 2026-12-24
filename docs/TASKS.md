@@ -102,8 +102,8 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0028
-Bugs : BUG-0007
-Change Request : CR-0006
+Bugs : BUG-0008
+Change Request : CR-0008
 ```
 
 ---
@@ -492,6 +492,33 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: browser client on a throwaway database — four Grunts wounded in a lost fight stayed on their tiles in dark red ("1+"), and kept them when the HQ grew the island; dragging one did nothing; a unit dropped on one was refused ("That tile is occupied."); one healed and stood green on its own tile
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Asked for by the owner on 2026-12-24 (ADR-039). A unit wounded before this has no tile and still joins the reserve when healed. Healing is still started from the Wounded list, not by clicking the unit. Not tried by hand: wounded navy or air units, the desktop build.
+
+### CR-0006 · A defeated camp is shown faded with its countdown
+- **State:** Completed · **Spec:** docs/DESIGN.md §8 · **Milestone:** M8
+- [x] Client: a beaten camp is drawn as a faded camp with the time until it is back, counting down; pointing at it says the same
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 202 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — a beaten camp stood faded on its tile showing 29:10, then 29:04 six seconds later
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-24, after asking what the dark square left by a beaten camp was. Client only; no rule changed. Not tried by hand: the text when pointing at the camp, the camp coming back at zero, the desktop build.
+
+### CR-0007 · Marches on the world map are ten times faster
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8
+- [x] Config: default `world.march_speed` is 600 / 900 / 1,800 cells an hour for army / navy / air (was 60 / 90 / 180)
+- [x] Test (shared): the march-speed tests expect the new defaults (600, 900, and 990 and 720 with bonuses)
+- [x] Test (server): the world and raid tests keep one cell a minute through `TestApp::spawn_walking` and `walking_config`, the speed their timings were written for
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 202 tests, 2026-12-24
+- [x] App: a throwaway server — a new server's config held 600 / 900 / 1,800, and a march of 6.3 cells was due in 38 s (6 min 20 s before); sent through the API, not seen moving on the map
+- [ ] The live server: its stored config still holds the old speeds until `world.march_speed` is saved in the admin client
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-24: "Reduce the time duration unit march in the world, its too long." No figure was given; ten times is mine and interim (ADR-040). A default only reaches a new server: a config already stored keeps its own numbers.
+
+### BUG-0007 · A refused request could cost the caller its connection
+- **State:** Completed · **Milestone:** M8
+- [x] Test (server): `a_request_refused_before_its_body_arrived_leaves_the_connection_usable` — failed with the same error as CI (os error 10053) before the fix
+- [x] The server takes in the whole body (2 MB at most) before anything answers (`read_body_first` in `lib.rs`)
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 203 tests, 2026-12-24
+- [x] Docs: CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Found by Forgejo run 25 (`3bc20d1`): `players_and_anonymous_callers_are_refused_on_every_admin_route` got a transport error where it expected 401. A handler refuses a caller who is not signed in, or not an admin, before it reads the body; when the answer went out before the body had arrived, the server closed the connection, and the next request the client sent on it failed. It depends on timing, so it had passed in every run before; the runner was busy that time. No screen to try: the test is the check.
 
 ### BUG-0006 · An empty page after a new build is deployed
 - **State:** In-Progress · **Milestone:** M8

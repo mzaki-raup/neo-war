@@ -3108,11 +3108,11 @@ mod tests {
         state.units[1].branch = Branch::Navy;
         state.units[1].level = 4;
         start_march(&mut state, &config, 1, &picked, None).unwrap();
-        assert_eq!(march_speed(&state, &config, 1), Some(60.0));
+        assert_eq!(march_speed(&state, &config, 1), Some(600.0));
         assert_eq!(march_carry(&state, &config, 1), 6 * 200);
 
         state.units[2].march = None;
-        assert_eq!(march_speed(&state, &config, 1), Some(90.0));
+        assert_eq!(march_speed(&state, &config, 1), Some(900.0));
         assert_eq!(fight_pirates(&mut state, &config, 1, 99, 1), None);
     }
 
@@ -3426,12 +3426,12 @@ mod tests {
         start_march(&mut state, &config, 1, &navy, Some("admiral")).unwrap();
         start_march(&mut state, &config, 2, &army, None).unwrap();
         // The admiral adds 10% to the navy's 90.
-        assert!((march_speed(&state, &config, 1).unwrap() - 99.0).abs() < 1e-9);
-        assert_eq!(march_speed(&state, &config, 2), Some(60.0));
+        assert!((march_speed(&state, &config, 1).unwrap() - 990.0).abs() < 1e-9);
+        assert_eq!(march_speed(&state, &config, 2), Some(600.0));
         state.tech.insert("army_march".into(), 4);
-        assert!((march_speed(&state, &config, 2).unwrap() - 72.0).abs() < 1e-9);
+        assert!((march_speed(&state, &config, 2).unwrap() - 720.0).abs() < 1e-9);
         // A hero of another branch does not hurry the army.
-        assert!((march_speed(&state, &config, 1).unwrap() - 99.0).abs() < 1e-9);
+        assert!((march_speed(&state, &config, 1).unwrap() - 990.0).abs() < 1e-9);
     }
 
     #[test]

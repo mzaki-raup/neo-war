@@ -662,3 +662,20 @@ can be wounded at once; those beyond die and free their tiles.
 many wounded has less space until they heal. The reserve now only takes a
 trained unit that found no free tile, and the wounded of an island stored
 before this.
+
+## ADR-040 · Marches ten times faster (interim)
+
+**Status:** Implemented M8 · interim · the owner's request on 2026-12-24
+
+**Context.** The army crossed one cell of the world map a minute, so a
+target fifteen cells away was half an hour there and back. The owner found
+that too long and gave no figure.
+
+**Decision.** The default `world.march_speed` is ten times what it was:
+600, 900 and 1,800 cells an hour for army, navy and air. Fifteen cells
+take the army a minute and a half. The ratios between branches, and the
+bonuses of heroes and research, are unchanged.
+
+**Consequences.** Raids arrive quickly, so there is less time to react to
+one; M8's balance pass should look at it. A server that already stored a
+config keeps its speeds until an admin saves the new ones.

@@ -161,7 +161,7 @@ Last updated: 2026-12-23
 | The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
 | Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
 | A training queue per building | Completed | CR-0004 · 2026-12-24 · tried in the browser with two Barracks. Not tried by hand: Dock, Hangar, a building above level 1 |
-| Desktop releases that update themselves | Completed | FEAT-0027 · 2026-12-25 · updated by hand from a stand-in forge on this machine, wrong checksum refused. `v0.1.0` published by both forges' workflows, downloads match their checksums; `v0.1.1` to `v0.1.6` likewise. On 2026-12-25 the released 0.1.5 from GitHub updated itself to 0.1.6 (the file then matched GitHub's 0.1.6 checksum, no `.old` left) and signed in to a throwaway server. The `v0.1.2` release from each forge updated itself to `v0.1.3` in the game, 2026-12-25. **Not done:** signing in with a released game |
+| Desktop releases that update themselves | Completed | FEAT-0027 · 2026-12-25 · updated by hand from a stand-in forge on this machine, wrong checksum refused. `v0.1.0` published by both forges' workflows, downloads match their checksums; `v0.1.1` to `v0.1.6` likewise. On 2026-12-25 the released 0.1.5 from GitHub updated itself to 0.1.6 (the file then matched GitHub's 0.1.6 checksum, no `.old` left) and signed in to a throwaway server. On 2026-12-26 the released 0.1.5 from Forgejo did the same: its Settings named `https://git.zacx.net/owner/neo-war`, it restarted as 0.1.6, and the file matched Forgejo's 0.1.6 checksum. The `v0.1.2` release from each forge updated itself to `v0.1.3` in the game, 2026-12-25. **Not done:** signing in with a released game |
 | Building takes no time | Completed | CR-0008 · 2026-12-24 · tried in the browser: HQ built and upgraded at once. Not tried by hand: upgrade to the limit |
 | Research and training sections | Completed | CR-0009 · 2026-12-24 · seen in the browser |
 | A map click closes windows | Completed | CR-0010 · 2026-12-24 · research and building windows tried. Not tried by hand: attack, battle, Reports, the world map |
@@ -184,7 +184,7 @@ Last updated: 2026-12-23
 | Dragging the ground moves the view | Completed | CR-0022 · 2026-12-25 · seen on the desktop, island and world map. Not tried with a finger |
 | Level and resources along the top | Completed | CR-0023 · 2026-12-25 · seen on the desktop. Not seen wrapping on a narrow screen |
 | Icons on the rail | Completed | CR-0029 · 2026-12-25 · seen on the desktop. Not seen in the browser |
-| Toasts at the bottom right | Completed | CR-0027 · 2026-12-25 · rising, stacking and the place seen in the browser. **Not seen:** the leaving to the right, a warning toast, the desktop |
+| Toasts at the bottom right | Completed | CR-0027 · 2026-12-25 · rising, stacking and the place seen in the browser. Three at once seen on the desktop on 2026-12-26; the cap of five, the leaving and a warning are tests. **Not seen by eye:** the leaving to the right, a warning toast |
 | A click on the ground closes Status | Completed | CR-0028 · 2026-12-25 · seen on the island in the browser. Not seen on the world map or the desktop |
 | Top boxes wrap | Completed | BUG-0012 · 2026-12-25 · seen in the browser |
 | Rail and status strip (the strip replaced by toasts, CR-0027) | Completed | CR-0024 · 2026-12-25 · rail, hover, click and "Research completed" seen on the desktop. **Not seen:** the strip's lines for training, battles, marches and refusals |

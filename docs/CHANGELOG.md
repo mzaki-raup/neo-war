@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Tests: the toast stack is drawn with no window to check its cap of five, a toast leaving to the right and a warning staying while it is true (CR-0027)
 - Added: icons on the rail: a house for Status, a microscope for Research, an envelope for Reports (CR-0029)
 - Fixed: the M5 bot test no longer fails by chance; the bot checks a fight under many seeds before taking it (BUG-0013)
 

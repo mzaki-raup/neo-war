@@ -153,6 +153,60 @@ impl Toasts {
 mod tests {
     use super::*;
 
+    /// Draws one frame of the stack, with no window.
+    fn frame(toasts: &mut Toasts, warnings: &[&str], now: f64) {
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput::default());
+        toasts.show(&ctx, egui::pos2(800.0, 600.0), warnings, now);
+        // The font texture it asks for has no screen to go to.
+        ctx.end_pass().textures_delta.clear();
+    }
+
+    fn staying(toasts: &Toasts) -> Vec<&str> {
+        let staying = toasts.list.iter().filter(|toast| !toast.leaving);
+        staying.map(|toast| toast.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_sixth_toast_sends_the_oldest_away() {
+        let mut toasts = Toasts::default();
+        for number in 1..=6 {
+            toasts.push(number.to_string(), 0.0);
+        }
+        frame(&mut toasts, &[], 0.0);
+        assert_eq!(staying(&toasts), ["2", "3", "4", "5", "6"]);
+    }
+
+    #[test]
+    fn a_toast_leaves_to_the_right_when_its_time_is_up() {
+        let mut toasts = Toasts::default();
+        toasts.push("Battle won".to_owned(), 0.0);
+        frame(&mut toasts, &[], SHOWN_SECONDS - 0.1);
+        assert_eq!(staying(&toasts), ["Battle won"]);
+        let mut now = SHOWN_SECONDS + 0.1;
+        frame(&mut toasts, &[], now);
+        assert!(staying(&toasts).is_empty());
+        let mut furthest: f32 = 0.0;
+        while let Some(toast) = toasts.list.first() {
+            furthest = furthest.max(toast.right.at);
+            assert!(now < 20.0, "it never left");
+            now += 1.0 / 60.0;
+            frame(&mut toasts, &[], now);
+        }
+        assert!(furthest > EXIT / 2.0, "it went {furthest} to the right");
+    }
+
+    #[test]
+    fn a_warning_stays_while_it_is_true_and_leaves_after() {
+        let mut toasts = Toasts::default();
+        let trouble = ["No connection"];
+        frame(&mut toasts, &trouble, 0.0);
+        frame(&mut toasts, &trouble, 100.0);
+        assert_eq!(staying(&toasts), trouble);
+        frame(&mut toasts, &[], 100.1);
+        assert!(staying(&toasts).is_empty());
+    }
+
     #[test]
     fn a_spring_overshoots_and_then_rests_on_its_target() {
         let mut spring = Spring::default();

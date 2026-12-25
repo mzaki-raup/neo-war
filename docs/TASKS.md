@@ -576,7 +576,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — the button shown to an admin; both accounts listed; a player's amounts loaded into the form; "Set these amounts" sent and answered 200; the settings loaded and saved as version 2
 - [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — the button between Sign out and Settings, the window, both tabs
-- [ ] App: the button absent for a player
+- [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
@@ -594,7 +594,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — the panel open after signing in, gone after a click on empty ground
 - [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — a click on the island closed the panel
-- [ ] App: the same on the world map
+- [x] App: the same on the world map — the desktop, 2026-12-26: Status opened on the map, a click on the sea closed it
 - **Notes:** The owner on 2026-12-25: "why when right anywhere on the screen, the status dialog not close?", then "yes, do it". It still starts open after signing in. A right click only moves the view and closes nothing, as before.
 
 ### CR-0027 · Notices as toasts at the bottom right, moved by springs
@@ -605,7 +605,9 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — "Battle lost" as a toast at the bottom right above the bar; at the bottom left, before the move, one toast rising and settling and two stacked with the newer on top
 - [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — "Battle won" at the bottom right of the window, gone after about six seconds
-- [ ] App: the leaving to the right (under half a second, missed by every screenshot, in the browser and on the desktop); a warning toast; five at once
+- [x] App: three at once, the newest on top — the desktop, 2026-12-26
+- [x] Tests: a sixth toast sends the oldest away; a toast leaves to the right when its time is up; a warning stays while it is true and leaves after — three tests that draw the stack with no window, 2026-12-26 (231 tests in the gate)
+- [ ] App: the leaving to the right, a warning toast and five at once seen by eye. The leaving is under half a second and no screenshot caught it; a refused command could not be provoked by hand (the buttons that would be refused are disabled), and "No connection to the server" is a line in the Status panel, not a toast
 - **Notes:** The owner on 2026-12-25: "Make the notification as a toast notification on the left bottom, appear from bottom and disappear to the right. use spring for easing in and out.it can be multiple toast that line up from bottom to top, where top is the latest", then "sorry, make the toast on the right bottom". My choices, open to change: six seconds, five at most, a small step back before leaving.
 
 ### CR-0026 · Sign out in the status bar, on the desktop and in the browser

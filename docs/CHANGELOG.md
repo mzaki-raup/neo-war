@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Changed: the research status reads "Done" and "Level 1 of 10" (CR-0021)
+- Changed: the desktop client has a status bar along the bottom with the version, a larger Settings button with an icon, and the update notice; the update form in Settings has its own background and larger text and buttons (CR-0020)
+- Changed: the sign-in panel is larger: wider, with bigger text, fields and buttons (CR-0019)
+- Checked: the released 0.1.2 game updates itself to 0.1.3 from Settings, from Forgejo and from GitHub (FEAT-0027)
 - Fixed: every island has at least two gold, two food and two oil fields in sight; before, about three islands in ten saw none of a given kind (BUG-0011)
 - Changed: when the server starts, every gold, food and oil field is full and every beaten bandit camp is back (CR-0018)
 

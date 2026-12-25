@@ -268,20 +268,62 @@ impl Plugin for UpdatePlugin {
     }
 }
 
-/// The Settings button in the corner and the window it opens.
+/// How tall the status bar along the bottom of the screen is.
+pub const BAR_HEIGHT: f32 = 40.0;
+
+/// The status bar along the bottom of the screen: the version on the left,
+/// what is known about updates and the Settings button on the right.
+fn status_bar(ctx: &egui::Context, updater: &mut Updater) {
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::new("status_bar"))
+        .fixed_pos(egui::pos2(screen.left(), screen.bottom() - BAR_HEIGHT))
+        .show(ctx, |ui| {
+            let frame = egui::Frame::new()
+                .fill(ui.visuals().panel_fill)
+                .stroke(ui.visuals().window_stroke)
+                .inner_margin(egui::Margin::symmetric(10, 0));
+            frame.show(ui, |ui| {
+                ui.set_width(screen.width() - 20.0);
+                ui.set_height(BAR_HEIGHT);
+                ui.horizontal_centered(|ui| {
+                    ui.label(format!("Neo War {}", version::CURRENT));
+                    let right = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(right, |ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
+                        let label = egui::RichText::new("⚙ Settings").size(16.0);
+                        let settings = egui::Button::new(label).selected(updater.open);
+                        if ui.add(settings).clicked() {
+                            updater.open = !updater.open;
+                        }
+                        match &updater.state {
+                            State::Available(release) => {
+                                let text = format!("⬇ Update to {}", release.version);
+                                let text = egui::RichText::new(text).size(16.0).strong();
+                                if ui.button(text).clicked() {
+                                    updater.open = true;
+                                }
+                            }
+                            State::Installing(version) => {
+                                ui.label(format!("Downloading version {version}…"));
+                                ui.spinner();
+                            }
+                            State::Failed(_) => {
+                                ui.colored_label(ui.visuals().warn_fg_color, "Update failed");
+                            }
+                            State::Checking | State::UpToDate => {}
+                        }
+                    });
+                });
+            });
+        });
+}
+
+/// The status bar and the Settings window its button opens.
 fn settings_ui(mut contexts: EguiContexts, mut updater: ResMut<Updater>) -> Result {
     let updater = &mut *updater;
     updater.receive();
     let ctx = contexts.ctx_mut()?;
-    egui::Area::new(egui::Id::new("settings_button"))
-        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-8.0, -8.0))
-        .show(ctx, |ui| {
-            let label = match &updater.state {
-                State::Available(release) => format!("Settings · update {}", release.version),
-                _ => "Settings".to_owned(),
-            };
-            ui.toggle_value(&mut updater.open, label);
-        });
+    status_bar(ctx, updater);
     if !updater.open {
         return Ok(());
     }
@@ -293,38 +335,52 @@ fn settings_ui(mut contexts: EguiContexts, mut updater: ResMut<Updater>) -> Resu
         .resizable(false)
         .open(&mut open)
         .show(ctx, |ui| {
+            // A quarter larger than the rest of the game's text.
+            for font in ui.style_mut().text_styles.values_mut() {
+                font.size *= 1.25;
+            }
+            ui.spacing_mut().button_padding = egui::vec2(12.0, 6.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(format!("Neo War {}", version::CURRENT));
             ui.label(format!("Updates come from {}", release_repo()));
-            ui.separator();
-            match &updater.state {
-                State::Checking => {
-                    ui.label("Looking for a newer version…");
-                }
-                State::UpToDate => {
-                    ui.label("This is the newest version.");
-                }
-                State::Available(release) => {
-                    ui.label(format!("Version {} is available.", release.version));
-                    let label = format!("Update to {} and restart", release.version);
-                    if ui.button(label).clicked() {
-                        wanted = Some(release.clone());
+            // The update form stands apart on its own background.
+            let form = egui::Frame::new()
+                .fill(egui::Color32::from_rgb(30, 44, 62))
+                .stroke(ui.visuals().window_stroke)
+                .corner_radius(6)
+                .inner_margin(egui::Margin::same(10));
+            form.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                match &updater.state {
+                    State::Checking => {
+                        ui.label("Looking for a newer version…");
+                    }
+                    State::UpToDate => {
+                        ui.label("This is the newest version.");
+                    }
+                    State::Available(release) => {
+                        ui.label(format!("Version {} is available.", release.version));
+                        let label = format!("Update to {} and restart", release.version);
+                        if ui.button(label).clicked() {
+                            wanted = Some(release.clone());
+                        }
+                    }
+                    State::Installing(version) => {
+                        ui.label(format!("Downloading version {version}…"));
+                        ui.spinner();
+                    }
+                    State::Failed(error) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, error);
                     }
                 }
-                State::Installing(version) => {
-                    ui.label(format!("Downloading version {version}…"));
-                    ui.spinner();
+                let busy = matches!(updater.state, State::Checking | State::Installing(_));
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Check for updates"))
+                    .clicked()
+                {
+                    check = true;
                 }
-                State::Failed(error) => {
-                    ui.colored_label(ui.visuals().warn_fg_color, error);
-                }
-            }
-            let busy = matches!(updater.state, State::Checking | State::Installing(_));
-            if ui
-                .add_enabled(!busy, egui::Button::new("Check for updates"))
-                .clicked()
-            {
-                check = true;
-            }
+            });
         });
     updater.open = open;
     if check {

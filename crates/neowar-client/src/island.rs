@@ -1467,7 +1467,10 @@ impl Island {
         let mut open = true;
         let mut command = None;
         egui::Window::new("Research")
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -8.0))
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                egui::vec2(0.0, -crate::ABOVE_BAR),
+            )
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
@@ -1499,9 +1502,9 @@ impl Island {
                                 ui.label(&node.name);
                                 ui.label(tech_effect(node));
                                 ui.label(match node.max_level() {
-                                    1 if level == 1 => "done".to_owned(),
+                                    1 if level == 1 => "Done".to_owned(),
                                     1 => String::new(),
-                                    max => format!("level {level} of {max}"),
+                                    max => format!("Level {level} of {max}"),
                                 });
                                 if refusal == Some(RuleError::MaxLevel) {
                                     ui.label("");

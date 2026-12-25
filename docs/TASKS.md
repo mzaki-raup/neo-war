@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0029
 Bugs : BUG-0012
-Change Request : CR-0019
+Change Request : CR-0022
 ```
 
 ---
@@ -539,6 +539,33 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25, after BUG-0010 was live: "Still no oil resource in world map." BUG-0010 fixed a real fault but not this one. The live server was not looked at; the cause is the arithmetic above. The map ends up with more fields than the configured counts, by up to six for an island.
 
+### CR-0021 · Title case in the research status
+- **State:** Completed · **Milestone:** M8
+- [x] Client: the status column of the Research window reads "Done" and "Level 1 of 10"
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [ ] App: seen in the Research window
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "Please use title case in research status such as Done, Level 1 of 10, etc". Two words of text changed; the window was not opened afterwards (it needs a server and an island with a Research Center). The price on the button ("…, 2 tech crate(s), 5:00") was left as it is.
+
+### CR-0020 · A status bar with the Settings button and the update notice
+- **State:** Completed · **Milestone:** M8
+- [x] Client (desktop): a bar 40 high along the bottom of the screen: the version on the left; on the right a larger "⚙ Settings" button and, when there is one, "⬇ Update to X" (opens Settings), the download in progress, or "Update failed"
+- [x] Client: the dock, the Research, Reports and World map windows sit above the bar (`ABOVE_BAR`); the browser build has no bar and keeps its places
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] Client (desktop): in the Settings window the text and buttons are a quarter larger and the update form stands on its own blue background
+- [x] App: the desktop client, 2026-12-25 — the bar with the version and the Settings button seen on the sign-in screen; the Settings window opened from it, with the update form on its background ("This is the newest version")
+- [ ] App: the update notice in the bar, and the dock above the bar on the island
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "make settings button with icon, and make it slight bigger also. Add the settings button and update in a bar like status bar", then "form in settings update also make it in different background color and slightly bigger button and label". The open box: a build from this tree is the newest version, so it shows no notice; it is first seen when a 0.1.4 client meets a newer release. The island screen was not opened (it needs a server). The bar covers the bottom 40 points of the island and the map.
+
+### CR-0019 · A larger sign-in panel
+- **State:** Completed · **Milestone:** M8
+- [x] Client: on the sign-in and change-password screens the panel is 460 wide and its title, labels, fields and buttons are half as large again (`larger`); the pane beside the island is unchanged
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] App: the desktop client, 2026-12-25 — the sign-in panel seen at the new size
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "Make the login panel slightly bigger, bigger label, input box, password box, button, etc". Not looked at: the change-password screen, the browser build (it has the "Stay signed in" box and no Server field), a narrow phone screen (460 wide is more than a phone's 375).
+
 ### CR-0018 · A restart refreshes the map and the bandit camps
 - **State:** Completed · **Spec:** docs/DESIGN.md §10 · **Milestone:** M8
 - [x] Server: at its start, before the first pass, every gold, food and oil field nobody is gathering from is filled, and every beaten bandit camp on every island is back (`world::refresh_at_start`); a failure is logged and the server starts all the same
@@ -721,7 +748,7 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** Asked for by the owner on 2026-12-24 for "barrack, dock and airfield, mint"; asked which, the owner chose Barracks, Dock, Hangar and Mint, and one order for many levels (ADR-037). The levels all arrive together at the end. Tried in the browser with the HQ at level 4 and short building times: the button read "Upgrade to level 4" with the summed price and time, took 2,800 gold at once, and the Mint stood at level 4 when the time was up. The Build list said "to level 2" meanwhile; corrected after the try and not seen again. Not tried by hand: a Barracks, Dock or Hangar.
 
 ### FEAT-0027 · Desktop releases that update themselves
-- **State:** In-Progress · **Milestone:** after M8 · **Source:** the owner, 2026-12-24 · **Decision:** ADR-042
+- **State:** Completed · **Milestone:** after M8 · **Source:** the owner, 2026-12-24 · **Decision:** ADR-042
 - [x] Read how the sibling projects do it first (`hyper-stack`, `omni-toaster`, `flex-taskbar`): how a release is built and published on each forge, and how the app finds, downloads and applies an update
 - [x] Settle before building: what the server does with a client older than it expects — the owner, 2026-12-25: refuse it and say update; also a release by version tag, and a check at start that installs only on a click
 - [x] Shared and server: clients name their version; one older than `MIN_CLIENT` gets HTTP 426 `client_too_old` — server test
@@ -731,7 +758,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 209 tests, 2026-12-25
 - [x] App: desktop release build against a stand-in forge on this machine — the Settings button read "update 0.2.0" at start; with a wrong published checksum "Update" said the download does not match and the game's file was unchanged; with the right one the file was replaced by the download (same SHA-256), the new one started and the old one was removed — 2026-12-25
 - [x] CI builds the desktop client as a release and publishes it on GitHub and on Forgejo — tag `v0.1.0` on `9a5752a`, 2026-12-25: Forgejo run 30 and GitHub's Release run both passed and published `neowar-client-windows-x64.exe` (71 MB) with `SHA256SUMS.txt`; each download matched its published checksum, and each file holds its own forge's address and `https://neowar.zacx.net`. `v0.1.1` (`2c70b73`) followed the same day the same way, so an update from 0.1.0 to 0.1.1 can now be tried from each forge. `v0.1.2` (`d3ffb3b`, 2026-12-25) the same way: Forgejo run 38 and GitHub's Release run passed, and each download matched its published checksum; it carries the side pane's scroll bar (BUG-0009) and the merge of every pair (CR-0016). `v0.1.3` (2026-12-25) carries the guest sandbox (FEAT-0009), the field fix (BUG-0010) and the hints at the pointer (CR-0017)
-- [ ] App: update an older real release to a newer one, once from each forge
+- [x] App: update an older real release to a newer one, once from each forge — 2026-12-25, on this Windows machine: the `v0.1.2` download from each forge showed "Settings · update 0.1.3", named its own forge as the source, downloaded, restarted itself as 0.1.3 ("This is the newest version"), left no `.old` file, and its file matched that forge's published 0.1.3 checksum
 - [x] Docs: ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The two open boxes need two tags pushed by the owner (a first release, then a higher version). Not tried by hand: the `client_too_old` answer in the client (it shows the server's message like any refusal), a release talking to the live server over HTTPS, a virus scanner holding the new file, the Settings window on anything but Windows. The game is 71 MB, under the 100 MB the proxy in front of git.zacx.net lets through; the script stops at 95. The browser client needs none of this: it is always the server's build.
 

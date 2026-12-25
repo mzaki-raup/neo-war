@@ -161,7 +161,7 @@ Last updated: 2026-12-23
 | The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
 | Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
 | A training queue per building | Completed | CR-0004 · 2026-12-24 · tried in the browser with two Barracks. Not tried by hand: Dock, Hangar, a building above level 1 |
-| Desktop releases that update themselves | In-Progress | FEAT-0027 · 2026-12-25 · updated by hand from a stand-in forge on this machine, wrong checksum refused. `v0.1.0` published by both forges' workflows, downloads match their checksums; `v0.1.1`, `v0.1.2` and `v0.1.3` likewise. **Not done:** the released game was not started; no update from one real release to a newer one |
+| Desktop releases that update themselves | Completed | FEAT-0027 · 2026-12-25 · updated by hand from a stand-in forge on this machine, wrong checksum refused. `v0.1.0` published by both forges' workflows, downloads match their checksums; `v0.1.1`, `v0.1.2` and `v0.1.3` likewise. The `v0.1.2` release from each forge updated itself to `v0.1.3` in the game, 2026-12-25. **Not done:** signing in with a released game |
 | Building takes no time | Completed | CR-0008 · 2026-12-24 · tried in the browser: HQ built and upgraded at once. Not tried by hand: upgrade to the limit |
 | Research and training sections | Completed | CR-0009 · 2026-12-24 · seen in the browser |
 | A map click closes windows | Completed | CR-0010 · 2026-12-24 · research and building windows tried. Not tried by hand: attack, battle, Reports, the world map |
@@ -177,6 +177,9 @@ Last updated: 2026-12-23
 | One merge merges every pair | Completed | CR-0016 · 2026-12-25 · rule and server tests; sixteen Grunts to eight Riflemen in the browser. Not tried by hand: an odd number, desktop, touch |
 | Fields fill up again | Completed | FEAT-0028 · 2026-12-25 · server test. Not seen on a running map |
 | Oil level with food | In-Progress | CR-0015 · 2026-12-25 · numbers; M5 bot 3.5–4.1 h in five runs. Open: seen on the live server |
+| Title case in the research status | Completed | CR-0021 · 2026-12-25 · gate only. **Not seen** in the Research window |
+| Status bar with Settings and the update notice | Completed | CR-0020 · 2026-12-25 · seen on the desktop sign-in screen. **Not seen:** the update notice in it, the dock above it on the island |
+| A larger sign-in panel | Completed | CR-0019 · 2026-12-25 · seen in the desktop client. Not seen in the browser or on the change-password screen |
 | Fields in sight of every island | Completed | BUG-0011 · 2026-12-25 · shared and server tests; seen in the database of a running server. Not seen on screen or on the live server |
 | A restart refreshes the map | Completed | CR-0018 · 2026-12-25 · server test; seen in the database across a restart |
 | Emptied fields stay and refill | Completed | BUG-0010 · 2026-12-25 · server tests; an emptied field seen faded and then refilled in the browser. Not tried: on the live server |

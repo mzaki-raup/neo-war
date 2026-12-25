@@ -569,7 +569,10 @@ impl WorldMap {
     /// world map and back to the island.
     fn dock(&mut self, ctx: &egui::Context) {
         egui::Area::new(egui::Id::new("dock"))
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -8.0))
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                egui::vec2(0.0, -crate::ABOVE_BAR),
+            )
             .show(ctx, |ui| {
                 egui::Frame::window(ui.style()).show(ui, |ui| {
                     let label = if self.open { "Island" } else { "World" };
@@ -612,7 +615,10 @@ impl WorldMap {
     fn reports_window(&mut self, ctx: &egui::Context, island: &mut Island) {
         let mut open = true;
         egui::Window::new("Reports")
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -8.0))
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                egui::vec2(0.0, -crate::ABOVE_BAR),
+            )
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
@@ -659,7 +665,10 @@ impl WorldMap {
         now: DateTime<Utc>,
     ) {
         egui::Window::new("World map")
-            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -8.0))
+            .anchor(
+                egui::Align2::LEFT_BOTTOM,
+                egui::vec2(8.0, -crate::ABOVE_BAR),
+            )
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {

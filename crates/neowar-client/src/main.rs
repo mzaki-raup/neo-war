@@ -346,29 +346,42 @@ fn session_ui(
         Screen::Home => (egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0)),
         _ => (egui::Align2::CENTER_CENTER, egui::Vec2::ZERO),
     };
-    egui::Window::new("Neo War")
+    // Signing in is the whole screen's business, so its panel is larger
+    // than the pane that shares the screen with the island.
+    let signing_in = !matches!(session.screen, Screen::Home);
+    let mut title = egui::RichText::new("Neo War");
+    if signing_in {
+        title = title.size(26.0);
+    }
+    let mut window = egui::Window::new(title)
         .anchor(anchor, offset)
         .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
-            // The pane is never taller than the screen: what does not fit
-            // is reached by scrolling.
-            let room = (ctx.content_rect().height() - 80.0).max(120.0);
-            ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
-                Screen::Login => login_screen(ui, session),
-                Screen::ChangePassword => change_password_screen(ui, session),
-                Screen::Home => {
-                    let pane = egui::ScrollArea::vertical().max_height(room);
-                    pane.show(ui, |ui| home_screen(ui, session, &mut island, &mut map));
-                }
-            });
-            if session.pending.is_some() {
-                ui.spinner();
-            }
-            if let Some(error) = &session.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+        .resizable(false);
+    if signing_in {
+        window = window.default_width(460.0);
+    }
+    window.show(ctx, |ui| {
+        if signing_in {
+            larger(ui.style_mut());
+        }
+        // The pane is never taller than the screen: what does not fit
+        // is reached by scrolling.
+        let room = (ctx.content_rect().height() - 80.0).max(120.0);
+        ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
+            Screen::Login => login_screen(ui, session),
+            Screen::ChangePassword => change_password_screen(ui, session),
+            Screen::Home => {
+                let pane = egui::ScrollArea::vertical().max_height(room);
+                pane.show(ui, |ui| home_screen(ui, session, &mut island, &mut map));
             }
         });
+        if session.pending.is_some() {
+            ui.spinner();
+        }
+        if let Some(error) = &session.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    });
     if matches!(session.screen, Screen::Home) {
         island.windows(ctx);
         map.windows(ctx, &mut island);
@@ -412,6 +425,25 @@ fn pointer_hint(ctx: &egui::Context, text: &str) {
                 ui.label(text);
             });
         });
+}
+
+/// How far above the bottom of the screen a window or the dock sits: clear
+/// of the status bar, which only the desktop client has.
+#[cfg(not(target_arch = "wasm32"))]
+const ABOVE_BAR: f32 = 8.0 + update::BAR_HEIGHT;
+#[cfg(target_arch = "wasm32")]
+const ABOVE_BAR: f32 = 8.0;
+
+/// Text, fields and buttons half as large again, for the sign-in panel.
+fn larger(style: &mut egui::Style) {
+    for font in style.text_styles.values_mut() {
+        font.size *= 1.5;
+    }
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = egui::vec2(12.0, 10.0);
+    spacing.button_padding = egui::vec2(14.0, 8.0);
+    spacing.interact_size.y = 34.0;
+    spacing.text_edit_width = 360.0;
 }
 
 fn login_screen(ui: &mut egui::Ui, session: &mut Session) {

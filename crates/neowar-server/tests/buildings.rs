@@ -433,12 +433,12 @@ async fn a_mint_built_before_logging_out_has_paid_at_the_next_login() {
     player.logout().await.unwrap();
 
     app.clock
-        .advance(Duration::hours(2) + Duration::seconds(30));
+        .advance(Duration::hours(2) + Duration::milliseconds(30_500));
     let (untouched, _) = stored(&app).await;
     assert_eq!(untouched.resources.gold, state.resources.gold);
 
     let player = app.login("alice", PASSWORD).await;
     let paid = player.get_state().await.unwrap().state;
-    assert_eq!(paid.resources.gold, state.resources.gold + 5 * 120);
+    assert_eq!(paid.resources.gold, state.resources.gold + 1_807);
     assert_eq!(stored(&app).await.0, paid);
 }

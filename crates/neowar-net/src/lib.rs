@@ -12,6 +12,7 @@ use neowar_shared::protocol::{
 };
 use neowar_shared::rules::Command;
 use neowar_shared::state::{MarchId, Resources};
+use neowar_shared::version;
 use neowar_shared::world::{MarchView, StartMarch, WorldView};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -249,7 +250,10 @@ impl Client {
         let mut request = Request::new(
             method,
             format!("{}{path}", self.base_url),
-            &[("Accept", "application/json")],
+            &[
+                ("Accept", "application/json"),
+                (version::CLIENT_VERSION_HEADER, version::CURRENT),
+            ],
         );
         if let Some(body) = body {
             request.body =

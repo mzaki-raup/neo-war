@@ -13,6 +13,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Desktop releases
+
+- Added: a tag `v<version>` builds the Windows game client on Forgejo and on GitHub and publishes it with its checksum (FEAT-0027)
+- Added: a Settings window in the desktop client with its version; it looks for a newer release at start, on the forge it was downloaded from, and on a click downloads it, checks it against the published checksum, replaces itself and restarts (FEAT-0027)
+- Added: clients name their version to the server, which tells one that is too old to update instead of letting it play (FEAT-0027)
+- Changed: a released desktop client starts with the public server's address in its sign-in screen and opens no console window (FEAT-0027)
+
 ### Project
 
 - Added: a Forgejo CI workflow for the owner's Windows runner, running the whole gate (FEAT-0010)
@@ -33,6 +40,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changed: in the default config, buildings and research also cost food, half as much as gold, so food no longer piles up unused; a server that already has a stored config keeps it (FEAT-0018)
 - Changed: building and upgrading take no time; only training and research do (CR-0008)
 - Changed: research and training each have their own section in the side pane (CR-0009)
+- Changed: the Mint makes gold every second instead of every minute, a quarter of a coin for each level by default, and the gold shown counts up as it is made (CR-0011)
+- Changed: default loot follows the level: a camp or a pirate fleet pays a share of what its force costs to train, pirates half as much again, and the chance of build tools, tech crates, gems and pearls rises with every level (CR-0012)
+- Changed: by default a research upgrade level costs and takes 1.6 times the one before, not twice; fields on the world map hold twice as much and give it four times as fast, and a unit carries 400 a level (CR-0012)
+- Changed: a build with a new balance puts its default numbers on a server that already stored a config, as a new version, so the faster marches and the rest reach the live game with the deploy (CR-0013)
+- Changed: a unit in training keeps its tile from the order on, shown faded with the time it still needs (CR-0014)
 - Changed: a click on the map closes any open window (CR-0010)
 - Fixed: a refused recall held its march locked for a moment after answering, so the march loop could skip it; seen as a failed test on GitHub (BUG-0008)
 - Changed: a defeated bandit camp is drawn faded with the time until it is back (CR-0006)

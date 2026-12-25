@@ -161,12 +161,17 @@ Last updated: 2026-12-23
 | The Mint | Completed | FEAT-0025 · rule and server tests; tried in the browser |
 | Upgrade several levels with one order | Completed | FEAT-0026 · rule and server tests; tried in the browser on a Mint, not on a training building |
 | A training queue per building | Completed | CR-0004 · 2026-12-24 · tried in the browser with two Barracks. Not tried by hand: Dock, Hangar, a building above level 1 |
-| Building takes no time | In-Progress | CR-0008 |
-| Research and training sections | In-Progress | CR-0009 |
-| A map click closes windows | In-Progress | CR-0010 |
+| Desktop releases that update themselves | In-Progress | FEAT-0027 · 2026-12-25 · updated by hand from a stand-in forge on this machine, wrong checksum refused. **Not done:** the release workflows have never run; no update from a real release on either forge |
+| Building takes no time | Completed | CR-0008 · 2026-12-24 · tried in the browser: HQ built and upgraded at once. Not tried by hand: upgrade to the limit |
+| Research and training sections | Completed | CR-0009 · 2026-12-24 · seen in the browser |
+| A map click closes windows | Completed | CR-0010 · 2026-12-24 · research and building windows tried. Not tried by hand: attack, battle, Reports, the world map |
 | A refused recall lets go of its march | Completed | BUG-0008 · 2026-12-24 · cause inferred, not reproduced |
 | A refusal keeps the connection | Completed | BUG-0007 · 2026-12-24 · server test |
 | A defeated camp faded with its countdown | Completed | CR-0006 · 2026-12-24 · seen counting down in the browser |
 | Faster marches | In-Progress | CR-0007 · 2026-12-24 · 6.3 cells in 38 s on a new server. Open: the live server's stored config still has the old speeds |
+| The Mint pays by the second | Completed | CR-0011 · 2026-12-25 · rule and server tests; the gold seen counting up in the browser |
+| Balance by level, second pass | Completed | CR-0012 · 2026-12-25 · M5 bot 2.9–4.0 h in eight runs. Measured by the island bots only; not played; the world map's numbers measured by nothing |
+| A new balance reaches a stored config | In-Progress | CR-0013 · 2026-12-25 · server test. Open: seen on the live server |
+| A unit in training keeps its tile | Completed | CR-0014 · 2026-12-25 · rule tests; seen in the browser counting down and filled. Not tried by hand: a full island, a drag onto a kept tile |
 | Wounded units keep their tiles | Completed | CR-0005 · 2026-12-24 · tried in the browser: stay, cannot be dragged, block the tile, heal in place. Not tried by hand: navy and air |
 | Art pass | Pending | No art yet |

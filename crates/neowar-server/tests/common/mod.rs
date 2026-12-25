@@ -41,15 +41,25 @@ pub fn start_time() -> DateTime<Utc> {
     "2026-01-01T00:00:00Z".parse().unwrap()
 }
 
-/// The default config with marches at one cell a minute for the army, the
-/// speed the timings in the world and raid tests are written for. The
-/// default speed is a number a designer tunes; these tests are about what
-/// a march does, not how fast the default is.
+/// The default config with marches at one cell a minute for the army, and
+/// with a unit carrying 200 a level from fields that give 3,600 an hour
+/// (oil 2,400, gems and pearls 20): the numbers the timings in the world
+/// and raid tests are written for. The defaults are numbers a designer
+/// tunes; these tests are about what a march does, not how fast it is.
 pub fn walking_config() -> GameConfig {
+    use neowar_shared::config::NodeKind;
     let mut config = GameConfig::default();
     config.world.march_speed.army = 60.0;
     config.world.march_speed.navy = 90.0;
     config.world.march_speed.air = 180.0;
+    config.world.carry_per_level = 200;
+    for node in &mut config.world.nodes {
+        node.per_hour = match node.kind {
+            NodeKind::Gold | NodeKind::Food => 3_600,
+            NodeKind::Oil => 2_400,
+            NodeKind::Gems | NodeKind::Pearls => 20,
+        };
+    }
     config
 }
 

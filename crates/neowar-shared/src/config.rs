@@ -78,7 +78,16 @@ pub struct GameConfig {
     /// Absent in configs stored before raids existed.
     #[serde(default)]
     pub pvp: PvpConfig,
+    /// Which set of default numbers this config started from. A server
+    /// whose stored config is behind the build's own stores the build's
+    /// defaults as a new version. 0 in configs stored before this existed.
+    #[serde(default)]
+    pub balance: u32,
 }
+
+/// The number of the default balance in this build. Raise it when the
+/// defaults change and every server should take them.
+pub const BALANCE: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -427,8 +436,10 @@ pub struct BuildingsConfig {
     /// kind existed gets that kind's default entry when it is read.
     #[serde(deserialize_with = "specs_with_new_kinds")]
     pub specs: BTreeMap<BuildingKind, BuildingSpec>,
-    /// Gold the Mint makes each minute, for each of its levels.
-    pub mint_gold_per_minute: u64,
+    /// Gold the Mint makes each second, for each of its levels. A part of
+    /// a coin is kept until it is whole (0.25 is a coin every four seconds
+    /// at level 1, and one a second at level 4).
+    pub mint_gold_per_second: f64,
 }
 
 fn specs_with_new_kinds<'de, D: serde::Deserializer<'de>>(
@@ -550,7 +561,7 @@ impl Default for BuildingsConfig {
                 (kind, spec)
             })
             .collect(),
-            mint_gold_per_minute: 5,
+            mint_gold_per_second: 0.25,
         }
     }
 }
@@ -809,7 +820,9 @@ impl Default for TechConfig {
             }
         }
         Self {
-            level_factor: 2.0,
+            // An upgrade level always adds the same share, so its price
+            // rises more gently than a building's.
+            level_factor: 1.6,
             nodes,
         }
     }
@@ -1119,58 +1132,94 @@ impl Default for WorldConfig {
             march_slots: vec![1, 1, 2, 2, 3, 3, 3, 4],
             pirate_camps: 1000,
             pirates: (1..=10u8)
-                .map(|level| BanditLevel {
-                    force: vec![
+                .map(|level| {
+                    let force = vec![
                         stack(Branch::Navy, level, 2 + u32::from(level)),
                         stack(Branch::Army, level, 1 + u32::from(level)),
-                    ],
-                    ..bandit_level(4 * u64::from(level), level, 1)
+                    ];
+                    // Pirates are a march away: half as much again, and
+                    // the rare drops of a camp three levels higher.
+                    camp_level(force, 40 * u64::from(level), level + 3, 1.5)
                 })
                 .collect(),
             pirate_wounded_share: 0.7,
             nodes: vec![
-                node(NodeKind::Gold, 400, 2000, 6000, 3600),
-                node(NodeKind::Food, 400, 2000, 6000, 3600),
-                node(NodeKind::Oil, 300, 1500, 4000, 2400),
-                node(NodeKind::Gems, 30, 10, 30, 20),
-                node(NodeKind::Pearls, 30, 10, 30, 20),
+                node(NodeKind::Gold, 400, 4000, 12000, 14400),
+                node(NodeKind::Food, 400, 4000, 12000, 14400),
+                node(NodeKind::Oil, 300, 3000, 8000, 9600),
+                node(NodeKind::Gems, 30, 10, 30, 60),
+                node(NodeKind::Pearls, 30, 10, 30, 60),
             ],
-            carry_per_level: 200,
+            carry_per_level: 400,
         }
     }
 }
 
-fn bandit_level(level: u64, unit_level: u8, count: u32) -> BanditLevel {
+/// What it costs to train a level-1 unit, and how long it takes.
+fn default_training() -> TrainingConfig {
+    TrainingConfig {
+        base_cost: PerBranch {
+            army: Cost {
+                gold: 50,
+                food: 50,
+                oil: 0,
+            },
+            navy: Cost {
+                gold: 60,
+                food: 0,
+                oil: 40,
+            },
+            air: Cost {
+                gold: 70,
+                food: 0,
+                oil: 50,
+            },
+        },
+        base_seconds: PerBranch {
+            army: 60,
+            navy: 90,
+            air: 90,
+        },
+        level_factor: 2.0,
+        queue: default_training_queue(),
+    }
+}
+
+/// A camp whose loot follows what its force would cost to train: about a
+/// quarter of that in gold, a quarter in food and a fourteenth in oil,
+/// times `richness`. `tier` sets the chance of the rare drops, which rises with
+/// every level.
+fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLevel {
+    let training = default_training();
+    let worth: u64 = force
+        .iter()
+        .map(|stack| {
+            let cost = training.cost(stack.branch, stack.level);
+            (cost.gold + cost.food + cost.oil) * u64::from(stack.count)
+        })
+        .sum();
+    let share = |percent: f64| (worth as f64 * richness * percent / 100.0).round() as u64;
+    let range = |min, max| Amount {
+        min: share(min),
+        max: share(max),
+    };
+    let chance = |base: f64, step: f64, most: f64| (base + step * f64::from(tier)).min(most);
     BanditLevel {
-        force: vec![Stack {
-            branch: Branch::Army,
-            level: unit_level,
-            special: false,
-            count,
-        }],
-        xp: 10 * level,
+        force,
+        xp,
         loot: LootTable {
-            gold: Amount {
-                min: 40 * level,
-                max: 60 * level,
-            },
-            food: Amount {
-                min: 30 * level,
-                max: 50 * level,
-            },
-            oil: Amount {
-                min: 10 * level,
-                max: 20 * level,
-            },
-            build_tools_chance: 0.3,
-            tech_crate_chance: 0.15,
+            gold: range(20.0, 30.0),
+            food: range(20.0, 30.0),
+            oil: range(5.0, 10.0),
+            build_tools_chance: chance(0.25, 0.05, 0.75),
+            tech_crate_chance: chance(0.10, 0.05, 0.60),
             gems: RareDrop {
-                chance: 0.05,
+                chance: chance(0.03, 0.02, 0.25),
                 min: 1,
                 max: 3,
             },
             pearls: RareDrop {
-                chance: 0.02,
+                chance: chance(0.01, 0.01, 0.12),
                 min: 1,
                 max: 2,
             },
@@ -1284,32 +1333,7 @@ impl Default for GameConfig {
                 base_force_size: 8,
                 bandit_wounded_share: 1.0,
             },
-            training: TrainingConfig {
-                base_cost: PerBranch {
-                    army: Cost {
-                        gold: 50,
-                        food: 50,
-                        oil: 0,
-                    },
-                    navy: Cost {
-                        gold: 60,
-                        food: 0,
-                        oil: 40,
-                    },
-                    air: Cost {
-                        gold: 70,
-                        food: 0,
-                        oil: 50,
-                    },
-                },
-                base_seconds: PerBranch {
-                    army: 60,
-                    navy: 90,
-                    air: 90,
-                },
-                level_factor: 2.0,
-                queue: default_training_queue(),
-            },
+            training: default_training(),
             healing: HealingConfig {
                 cost_fraction: 0.25,
                 time_fraction: 0.25,
@@ -1365,7 +1389,15 @@ impl Default for GameConfig {
                     (10, 4, 6),
                 ]
                 .into_iter()
-                .map(|(level, unit_level, count)| bandit_level(level, unit_level, count))
+                .map(|(level, unit_level, count): (u8, u8, u32)| {
+                    let force = vec![Stack {
+                        branch: Branch::Army,
+                        level: unit_level,
+                        special: false,
+                        count,
+                    }];
+                    camp_level(force, 10 * u64::from(level), level, 1.0)
+                })
                 .collect(),
             },
             progression: ProgressionConfig {
@@ -1380,6 +1412,7 @@ impl Default for GameConfig {
             heroes: HeroConfig::default(),
             world: WorldConfig::default(),
             pvp: PvpConfig::default(),
+            balance: BALANCE,
         }
     }
 }
@@ -1446,6 +1479,9 @@ impl GameConfig {
         let buildings = &self.buildings;
         if !(buildings.level_factor >= 1.0 && buildings.level_factor.is_finite()) {
             return Err("buildings.level_factor must be at least 1".into());
+        }
+        if !(0.0..=1_000_000.0).contains(&buildings.mint_gold_per_second) {
+            return Err("buildings.mint_gold_per_second must be between 0 and 1,000,000".into());
         }
         if buildings.hq_levels.is_empty() || buildings.hq_levels.len() > 255 {
             return Err("buildings.hq_levels needs between 1 and 255 levels".into());
@@ -1939,11 +1975,34 @@ mod tests {
     fn a_config_stored_before_the_mint_existed_still_loads() {
         let mut json = serde_json::to_value(GameConfig::default()).unwrap();
         let buildings = json["buildings"].as_object_mut().unwrap();
-        buildings.remove("mint_gold_per_minute");
+        buildings.remove("mint_gold_per_second");
         buildings["specs"].as_object_mut().unwrap().remove("mint");
         let config: GameConfig = serde_json::from_value(json).unwrap();
         assert_eq!(config, GameConfig::default());
         config.validate().unwrap();
+    }
+
+    #[test]
+    fn default_loot_follows_what_the_force_costs_to_train() {
+        let config = GameConfig::default();
+        // Two Grunts cost 200 to train: a quarter of it in gold and in
+        // food, give or take a fifth.
+        let first = &config.bandits.levels[0].loot;
+        assert_eq!((first.gold.min, first.gold.max), (40, 60));
+        assert_eq!((first.food.min, first.food.max), (40, 60));
+        assert_eq!((first.oil.min, first.oil.max), (10, 20));
+        assert!((first.build_tools_chance - 0.30).abs() < 1e-9);
+        // Six level-4 units cost 4,800.
+        let last = &config.bandits.levels[9].loot;
+        assert_eq!((last.gold.min, last.gold.max), (960, 1440));
+        assert!((last.build_tools_chance - 0.75).abs() < 1e-9);
+        // Pirates of level 10: 23 units at 51,200 each, half as much again.
+        let pirates = &config.world.pirates[9].loot;
+        assert_eq!(pirates.gold.min, 23 * 51_200 * 3 / 10);
+        for levels in [&config.bandits.levels, &config.world.pirates] {
+            let gold = levels.iter().map(|level| level.loot.gold.min);
+            assert!(gold.is_sorted_by(|a, b| a < b));
+        }
     }
 
     #[test]
@@ -1958,9 +2017,9 @@ mod tests {
         assert_eq!(config.tech.nodes.len(), 21);
         let weapons = config.tech.node("navy_attack").unwrap();
         assert_eq!(weapons.name, "Navy Weapons");
-        assert_eq!(config.tech.cost(weapons, 3).gold, 800);
+        assert_eq!(config.tech.cost(weapons, 3).gold, 512);
         assert_eq!(config.tech.tech_crates(weapons, 3), 3);
-        assert_eq!(config.tech.seconds(weapons, 3), 240);
+        assert_eq!(config.tech.seconds(weapons, 3), 154);
     }
 
     #[test]

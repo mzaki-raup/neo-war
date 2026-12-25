@@ -1,5 +1,7 @@
 # Rust
 /target/
+# What scripts/package-release.ps1 builds for a release.
+/dist/
 **/*.rs.bk
 
 # Browser build of the game client (see scripts/build-web.ps1)

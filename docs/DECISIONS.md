@@ -700,3 +700,132 @@ in the config so stored ones load, for M8 to remove or reuse. The bots'
 times to reach each milestone in `docs/PLAN.md` were measured with build
 times and are now too long. Healing still takes time; it was not asked
 about.
+
+## ADR-042 · Desktop releases by tag, updating from the forge they came from
+
+**Status:** Implemented after M8's deployment · the owner's choices on 2026-12-24 and 2026-12-25
+
+**Context.** The owner asked for released builds of the desktop client
+that update themselves from the game's settings, a GitHub download from
+GitHub and a Forgejo download from Forgejo, in the way of the sibling
+projects `flex-taskbar`, `omni-toaster` and `hyper-stack`. Asked, the owner
+chose: Windows only for now; a download verified by its checksum; a
+release made by pushing a version tag, not by every push; a check at each
+start with nothing installed until the player clicks; and a server that
+refuses a client older than it expects.
+
+**Decision.**
+
+- A tag `v<version>`, equal to the workspace version in `Cargo.toml`,
+  starts `release.yml` on each forge. Each builds
+  `neowar-client-windows-x64.exe` with its own repository address baked in
+  (`NEOWAR_RELEASE_REPO`) and publishes it with `SHA256SUMS.txt`. Pushes to
+  `main` still deploy only the server.
+- The client asks its forge for the latest release once at start, and
+  again on "Check for updates" in the new Settings window. A release is
+  taken only when its tag is a higher version and both files are downloads
+  of that same repository. On "Update", the game is downloaded, its SHA-256
+  compared with the published one, and only then put in place: the running
+  program is renamed to `.exe.old`, the new one takes its name and is
+  started, and the next start removes the old file. Any failure leaves the
+  running version where it was.
+- Every request from a client carries `x-neowar-client-version`. The
+  server holds one constant, `version::MIN_CLIENT`, and answers an older
+  client with HTTP 426 `client_too_old`. A caller naming no version is let
+  through: the header protects an honest old client from misreading new
+  answers, and is no security check.
+- The updater is not built for the browser, which always runs the server's
+  own build.
+
+**Consequences.** The checksum comes from the same release as the game, so
+it catches a broken or cut-off download, not a forge or an account that was
+taken over; `omni-toaster`'s signed manifest would, at the price of a key
+the owner creates and keeps. That stays open. A release build is not put
+through the gate again: tag a commit that CI has passed. `MIN_CLIENT` is
+raised by hand, in the release that needs it, and the server must be
+deployed with a client release already published, or players are told to
+update to something that is not there yet. macOS and Linux builds have a
+Settings window that says where to download the next version.
+
+## ADR-043 · A new balance replaces a server's stored config
+
+**Status:** Implemented M8 · interim · 2026-12-25
+
+**Context.** New defaults reached only a new database: a server that had
+stored a config kept its numbers until an admin saved the new ones by hand.
+The faster marches (ADR-040) and the food prices (ADR-031) never reached
+the live game that way, and the owner asked again why marches were still
+slow.
+
+**Decision.** `GameConfig` carries `balance`, the number of the set of
+defaults it started from (0 in configs stored before). The build has
+`config::BALANCE`. At start, when the newest stored config is behind it,
+the server stores `GameConfig::default()` as the next version and uses it.
+
+**Consequences.** Raising `BALANCE` in a commit is a decision to overwrite
+what an admin tuned on every server; the older versions stay in
+`game_configs` and in the admin client's history, but nothing merges them.
+Leave `BALANCE` alone for a default that only new servers should get. An
+admin who brings back a version from before the change will see it
+replaced again at the next start, unless they save it with the current
+`balance`. Running timers keep their end times. A merge of an admin's own
+changes with new defaults is not built.
+
+## ADR-044 · Balance by level, second pass
+
+**Status:** Implemented M8 · interim · 2026-12-25
+
+**Context.** The owner asked for the Mint to make gold every second and for
+production, training, marches and loot to be balanced across levels.
+Looking at the defaults by level: training and unit strength already
+scale together (twice the price and time, 2.2 times the strength, the
+same as merging two); loot did not. Pirates of level 10 hold a force that
+costs 1.18 million to train and paid about 4,000; the chance of a rare
+drop was the same at every level; a field gave one coin a second whatever
+marched to it; an upgrade node doubled in price for the same 5%.
+
+**Decision.** Numbers only, in the default config:
+
+- The Mint is paid by the second at `buildings.mint_gold_per_second` for
+  each level, a fraction: 0.25. A part of a coin stays as unpaid time.
+  At one coin a second for each level the M5 bot showed gold piling up
+  (48,000 after five hours) with food at zero, and two runs in four never
+  finished; at 0.25 with the loot below, eight runs in eight finished in
+  2.9 to 4.0 simulated hours with gold spent and a small food surplus.
+- Loot is a share of the training cost of the force beaten: 20–30% gold,
+  20–30% food (was 15–25%: the Mint makes gold, nothing on the island
+  makes food), 5–10% oil. Bandit camps of levels 1 to 6 pay what they did
+  in gold and oil; pirates pay half as much again and scale with their
+  force.
+- Rare drops rise with the camp's level, from the old chance at level 1.
+- `tech.level_factor` 2.0 → 1.6.
+- Fields: twice the amount, four times the rate, and a unit carries 400 a
+  level (was 200).
+- Left as they were: unit growth, training price and time, building
+  prices, healing, XP, heroes, raids, the bandits' 30 minutes, and the
+  march speeds of ADR-040, which now reach the live server (ADR-043).
+
+**Consequences.** Measured only by the island bots; nobody has played it.
+Still flat while everything else grows: XP for a fight, what a field gives
+a second whoever gathers, and the one build tool a win can drop, against
+upgrades that need one more for each level. Those need rule changes, not
+numbers, and are the owner's to ask for.
+
+## ADR-045 · A unit in training keeps its tile
+
+**Status:** Implemented M8 · interim · the owner's request on 2026-12-25
+
+**Context.** A trained unit took a tile only when it was done (ADR-035).
+The owner asked that it occupy its space first, with a sign that it is in
+training.
+
+**Decision.** An order keeps the free tile nearest its building in
+`Training::tile`; `tile_free` and `area_free` treat it as taken, and the
+finished unit stands there. Every order keeps one, also those waiting
+their turn. An order made on a full island keeps none and behaves as
+before. The client draws the tile in the branch's colour, faded, with the
+time left.
+
+**Consequences.** Five orders take five tiles at once, so a crowded island
+fills sooner. A kept tile cannot be moved or given up; an order cannot be
+cancelled. Orders stored before this have no tile and land as before.

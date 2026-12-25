@@ -57,3 +57,37 @@ async fn a_browser_is_told_to_ask_before_it_reuses_a_game_file() {
         assert_eq!(response.headers()["cache-control"], "no-cache", "{path}");
     }
 }
+
+/// The status and error code the server gives a caller naming `version`.
+async fn asked_as(app: &TestApp, version: Option<&str>) -> (u16, String) {
+    let mut request = Request::builder().uri("/api/me");
+    if let Some(version) = version {
+        request = request.header(neowar_shared::version::CLIENT_VERSION_HEADER, version);
+    }
+    let request = request.body(Body::empty()).unwrap();
+    let router = neowar_server::router(app.state.clone());
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let error: neowar_shared::protocol::ErrorResponse = serde_json::from_slice(&body).unwrap();
+    (status, error.code)
+}
+
+#[tokio::test]
+async fn a_client_older_than_the_server_answers_is_told_to_update() {
+    let app = TestApp::spawn().await;
+    let too_old = (426, "client_too_old".to_owned());
+    let not_signed_in = (401, "unauthorized".to_owned());
+    assert_eq!(asked_as(&app, Some("0.0.9")).await, too_old);
+    // This build, a newer one, and a caller naming no version get as far as
+    // the sign-in check.
+    let current = neowar_shared::version::CURRENT;
+    assert_eq!(asked_as(&app, Some(current)).await, not_signed_in);
+    assert_eq!(asked_as(&app, Some("99.0.0")).await, not_signed_in);
+    assert_eq!(asked_as(&app, None).await, not_signed_in);
+    assert_eq!(asked_as(&app, Some("nonsense")).await, not_signed_in);
+    // And the client this workspace builds names its version.
+    assert!(app.client.health().await.is_ok());
+}

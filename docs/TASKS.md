@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0028
 Bugs : BUG-0009
-Change Request : CR-0011
+Change Request : CR-0015
 ```
 
 ---
@@ -493,39 +493,83 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Asked for by the owner on 2026-12-24 (ADR-039). A unit wounded before this has no tile and still joins the reserve when healed. Healing is still started from the Wounded list, not by clicking the unit. Not tried by hand: wounded navy or air units, the desktop build.
 
+### CR-0011 · The Mint makes gold every second
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
+- [x] Config: `buildings.mint_gold_per_second` (0.25, a fraction, validated 0 to 1,000,000) replaces `mint_gold_per_minute`; a stored config without it reads the default
+- [x] Rule: `mint_pays` pays the whole coins made up to now and keeps the time that made a part of one; `check` counts them, as the server's settle will; the Mint is no longer a timer the client fetches for
+- [x] Test (shared): `the_mint_pays_gold_for_each_second_and_each_level` (a coin every four seconds, nothing lost over twenty one-second settles, level 2, a Mint switched off)
+- [x] Test (server): `a_mint_built_before_logging_out_has_paid_at_the_next_login` expects 1,807 after 2 h 30.5 s
+- [x] Client: the gold in the side pane counts up as the Mint makes it; the Mint's panel says what it makes a second
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 212 tests, 2026-12-25
+- [x] App: browser client on a throwaway database — with a level 1 Mint the gold in the side pane went 4,497 → 4,499 → 4,507 over about half a minute with nothing clicked; through the API, 2 more gold after 8 seconds — 2026-12-25
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "For mint, please make the gold generate per second." The rate is mine (ADR-044): one coin a second for each level was tried first and flooded gold in the M5 bot.
+
+### CR-0012 · Loot, drops, fields and research prices follow the level
+- **State:** Completed · **Spec:** docs/DESIGN.md §5, §7, §10 · **Milestone:** M8
+- [x] Config: default loot of bandits and pirates is a share of the training cost of their force (`camp_level`); rare-drop chances rise with the level
+- [x] Config: `tech.level_factor` 1.6; fields hold twice as much, give four times as fast; `world.carry_per_level` 400
+- [x] Test (shared): `default_loot_follows_what_the_force_costs_to_train`; the tech price, carry and loot-roll tests expect the new numbers
+- [x] Test (server): the world tests keep the gathering numbers they were timed for in `walking_config`; every exit bot passes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 212 tests, 2026-12-25
+- [x] App: none — numbers only
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "please balance all generation, training, marching, loot, etc for the entire game with level of each training, building and research." What was changed, what was left and why is ADR-044. The M5 bot, eight runs on the final numbers: everything reached after 2.9–4.0 simulated hours (4.7–7.6 before); at hour four gold 7, food 1,788, oil 4,450 in the one run still going. Tried and dropped: the Mint at 1 a second for each level (gold 48,000 at hour five with food at zero; two runs in four did not finish in a day), and food at 25–35% (food 6,700–9,500 at hour four). **Left for the owner:** oil still piles up; XP for a fight, a field's rate and the single build tool a win drops do not grow with the level and need rule changes; nobody has played these numbers. The world map's numbers (fields, carry, pirates) are measured by no bot.
+
+### CR-0013 · A build's new balance reaches a stored config
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §11, docs/ARCHITECTURE.md §4 · **Milestone:** M8
+- [x] Config: `GameConfig::balance` (`#[serde(default)]`, 0 in stored configs) and `config::BALANCE` (1)
+- [x] Server: at start a newest config behind the build's balance is followed by the defaults as a new version, and a line is logged
+- [x] Test (server): `a_config_stored_under_an_older_balance_is_followed_by_the_new_defaults` (two restarts add one version; the old one is kept as it was)
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 212 tests, 2026-12-25
+- [ ] App: the live server after the deploy — `GET /api/config` needs a sign-in, so the owner looks: the admin client's history shows a new version, and a march is fast
+- [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
+
+### CR-0014 · A unit in training keeps its tile
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 Training · **Milestone:** M8
+- [x] State: `Training::tile` (`#[serde(default)]`); `training_at`; `tile_free` and `area_free` count it as taken
+- [x] Rule: an order keeps the free tile nearest its building; the finished unit stands on it; an order on a full island keeps none and lands as before; the HQ growing the island moves kept tiles with everything else
+- [x] Test (shared): `a_trained_unit_stands_by_its_building_or_waits_in_the_reserve_when_the_island_is_full` (kept tiles differ, refuse a unit and a building, and are where the units appear) · `a_kept_training_tile_moves_with_the_island_when_the_hq_grows_it`
+- [x] Client: the kept tile is drawn in the branch's colour, faded, with the time left; the pointer over it names the unit
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 212 tests, 2026-12-25
+- [x] App: browser client on a throwaway database — two Grunts ordered: two tiles by the Barracks counted down (0:44 and 1:44), the pointer over one read "Grunt (Lv 1) in training: ready in 0:37", and the Grunt stood on that tile when it reached zero — 2026-12-25
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "when training unit, please occupy space first with indicator it is on training." Every order keeps a tile, also one waiting its turn; a kept tile cannot be moved (ADR-045, interim). The orders were sent through the API, not the Barracks panel. Not tried by hand: an order on a full island, a drag onto a kept tile, the desktop build.
+
 ### CR-0008 · Building and upgrading take no time
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
 - [x] Rule: a build, an upgrade and an upgrade to the limit are done in the command that pays for them; the HQ grows the island and the Mint starts paying at once
 - [x] Work an island was stored with still finishes on its own time, and still refuses a second one meanwhile
 - [x] Test (shared): `the_hq_costs_resources_and_grows_the_island_at_once` · `work_an_island_was_stored_with_still_finishes_on_its_time` · the upgrade, Mint and upgrade-to-the-limit tests expect the level at once
 - [x] Test (server): `the_hq_is_built_at_once_and_grows_the_island`; the helper `built` no longer moves the clock
 - [x] Client: the upgrade buttons show a price and no time
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client on a throwaway database — build and upgrade with no wait
-- [ ] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** The owner on 2026-12-24: "every building, can you skip the timer? As long as player have the resource … Only remain the training timer and research timer." `buildings.specs[].base_seconds` and `BuildingsConfig::seconds` are no longer used by any rule; they stay in the config so stored configs load unchanged, and are M8's to remove or reuse (ADR-041). Healing still takes time: the owner named training and research, and healing was not asked about.
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 204 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — the HQ stood at level 1 the moment its tile was clicked and the island grew to 14×14; its upgrade button showed a price and no time, and one click made it level 2 with a 16×16 island
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-24: "every building, can you skip the timer? As long as player have the resource … Only remain the training timer and research timer." `buildings.specs[].base_seconds` and `BuildingsConfig::seconds` are no longer used by any rule; they stay in the config so stored configs load unchanged, and are M8's to remove or reuse (ADR-041). Healing still takes time: the owner named training and research, and healing was not asked about. Not tried by hand: an upgrade to the limit on a Barracks or the Mint, an island stored with work under way, the desktop build.
 
 ### CR-0009 · Research and training each have a section in the side pane
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
+- **State:** Completed · **Spec:** docs/DESIGN.md §4 · **Milestone:** M8
 - [x] Client: a "Research" section with what is under way and its countdown (or "Nothing under way") and the button that opens the research window; then "Training", then "Build"
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client on a throwaway database
-- [ ] Docs: CHANGELOG · CHECKLIST
-- **Notes:** The owner on 2026-12-24: "Make different section of it in the side info pane", read as: the two timers that remain each get their own section. Client only.
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 204 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — the Research section read "Nothing under way", then "Army: 0:26" counting down, with "Open research" under it; Build came after it
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-24: "Make different section of it in the side info pane", read as: the two timers that remain each get their own section. Client only. Not tried by hand: the Training section next to it (unchanged), the desktop build.
 
 ### CR-0010 · A click on the map closes any open window
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] Client: a click on the island closes the building, attack, research, battle and Reports windows; one on the world map closes the march and Reports windows; a click on a camp, a building or a map object opens that one
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client on a throwaway database
-- [ ] Docs: CHANGELOG · CHECKLIST
-- **Notes:** The owner on 2026-12-24. A click inside the side pane or inside a window closes nothing, so their own buttons keep working. Client only.
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 204 tests, 2026-12-24
+- [x] App: browser client on a throwaway database — a click on an empty tile closed the research window, and another closed the HQ's panel; a click on the HQ opened its panel
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-24. A click inside the side pane or inside a window closes nothing, so their own buttons keep working. Client only. Not tried by hand: the attack, battle and Reports windows, the world map, the desktop build.
 
 ### BUG-0008 · A refused recall kept the march locked for a moment
 - **State:** Completed · **Milestone:** M8
 - [x] `recall` gives up its transaction before it answers that nobody is on the march (`world.rs`)
 - [x] Test (server): `a_march_whose_units_are_gone_ends_instead_of_stopping_the_loop` passes; it could not be made to fail here
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 204 tests, 2026-12-24
 - [x] Docs: CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Found by GitHub's run for `aab8cf6` on 2026-12-24: that test's march loop resolved 0 marches where it expected 1. The cause is inferred, not reproduced: the refused recall returned while its transaction still held the march's row lock (a dropped SQLx transaction rolls back a moment later), and the loop skips a locked march. In the game the loop would simply take it on its next pass.
 
@@ -592,6 +636,21 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Asked for by the owner on 2026-12-24 for "barrack, dock and airfield, mint"; asked which, the owner chose Barracks, Dock, Hangar and Mint, and one order for many levels (ADR-037). The levels all arrive together at the end. Tried in the browser with the HQ at level 4 and short building times: the button read "Upgrade to level 4" with the summed price and time, took 2,800 gold at once, and the Mint stood at level 4 when the time was up. The Build list said "to level 2" meanwhile; corrected after the try and not seen again. Not tried by hand: a Barracks, Dock or Hangar.
 
+### FEAT-0027 · Desktop releases that update themselves
+- **State:** In-Progress · **Milestone:** after M8 · **Source:** the owner, 2026-12-24 · **Decision:** ADR-042
+- [x] Read how the sibling projects do it first (`hyper-stack`, `omni-toaster`, `flex-taskbar`): how a release is built and published on each forge, and how the app finds, downloads and applies an update
+- [x] Settle before building: what the server does with a client older than it expects — the owner, 2026-12-25: refuse it and say update; also a release by version tag, and a check at start that installs only on a click
+- [x] Shared and server: clients name their version; one older than `MIN_CLIENT` gets HTTP 426 `client_too_old` — server test
+- [x] A build knows which forge it was published on (`NEOWAR_RELEASE_REPO`): one from GitHub asks GitHub, one from Forgejo asks Forgejo — unit test of both addresses
+- [x] A settings screen in the game shows the version, checks for a newer one, and updates to it
+- [x] Windows only for now; a download is checked against its published checksum before it replaces the game (the owner, 2026-12-24) — unit tests, and refused by hand with a wrong checksum
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 209 tests, 2026-12-25
+- [x] App: desktop release build against a stand-in forge on this machine — the Settings button read "update 0.2.0" at start; with a wrong published checksum "Update" said the download does not match and the game's file was unchanged; with the right one the file was replaced by the download (same SHA-256), the new one started and the old one was removed — 2026-12-25
+- [ ] CI builds the desktop client as a release and publishes it on GitHub and on Forgejo — `release.yml` on both and `scripts/package-release.ps1` are written; the script was run by hand, the workflows have never run
+- [ ] App: update an older real release to a newer one, once from each forge
+- [x] Docs: ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The two open boxes need two tags pushed by the owner (a first release, then a higher version). Not tried by hand: the `client_too_old` answer in the client (it shows the server's message like any refusal), a release talking to the live server over HTTPS, a virus scanner holding the new file, the Settings window on anything but Windows. The game is 71 MB, under the 100 MB the proxy in front of git.zacx.net lets through; the script stops at 95. The browser client needs none of this: it is always the server's build.
+
 ---
 
 ## Backlog
@@ -607,19 +666,6 @@ Not scheduled: work that would otherwise be forgotten.
 - [x] App: none — a test only
 - [x] Docs: CHECKLIST · README · GOTCHAS
 - **Notes:** Two faults in the test, none in the game. It stopped as soon as every building and node was done and then asserted a unit of every branch was on the island; when a navy or air building finished last, none was yet. With that fixed, about one run in three never finished: the bot spent every coin on research, upgrades and army training, and never had gold left for a first navy or air unit. Before both fixes, 6 of 19 local runs failed. The M4 bot test may share the pattern of asserting on a random outcome; not examined.
-
-### FEAT-0027 · Desktop releases that update themselves
-- **State:** Pending · **Milestone:** after M8 · **Source:** the owner, 2026-12-24
-- [ ] Read how the sibling projects do it first (`hyper-stack`, `omni-toaster`, `flex-taskbar`): how a release is built and published on each forge, and how the app finds, downloads and applies an update
-- [ ] CI builds the desktop client as a release and publishes it on GitHub and on Forgejo
-- [ ] A build knows which forge it was published on: one downloaded from GitHub looks for updates on GitHub, one from Forgejo on Forgejo
-- [ ] A settings screen in the game shows the version, checks for a newer one, and updates to it
-- [ ] Windows only for now; a download is checked against its published checksum before it replaces the game (the owner, 2026-12-24)
-- [ ] Settle before building: what the server does with a client older than it expects
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: desktop client — update an older release to a newer one, once from each forge
-- [ ] Docs: ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** Asked for "later". The game has no settings screen yet. The browser client needs none of this: it is always the server's build.
 
 ### FEAT-0009 · Guest sandbox
 - **State:** Pending · **Spec:** docs/ROADMAP.md → After version 1

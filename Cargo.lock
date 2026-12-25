@@ -5049,8 +5049,12 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "chrono",
+ "ehttp",
  "neowar-net",
  "neowar-shared",
+ "serde",
+ "serde_json",
+ "sha2",
  "web-sys",
 ]
 

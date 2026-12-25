@@ -268,11 +268,13 @@ pub fn settle(state: &mut PlayerState, config: &GameConfig, now: DateTime<Utc>) 
     trained.sort_by_key(|job| job.done_at);
     let trained: Vec<_> = trained
         .into_iter()
-        .map(|job| (job.troop, state.training_home(job)))
+        .map(|job| (job.troop, job.tile, state.training_home(job)))
         .collect();
     state.training.retain(|job| job.done_at > now);
-    for (troop, home) in trained {
-        match landing_tile(state, home) {
+    for (troop, tile, home) in trained {
+        // It stands where it was kept a tile; an order that found the
+        // island full looks for one now.
+        match tile.or_else(|| landing_tile(state, home)) {
             Some((x, y)) => state.units.push(Unit {
                 id: troop.id,
                 branch: troop.branch,
@@ -332,19 +334,29 @@ fn finish_buildings(state: &mut PlayerState, config: &GameConfig, now: DateTime<
     changed
 }
 
-/// Pays the Mint's gold for every whole minute up to `until`.
-fn mint_pays(state: &mut PlayerState, config: &GameConfig, until: DateTime<Utc>) -> bool {
-    let level = u64::from(state.built_levels(BuildingKind::Mint));
+/// Pays the whole coins the Mint has made up to `until`; the time that
+/// made a part of a coin stays unpaid until the coin is whole. `settle`
+/// does this; a client calls it to show the gold the server will find.
+pub fn mint_pays(state: &mut PlayerState, config: &GameConfig, until: DateTime<Utc>) -> bool {
     let Some(from) = state.minted_at else {
         return false;
     };
-    let minutes = (until - from).num_minutes();
-    if level == 0 || minutes <= 0 {
+    if state.built_levels(BuildingKind::Mint) == 0 {
         return false;
     }
-    let gold = config.buildings.mint_gold_per_minute * level * minutes as u64;
+    let rate = state.mint_rate(config);
+    if rate <= 0.0 {
+        // A Mint that makes nothing owes nothing for this time.
+        state.minted_at = Some(until.max(from));
+        return false;
+    }
+    let gold = state.minted(config, until);
+    if gold == 0 {
+        return false;
+    }
     state.resources.gold = state.resources.gold.saturating_add(gold);
-    state.minted_at = Some(from + Duration::minutes(minutes));
+    let paid_for = (gold as f64 / rate * 1000.0).ceil() as i64;
+    state.minted_at = Some((from + Duration::milliseconds(paid_for)).min(until));
     true
 }
 
@@ -378,6 +390,9 @@ fn grow_grid(state: &mut PlayerState, config: &GameConfig) {
     }
     for wounded in &mut state.wounded {
         wounded.tile = wounded.tile.map(|(x, y)| (x + shift, y + shift));
+    }
+    for job in &mut state.training {
+        job.tile = job.tile.map(|(x, y)| (x + shift, y + shift));
     }
     for building in &mut state.buildings {
         (building.x, building.y) = (building.x + shift, building.y + shift);
@@ -426,7 +441,10 @@ pub fn check(
     command: &Command,
     now: DateTime<Utc>,
 ) -> Result<(), RuleError> {
-    apply(&mut state.clone(), config, command, now, 0).map(drop)
+    // The server settles first, so the Mint's gold up to now counts.
+    let mut trial = state.clone();
+    mint_pays(&mut trial, config, now);
+    apply(&mut trial, config, command, now, 0).map(drop)
 }
 
 fn merge(
@@ -743,6 +761,7 @@ fn train(
         starts_at,
         done_at: starts_at + Duration::seconds(seconds),
         building: Some(home.id),
+        tile: landing_tile(state, Some(home.id)),
     });
     state.next_unit_id += 1;
     Ok(())
@@ -1496,7 +1515,7 @@ mod tests {
     #[test]
     fn loot_stays_within_the_table_and_rare_drops_happen_sometimes() {
         let config = GameConfig::default();
-        let table = &config.bandits.levels[2].loot;
+        let table = &config.bandits.levels[0].loot;
         let (mut tools, mut gems) = (0, 0);
         for seed in 0..2000 {
             let loot = roll_loot(table, &mut Rng::new(seed));
@@ -2204,7 +2223,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mint_pays_gold_for_each_whole_minute_and_each_level() {
+    fn the_mint_pays_gold_for_each_second_and_each_level() {
         let (mut state, config) = setup();
         rich(&mut state);
         built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
@@ -2212,23 +2231,36 @@ mod tests {
         let ready = state.minted_at.unwrap();
         let at = |seconds| ready + Duration::seconds(seconds);
         let gold = state.resources.gold;
-        assert_eq!(state.next_timer(), Some(at(60)));
+        // The Mint is no timer: what it has made is read from the state.
+        assert_eq!(state.next_timer(), None);
+        assert_eq!(state.minted(&config, at(9)), 2);
 
-        // Nothing for a part of a minute; 5 a minute at level 1.
-        assert!(!settle(&mut state, &config, at(59)));
+        // A coin every four seconds at level 1; a part of one is not lost.
+        assert!(!settle(&mut state, &config, at(3)));
         assert!(settle(&mut state, &config, at(150)));
-        assert_eq!(state.resources.gold, gold + 10);
+        assert_eq!(state.resources.gold, gold + 37);
+        assert_eq!(state.minted(&config, at(150)), 0);
         assert!(settle(&mut state, &config, at(180)));
-        assert_eq!(state.resources.gold, gold + 15);
+        assert_eq!(state.resources.gold, gold + 45);
+        for second in 181..=200 {
+            settle(&mut state, &config, at(second));
+        }
+        assert_eq!(state.resources.gold, gold + 50);
 
         // An upgrade is there at once and pays the new level from then on.
         state.buildings[0].level = 2;
         let upgrade = Command::Upgrade { building: mint };
-        apply(&mut state, &config, &upgrade, at(180), 1).unwrap();
+        apply(&mut state, &config, &upgrade, at(200), 1).unwrap();
         let gold = state.resources.gold;
         assert_eq!(state.building(mint).unwrap().level, 2);
         assert!(settle(&mut state, &config, at(420)));
-        assert_eq!(state.resources.gold, gold + 4 * 10);
+        assert_eq!(state.resources.gold, gold + 110);
+
+        // A Mint switched off in the config owes nothing for that time.
+        let mut off = config.clone();
+        off.buildings.mint_gold_per_second = 0.0;
+        assert!(!settle(&mut state, &off, at(1_000)));
+        assert!(!settle(&mut state, &config, at(1_001)));
     }
 
     #[test]
@@ -2398,13 +2430,26 @@ mod tests {
         let start = later(1_000);
         apply(&mut state, &config, &train, start, 1).unwrap();
         apply(&mut state, &config, &train, start, 1).unwrap();
+        // Each order keeps its tile from the start: nothing else may take it.
+        let kept: Vec<_> = state.training.iter().map(|job| job.tile.unwrap()).collect();
+        assert_ne!(kept[0], kept[1]);
+        for &(x, y) in &kept {
+            assert!(state.training_at(x, y).is_some() && !state.tile_free(x, y));
+            let onto = Command::Move {
+                unit: state.units[0].id,
+                x,
+                y,
+            };
+            assert!(refusal(&state, &config, onto).is_some());
+            assert!(!state.area_free(x, y, 1, None));
+        }
         let before = state.units.len();
         assert!(settle(&mut state, &config, start + Duration::hours(1)));
         assert_eq!((state.units.len(), state.reserve.len()), (before + 2, 0));
         let home = *state.building(barracks).unwrap();
         let first = state.units[before];
         let second = state.units[before + 1];
-        assert_ne!((first.x, first.y), (second.x, second.y));
+        assert_eq!(vec![(first.x, first.y), (second.x, second.y)], kept);
         for unit in [first, second] {
             assert!(!home.covers(unit.x, unit.y));
             let reach = |from: u8, at: u8| (i16::from(at) - i16::from(from)) as i32;
@@ -2413,8 +2458,8 @@ mod tests {
             assert!((-1..=size).contains(&dx) && (-1..=size).contains(&dy));
         }
 
-        // With every tile taken the next one waits in the reserve.
-        apply(&mut state, &config, &train, start + Duration::hours(1), 1).unwrap();
+        // Ordered with every tile taken, the next one keeps none and waits
+        // in the reserve.
         for y in 0..state.grid_size {
             for x in 0..state.grid_size {
                 if state.tile_free(x, y) {
@@ -2424,9 +2469,42 @@ mod tests {
                 }
             }
         }
+        apply(&mut state, &config, &train, start + Duration::hours(1), 1).unwrap();
+        assert_eq!(state.training[0].tile, None);
         let fielded = state.units.len();
         assert!(settle(&mut state, &config, start + Duration::hours(2)));
         assert_eq!((state.units.len(), state.reserve.len()), (fielded, 1));
+    }
+
+    #[test]
+    fn a_kept_training_tile_moves_with_the_island_when_the_hq_grows_it() {
+        let (mut state, config) = setup();
+        rich(&mut state);
+        let hq = built(&mut state, &config, BuildingKind::Hq, (0, 3), now());
+        built(
+            &mut state,
+            &config,
+            BuildingKind::Barracks,
+            (0, 6),
+            later(60),
+        );
+        let train = Command::Train {
+            branch: Branch::Army,
+            level: 1,
+            building: None,
+        };
+        apply(&mut state, &config, &train, later(100), 1).unwrap();
+        let (x, y) = state.training[0].tile.unwrap();
+        let size = state.grid_size;
+
+        let upgrade = Command::Upgrade { building: hq };
+        apply(&mut state, &config, &upgrade, later(101), 1).unwrap();
+        let shift = (state.grid_size - size) / 2;
+        assert!(shift > 0);
+        assert_eq!(state.training[0].tile, Some((x + shift, y + shift)));
+        assert!(settle(&mut state, &config, later(1_000)));
+        let unit = state.units.last().unwrap();
+        assert_eq!((unit.x, unit.y), (x + shift, y + shift));
     }
 
     #[test]
@@ -3104,7 +3182,7 @@ mod tests {
         state.units[1].level = 4;
         start_march(&mut state, &config, 1, &picked, None).unwrap();
         assert_eq!(march_speed(&state, &config, 1), Some(600.0));
-        assert_eq!(march_carry(&state, &config, 1), 6 * 200);
+        assert_eq!(march_carry(&state, &config, 1), 6 * 400);
 
         state.units[2].march = None;
         assert_eq!(march_speed(&state, &config, 1), Some(900.0));

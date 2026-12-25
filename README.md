@@ -176,6 +176,23 @@ http://neowar.zacx.net {
 }
 ```
 
+## Releasing the desktop client
+
+The Windows game client is published as a release on both forges and
+updates itself from the one it was downloaded from.
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml`, run
+   `cargo check` so `Cargo.lock` follows, and commit; let CI pass.
+2. Tag that commit `v<version>` and push the tag. `release.yml` on each
+   forge builds `neowar-client-windows-x64.exe`, writes `SHA256SUMS.txt`
+   and publishes both. A tag that does not match the version is refused.
+
+A running client looks for a newer release when it starts and shows it on
+its **Settings** button; **Update and restart** downloads it, checks it
+against the published checksum and replaces the game. The server refuses a
+client older than `MIN_CLIENT` in `crates/neowar-shared/src/version.rs`:
+raise it only in a version whose release is already published.
+
 ## Developing
 
 The definition of done is four commands, all green:

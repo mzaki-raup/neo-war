@@ -1,8 +1,13 @@
 //! Neo War game client, for the desktop and (built for `wasm32`) the browser.
 //! This file holds the sign-in screens; the island itself is in [`island`].
 
+// A released game opens no console window beside its own.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod island;
 mod iso;
+#[cfg(not(target_arch = "wasm32"))]
+mod update;
 mod world;
 
 use std::sync::Mutex;
@@ -17,27 +22,29 @@ use neowar_shared::protocol::{LoginResponse, UserInfo};
 use world::{WorldMap, WorldPlugin};
 
 fn main() {
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Neo War".into(),
-                // In a browser, fill the page instead of a fixed-size canvas.
-                fit_canvas_to_parent: true,
-                // Left on, the browser never sees Ctrl+V, so nothing can be
-                // pasted into a text field.
-                prevent_default_event_handling: false,
-                ..default()
-            }),
+    let mut app = App::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(update::UpdatePlugin);
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Neo War".into(),
+            // In a browser, fill the page instead of a fixed-size canvas.
+            fit_canvas_to_parent: true,
+            // Left on, the browser never sees Ctrl+V, so nothing can be
+            // pasted into a text field.
+            prevent_default_event_handling: false,
             ..default()
-        }))
-        .add_plugins(EguiPlugin::default())
-        .add_plugins(IslandPlugin)
-        .add_plugins(WorldPlugin)
-        .init_resource::<Session>()
-        .add_systems(Startup, spawn_camera)
-        .add_systems(PreUpdate, pointer_over_ui)
-        .add_systems(EguiPrimaryContextPass, session_ui)
-        .run();
+        }),
+        ..default()
+    }))
+    .add_plugins(EguiPlugin::default())
+    .add_plugins(IslandPlugin)
+    .add_plugins(WorldPlugin)
+    .init_resource::<Session>()
+    .add_systems(Startup, spawn_camera)
+    .add_systems(PreUpdate, pointer_over_ui)
+    .add_systems(EguiPrimaryContextPass, session_ui)
+    .run();
 }
 
 fn spawn_camera(mut commands: Commands) {
@@ -62,10 +69,15 @@ enum Outcome {
 /// stands. An account has one session, so signing in elsewhere ends this one.
 const SESSION_CHECK_SECONDS: f32 = 5.0;
 
-/// The server this client talks to until the player types another one.
+/// The server this client talks to until the player types another one. A
+/// release is built with the address of the public server; a build made by
+/// hand looks for one on this machine.
 #[cfg(not(target_arch = "wasm32"))]
 fn default_server() -> String {
-    "http://127.0.0.1:8080".to_owned()
+    match option_env!("NEOWAR_DEFAULT_SERVER") {
+        Some(server) if !server.is_empty() => server.to_owned(),
+        _ => "http://127.0.0.1:8080".to_owned(),
+    }
 }
 
 /// In a browser the game is served by the game server itself.

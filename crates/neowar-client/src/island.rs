@@ -349,7 +349,8 @@ fn receive(mut island: ResMut<Island>) {
 #[derive(Component)]
 struct CampReturn(DateTime<Utc>);
 
-/// Every frame: keeps the countdowns on beaten camps running.
+/// Every frame: keeps the countdowns on beaten camps and on units in
+/// training running.
 fn count_down(island: Res<Island>, mut labels: Query<(&CampReturn, &mut Text2d)>) {
     let now = island.now();
     for (camp, mut label) in &mut labels {
@@ -533,7 +534,11 @@ fn pointer(
             camp.respawn_at
                 .map_or(String::new(), |back| countdown(back, island.now()))
         )),
-        _ => None,
+        _ => tile.and_then(|(x, y)| state.training_at(x, y)).map(|job| {
+            let name = describe(config, job.troop.branch, job.troop.level);
+            let left = countdown(job.done_at, island.now());
+            format!("{name} in training: ready in {left}")
+        }),
     };
 
     let pressed = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
@@ -732,6 +737,26 @@ fn redraw(
             Transform::from_translation(iso::tile_center(x, y, size).extend(depth(x, y))),
             children![(
                 Text2d::new(format!("{}+", wounded.troop.level)),
+                Transform::from_xyz(0.0, 0.0, 0.5),
+            )],
+        ));
+    }
+    // A unit in training keeps its tile, faded, with the time it still needs.
+    for job in &state.training {
+        let Some((x, y)) = job.tile else {
+            continue;
+        };
+        commands.spawn((
+            IslandSprite,
+            Sprite::from_color(
+                branch_color(job.troop.branch).with_alpha(0.6),
+                Vec2::new(30.0, 26.0),
+            ),
+            Transform::from_translation(iso::tile_center(x, y, size).extend(depth(x, y))),
+            children![(
+                Text2d::new(countdown(job.done_at, island.now())),
+                TextFont::from_font_size(13.0),
+                CampReturn(job.done_at),
                 Transform::from_xyz(0.0, 0.0, 0.5),
             )],
         ));
@@ -1006,8 +1031,8 @@ fn building_effect(state: &PlayerState, config: &GameConfig, building: &Building
             level.saturating_mul(config.special.levels_per_center_level)
         ),
         BuildingKind::Mint => format!(
-            "Makes {} gold a minute.",
-            config.buildings.mint_gold_per_minute * u64::from(level)
+            "Makes {} gold a second.",
+            config.buildings.mint_gold_per_second * f64::from(level)
         ),
         _ => String::new(),
     }
@@ -1067,6 +1092,10 @@ impl Island {
             return;
         };
         let now = self.now();
+        // The Mint pays every second; the server adds it up when it next
+        // settles, so what is shown and offered counts it already.
+        let mut state = state;
+        rules::mint_pays(&mut state, &config, now);
         let r = &state.resources;
         ui.label(format!("Level {} · {} XP", state.level(&config), state.xp));
         ui.label(format!("Gold {} · Food {} · Oil {}", r.gold, r.food, r.oil));

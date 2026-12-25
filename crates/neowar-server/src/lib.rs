@@ -21,6 +21,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use neowar_shared::protocol::HealthResponse;
+use neowar_shared::version::{self, Version};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
@@ -130,9 +131,29 @@ pub fn router(state: AppState) -> Router {
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache"),
         ))
+        .layer(middleware::from_fn(refuse_old_clients))
         .layer(middleware::from_fn(read_body_first))
         .layer(middleware::from_fn_with_state(state.clone(), log_request))
         .with_state(state)
+}
+
+/// Refuses a client that names a version older than the server still
+/// answers, so it shows its update screen instead of misreading newer
+/// answers. A caller that names no version is let through: the health
+/// check, scripts, and whoever lies about it gain nothing, since every
+/// command is checked here whatever the client believes.
+async fn refuse_old_clients(request: Request, next: Next) -> Response {
+    let named = request.headers().get(version::CLIENT_VERSION_HEADER);
+    let named = named.and_then(|value| Version::parse(value.to_str().ok()?));
+    if named.is_some_and(|named| named < version::MIN_CLIENT) {
+        return error::ApiError::new(
+            StatusCode::UPGRADE_REQUIRED,
+            "client_too_old",
+            "This version of the game is too old for the server. Update it to play.",
+        )
+        .into_response();
+    }
+    next.run(request).await
 }
 
 /// The most a request body may hold; a larger one is refused.

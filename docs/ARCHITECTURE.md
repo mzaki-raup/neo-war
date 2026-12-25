@@ -117,7 +117,7 @@ Cost: SQL cannot easily query inside player state. That is acceptable; nothing i
 | `world_objects` | `id`, `kind`, `x`, `y`, `level`, `owner_id`, `node`, `amount`, `occupied_by`, unique `(x, y)` | Player islands, pirate camps, resource nodes. `occupied_by` is the march gathering at a node. |
 | `marches` | `id`, `owner_id`, `mission`, `state`, `target_x`, `target_y`, `from_x`, `from_y`, `to_x`, `to_y`, `cargo` (jsonb), `departed_at`, `next_event_at` | Index on `next_event_at`. `from` and `to` are the ends of the leg it is on. The units are in the owner's `PlayerState`, marked with the march's id. The row is deleted when the march is home (ADR-022). |
 | `battle_reports` | `id`, `attacker_id`, `defender_id`, `report` (jsonb), `created_at` | `defender_id` is null for pirates and bandits. |
-| `game_configs` | `version` (pk), `config` (jsonb), `updated_by`, `updated_at` | Append-only. The highest version is live. |
+| `game_configs` | `version` (pk), `config` (jsonb), `updated_by`, `updated_at` | Append-only. The highest version is live. At start, a newest version whose `balance` is behind the build's `config::BALANCE` is followed by the build's defaults as a new version. |
 
 ## 5. Time
 
@@ -157,6 +157,8 @@ outbound ──arrive──> (attack/raid: fight) ──────────
 ## 6. Protocol
 
 JSON over HTTP for requests, JSON over WebSocket for server push. All types live in `neowar-shared::protocol`.
+
+Every request from a client names its version in the header `x-neowar-client-version`. The server answers one older than `neowar_shared::version::MIN_CLIENT` with HTTP 426 and the code `client_too_old`, before anything else is looked at; a caller that names no version is let through (ADR-042).
 
 ### HTTP
 
@@ -258,6 +260,7 @@ Continuous integration runs `cargo fmt --check`, `cargo clippy -- -D warnings` a
 - Migrations run at startup.
 - `infra/docker-compose.yml` is the production stack, in the layout of the owner's other self-hosted projects: `nw-server` (the image `git.zacx.net/owner/nw-server`, built from the root `Dockerfile` with the browser client inside), `nw-postgres` and, under the `backup` profile, `nw-backup`. The server joins the shared edge network `docker_app_net`, where the reverse proxy reaches it by name and ends TLS; PostgreSQL is only on the stack's own `nw_data` network. No port is published on the host.
 - On Forgejo a push to `main` that passes the gate builds and pushes the image and restarts `nw-server` pinned to that commit. PostgreSQL is never recreated by a deploy.
+- The desktop client is released apart from the server. A tag `v<version>` matching the workspace version starts `release.yml` on each forge, which runs `scripts/package-release.ps1` and publishes `neowar-client-windows-x64.exe` and `SHA256SUMS.txt` as a release of that forge's repository. The build has that repository's address baked in (`NEOWAR_RELEASE_REPO`) and the public server as its sign-in default (`NEOWAR_DEFAULT_SERVER`). At start, and from its Settings window, the client asks that forge for the latest release; on the player's click it downloads the game, compares its SHA-256 with the published one, renames itself aside, puts the new file in its place and starts it (`crates/neowar-client/src/update.rs`, ADR-042).
 - Logging uses `tracing`, with a request id per HTTP call and a march id per march-loop step. Each HTTP call gives one line with its method, path, status and milliseconds (the health check only at debug level), and each resolved march step gives one; whatever else is logged while handling either carries the same id. A query string, a header or a body is never logged.
 - Backups are PostgreSQL dumps; the whole game state is in the one database. `nw-backup` writes one each day at 02:00 UTC into the `nw_backups` volume and keeps seven days. `infra/scripts/restore.sh`, run by hand in the same container with the server stopped, restores one into an empty database, or over the present one when told to `replace` it. A server test backs a game up, restores it into a clean server and plays on.
 

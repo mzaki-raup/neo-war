@@ -104,7 +104,7 @@ Building and upgrading cost gold, food (half as much as gold) and oil, and take 
 | **Command Center** | Number of heroes the player can own. |
 | **Communication Center** | Vision radius on the world map. |
 | **Special Force Center** | Allows converting army units to special forces; limits the level that can be converted. |
-| **Mint** | Makes gold every minute (`buildings.mint_gold_per_minute` for each level), also while the player is away. Needs no research. |
+| **Mint** | Makes gold every second (`buildings.mint_gold_per_second` for each level, 0.25 by default: a coin every four seconds at level 1, one a second at level 4), also while the player is away. A part of a coin is kept until it is whole. Needs no research. |
 
 The three branches are deliberately one pattern: a **cap building** sets how good units may be, and a **capacity building** sets how many train at once.
 
@@ -116,7 +116,7 @@ Only one of each building, except capacity buildings: the HQ level sets how many
 - Cost per unit: army uses gold and food; navy and air use gold and oil.
 - A unit can be trained directly at any level from 1 up to `level cap − 2`. Cost and time double with each level, so training high is a convenience, not a discount.
 - Each capacity building has its own queue: up to five units can be ordered in it at a time (`training.queue`). As many train at once as that building has levels; the rest wait their turn, in the order they were ordered. An order is paid when it is made.
-- A finished unit takes the free tile nearest the building it was trained in. With no free tile it goes to the reserve.
+- A unit keeps a tile from the moment it is ordered: the free tile nearest its building, shown faded with the time it still needs. Nothing else can stand there, and the finished unit appears on it. Ordered on a full island it keeps none, and when done takes a free tile or goes to the reserve.
 
 ### HQ defaults
 
@@ -138,7 +138,7 @@ One tree holds all research. A node has prerequisites (other nodes, HQ level, so
 Two kinds of node:
 
 - **Unlock nodes** cost gold, food (half as much as gold) and oil. They make a building or a feature available: Camp and Barracks, Shipyard and Dock, Airfield and Hangar, Hospital, Repair Center, Tech Center, Command Center, Communication Center, Special Force Center.
-- **Upgrade nodes** have several levels and cost tech crates plus gold and food. They need the Tech Center, and their level cannot exceed the Tech Center's level. They raise one stat for one branch: attack, hit points, training speed, or march speed.
+- **Upgrade nodes** have several levels and cost tech crates plus gold and food. Each level costs and takes 1.6 times the one before (`tech.level_factor`): a level always adds the same 5%, so its price rises more gently than a building's, which doubles. They need the Tech Center, and their level cannot exceed the Tech Center's level. They raise one stat for one branch: attack, hit points, training speed, or march speed.
 
 The tech tree screen shows every node with its state (locked, available, in progress, done), cost, missing requirements and remaining time.
 
@@ -212,6 +212,8 @@ A loot table per enemy level defines:
 - a chance for build tools and for a tech crate (common);
 - a small chance for gems, and a smaller chance for pearls, with a random amount (rare).
 
+The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 5–10% in oil, so a camp twice as strong pays twice as much. The chances rise with each level: build tools from 30% at level 1 to 75% at level 10, a tech crate from 15% to 60%, gems from 5% to 23%, pearls from 2% to 11%. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher.
+
 ### Player level
 
 XP comes from winning fights. Player level gates HQ upgrades and sets the level of respawning bandits.
@@ -263,7 +265,7 @@ A march sends a force from the player's island to a target cell and back.
 | Mission | At arrival |
 |---|---|
 | **Attack pirates** | Fight. On a win, XP at once and loot carried home; the camp is removed. The march returns; if every unit was lost it ends there. |
-| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. |
+| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. By default a unit carries 400 for each of its levels; a gold or food field holds 4,000–12,000 and gives 4 a second, an oil field 3,000–8,000 at 2.7 a second, gems and pearls one a minute. |
 | **Raid player** | Fight against the island's defence (below). On a win, carry off loot. The march returns. |
 
 Basic nodes give gold, food or oil. Special nodes give gems or pearls; they are much rarer and hold much less.
@@ -288,6 +290,8 @@ The admin client covers:
 - **Inspection:** view any player's state; grant resources and items (for testing and support).
 
 A configuration change applies to actions taken after it. Timers that are already running keep their end time.
+
+A config remembers which set of defaults it started from (`balance`). When a build ships a new balance, a server whose stored config is behind it stores the build's defaults as a new version at start. The versions before it stay in the history, where the admin can look at them and bring numbers back (ADR-043).
 
 ## 12. Deliberately left out of version 1
 

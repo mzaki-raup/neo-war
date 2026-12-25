@@ -38,6 +38,36 @@ async fn first_start_stores_the_default_config_once() {
     assert_eq!(response.config, GameConfig::default());
 }
 
+/// A server that stored its config under an older balance takes the build's
+/// defaults as a new version when it starts, once, and keeps the old one.
+#[tokio::test]
+async fn a_config_stored_under_an_older_balance_is_followed_by_the_new_defaults() {
+    let mut app = TestApp::spawn().await;
+    let mut old = serde_json::to_value(GameConfig::default()).unwrap();
+    old.as_object_mut().unwrap().remove("balance");
+    old["world"]["march_speed"]["army"] = 60.0.into();
+    sqlx::query("UPDATE game_configs SET config = $1")
+        .bind(&old)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    app.restart().await;
+    app.restart().await;
+    let stored: Vec<(i32, serde_json::Value)> =
+        sqlx::query_as("SELECT version, config FROM game_configs ORDER BY version")
+            .fetch_all(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[0], (1, old));
+
+    let response = player(&app).await.get_config().await.unwrap();
+    assert_eq!(response.version, 2);
+    assert_eq!(response.config, GameConfig::default());
+    assert_eq!(response.config.world.march_speed.army, 600.0);
+}
+
 #[tokio::test]
 async fn game_routes_need_a_signed_in_user_past_the_password_change() {
     let app = TestApp::spawn().await;

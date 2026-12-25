@@ -87,6 +87,15 @@ then the fix.
   Ctrl+V never raises the `paste` event that bevy_egui's text fields listen
   for, so nothing can be pasted.
 
+- **A program that starts its replacement is still holding its own file
+  for a moment.** After an update the new game could not delete
+  `neowar-client.exe.old` at start, because the old one had not finished
+  exiting. `remove_old_version` in `update.rs` tries for ten seconds on a
+  thread of its own.
+- **The desktop window takes no background clicks.** Driving the desktop
+  client from automation needs real mouse input on its window (full-screen
+  control), and a window the owner minimised cannot be captured at all.
+
 ## Driving the browser client from automation
 
 - **Typed keys are dropped until a frame is forced.** Click the field, take a
@@ -110,6 +119,15 @@ then the fix.
   letters and digits.
 - **Clicks in quick succession are dropped.** Hover, wait a second, click;
   and wait a second between two clicks on the same button.
+- **Signing in without typing.** When typed keys will not arrive at all, run
+  the login in the page (`fetch('/api/auth/login', …)`) and store
+  `<name>\n<token>` under `neowar.session`, the "stay signed in" key, then
+  reload. Throwaway accounts only.
+- **The M5 bot needs gold to be the scarce resource.** It trains with
+  whatever is left at the end of every step, so when food or oil runs out
+  before gold, training eats them and research never gets its price: the
+  bot then misses its day. A default that makes gold plentiful (a strong
+  Mint) shows up as that test failing some runs, not all.
 
 ## Patch scripts and text editing
 

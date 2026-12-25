@@ -28,7 +28,9 @@ pub struct LiveConfig {
 
 impl LiveConfig {
     /// Loads the newest stored config. An empty table first gets
-    /// `GameConfig::default()` as version 1.
+    /// `GameConfig::default()` as version 1. A stored config that started
+    /// from an older balance than this build's is followed by the build's
+    /// defaults as a new version; the older versions stay in the table.
     pub async fn load(db: &PgPool, now: DateTime<Utc>) -> anyhow::Result<Self> {
         sqlx::query(
             "INSERT INTO game_configs (version, config, updated_at)
@@ -55,6 +57,23 @@ impl LiveConfig {
             .validate()
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("stored game config version {version} is not valid"))?;
+        if config.balance >= neowar_shared::config::BALANCE {
+            return Ok(Self { version, config });
+        }
+        let (version, config) = (version + 1, GameConfig::default());
+        sqlx::query(
+            "INSERT INTO game_configs (version, config, updated_at) VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(version)
+        .bind(Stored(config.clone()))
+        .bind(now)
+        .execute(db)
+        .await?;
+        tracing::info!(
+            version,
+            "the stored game config was behind this build's balance; the defaults are now the newest version"
+        );
         Ok(Self { version, config })
     }
 }

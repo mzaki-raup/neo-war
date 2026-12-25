@@ -1,0 +1,101 @@
+name: Release
+
+# Push a tag `v0.2.0` whose number is the workspace version in Cargo.toml:
+# this builds the desktop game client for Windows and publishes it as a
+# release of this repository. .github/workflows/release.yml does the same on
+# GitHub when the tag reaches it, so each forge has its own release of the
+# same version. The two builds differ in one constant, NEOWAR_RELEASE_REPO:
+# a client downloaded here looks for its next version here, one downloaded
+# from GitHub looks there (crates/neowar-client/src/update.rs).
+#
+# The client reads exactly these two files of a release, and installs
+# nothing without the second:
+#
+#   neowar-client-windows-x64.exe   the game
+#   SHA256SUMS.txt                  what the download is checked against
+#
+# A tag does not start ci.yml (its push filter is branches only), and
+# nothing here deploys: the server is deployed by a push to main. Tag a
+# commit that CI has already passed; the gate is not run again here.
+#
+# As in ci.yml, no published actions: the Windows runner cannot fetch them.
+on:
+  push:
+    tags: ['v*']
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  CARGO_TERM_COLOR: always
+  # ci.yml's folders, so a release build reuses what is already fetched. The
+  # release profile has its own subfolder of the target folder.
+  CARGO_HOME: C:\nw-ci\cargo
+  CARGO_TARGET_DIR: C:\nw-ci\target
+  # Baked into the client: where it looks for updates, and the server its
+  # sign-in screen starts with.
+  NEOWAR_RELEASE_REPO: ${{ github.server_url }}/${{ github.repository }}
+  NEOWAR_DEFAULT_SERVER: https://neowar.zacx.net
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out this tag
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-ChildItem -Force . | Remove-Item -Recurse -Force
+          git init --quiet --initial-branch=release .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          # The credential goes on the command line only, never into .git/config.
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:TOKEN"))
+          $auth = "http.extraheader=Authorization: Basic $basic"
+          git -c $auth fetch --quiet --depth=1 origin ${{ github.sha }}
+          git checkout --quiet --detach FETCH_HEAD
+          git log --oneline -1
+
+      - name: Rust toolchain
+        run: |
+          $ErrorActionPreference = "Stop"
+          rustup update stable
+          rustup default stable
+          rustc --version; cargo --version
+
+      - name: Build and package
+        run: pwsh -NoProfile -File scripts/package-release.ps1 -Tag "${{ github.ref_name }}" -Jobs 4
+
+      # The release is created as a draft and published only once both files
+      # are on it, so no client ever finds it half made.
+      - name: Publish the release
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $api = "${{ github.server_url }}/api/v1/repos/${{ github.repository }}"
+          $headers = @{ Authorization = "token $env:TOKEN" }
+          $body = @{ tag_name = $tag; name = "Neo War $($tag.TrimStart('v'))"; body = "The desktop game client for Windows."; draft = $true } | ConvertTo-Json
+          $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json' -Body $body
+          Write-Host "Draft release $($release.id) created."
+          foreach ($file in Get-ChildItem dist -File) {
+            $uri = "$api/releases/$($release.id)/assets?name=$([uri]::EscapeDataString($file.Name))"
+            # The link to the forge drops connections now and then.
+            $sent = $false
+            for ($try = 1; $try -le 5 -and -not $sent; $try++) {
+              try {
+                Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Form @{ attachment = Get-Item $file.FullName } | Out-Null
+                $sent = $true
+              } catch {
+                Write-Host "Attempt ${try}: $($file.Name) was not uploaded: $($_.Exception.Message)"
+                Start-Sleep -Seconds 10
+              }
+            }
+            if (-not $sent) { throw "Could not upload $($file.Name) after 5 attempts." }
+            Write-Host "Attached $($file.Name)"
+          }
+          $publish = @{ draft = $false } | ConvertTo-Json
+          Invoke-RestMethod -Method Patch -Uri "$api/releases/$($release.id)" -Headers $headers -ContentType 'application/json' -Body $publish | Out-Null
+          Write-Host "Published $tag."

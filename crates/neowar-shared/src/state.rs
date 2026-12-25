@@ -93,7 +93,7 @@ impl Building {
     }
 }
 
-/// A unit in training. It takes a tile on the island when done.
+/// A unit in training. It keeps a tile on the island from the order on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Training {
     pub troop: Troop,
@@ -105,6 +105,11 @@ pub struct Training {
     /// before each building had its own queue: the first one of its branch.
     #[serde(default)]
     pub building: Option<BuildingId>,
+    /// The tile kept for it. `None` when the island was full at the order,
+    /// and in an island stored before orders kept a tile: it then takes a
+    /// free tile, or joins the reserve, when done.
+    #[serde(default)]
+    pub tile: Option<(u8, u8)>,
 }
 
 /// The tech node being researched. It gains a level when done.
@@ -325,11 +330,30 @@ impl PlayerState {
         self.wounded.iter().find(here)
     }
 
+    /// The unit in training that keeps this tile.
+    pub fn training_at(&self, x: u8, y: u8) -> Option<&Training> {
+        self.training.iter().find(|job| job.tile == Some((x, y)))
+    }
+
+    /// Gold a second from the Mint at the level it has.
+    pub fn mint_rate(&self, config: &GameConfig) -> f64 {
+        config.buildings.mint_gold_per_second * f64::from(self.built_levels(BuildingKind::Mint))
+    }
+
+    /// Whole coins the Mint has made since it last paid, up to `until`.
+    pub fn minted(&self, config: &GameConfig, until: DateTime<Utc>) -> u64 {
+        let passed = self
+            .minted_at
+            .map_or(0, |from| (until - from).num_milliseconds());
+        (self.mint_rate(config) * passed.max(0) as f64 / 1000.0) as u64
+    }
+
     /// Whether a unit could stand here.
     pub fn tile_free(&self, x: u8, y: u8) -> bool {
         self.in_bounds(x, y)
             && self.unit_at(x, y).is_none()
             && self.wounded_at(x, y).is_none()
+            && self.training_at(x, y).is_none()
             && self.camp_at(x, y).is_none()
             && self.building_at(x, y).is_none()
     }
@@ -345,6 +369,7 @@ impl PlayerState {
                 self.in_bounds(x, y)
                     && self.unit_at(x, y).is_none()
                     && self.wounded_at(x, y).is_none()
+                    && self.training_at(x, y).is_none()
                     && self.camp_at(x, y).is_none()
                     && self
                         .building_at(x, y)
@@ -567,16 +592,15 @@ impl PlayerState {
     }
 
     /// The earliest moment at which [`crate::rules::settle`] would change
-    /// something, if any timer is running.
+    /// something, if any timer is running. The Mint is not one: it pays
+    /// every second, and [`PlayerState::minted`] says how much.
     pub fn next_timer(&self) -> Option<DateTime<Utc>> {
         let camps = self.camps.iter().filter_map(|camp| camp.respawn_at);
         let healing = self.wounded.iter().filter_map(|unit| unit.healing_until);
         let building = self.buildings.iter().filter_map(|b| b.busy_until);
         let training = self.training.iter().map(|job| job.done_at);
         let research = self.research.iter().map(|research| research.done_at);
-        let mint = self.minted_at.map(|at| at + chrono::Duration::minutes(1));
         camps
-            .chain(mint)
             .chain(healing)
             .chain(building)
             .chain(training)

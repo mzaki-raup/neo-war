@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.3 — 2026-12-25
+
 - Fixed: a gold, food or oil field gathered to nothing stays on the map, faded, and is full again at the next refill, instead of vanishing and reappearing somewhere far away; oil fields are violet, where they were a grey hard to see on the map, and every field shows the first letter of what it gives (BUG-0010)
 - Changed: what is under the pointer is named in a hint beside it, on the island and on the world map; a building's hint says what it does (CR-0017)
 - Added: "Play as guest" on the sign-in screen: a visitor without an account plays for 15 minutes in a sandbox world of its own, against computer players that build, gather and raid; then the game starts again from nothing. At most 20 guests at once (FEAT-0009)

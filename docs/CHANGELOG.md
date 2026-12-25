@@ -44,6 +44,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changed: default loot follows the level: a camp or a pirate fleet pays a share of what its force costs to train, pirates half as much again, and the chance of build tools, tech crates, gems and pearls rises with every level (CR-0012)
 - Changed: by default a research upgrade level costs and takes 1.6 times the one before, not twice; fields on the world map hold twice as much and give it four times as fast, and a unit carries 400 a level (CR-0012)
 - Changed: a build with a new balance puts its default numbers on a server that already stored a config, as a new version, so the faster marches and the rest reach the live game with the deploy (CR-0013)
+- Fixed: the island's side pane scrolls when it is taller than the screen, so the sections under a long Training list can be reached (BUG-0009)
 - Changed: a unit in training keeps its tile from the order on, shown faded with the time it still needs (CR-0014)
 - Changed: a click on the map closes any open window (CR-0010)
 - Fixed: a refused recall held its march locked for a moment after answering, so the march loop could skip it; seen as a failed test on GitHub (BUG-0008)

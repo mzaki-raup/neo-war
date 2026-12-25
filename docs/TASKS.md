@@ -102,7 +102,7 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0028
-Bugs : BUG-0009
+Bugs : BUG-0010
 Change Request : CR-0015
 ```
 
@@ -526,6 +526,15 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
 
+### BUG-0009 · The side pane ran off the screen with many orders in training
+- **State:** Completed · **Milestone:** M8
+- [x] The island's side pane scrolls once it is taller than the screen (`session_ui` in `main.rs`)
+- [ ] Test: none — the pane's layout has no test; the browser check is the check
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 212 tests, 2026-12-25
+- [x] App: browser client on a throwaway database, in a window 460 high — the pane ended above the window's edge with a scroll bar, and the wheel over it reached Build, Wounded and Sign out while the map stayed as it was — 2026-12-25
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "please make the side panel scrollable, i didn't see other section when training multiple army, navy and air force." Each order adds a line to the Training section (CR-0009), which pushed Build, Reserve, Wounded and Sign out below the window's edge. The Test box stays open: nothing tests the pane's layout. Tried with army orders and five wounded in a short window, not with navy and air orders; not tried: the desktop build, a touch drag on the pane.
+
 ### CR-0014 · A unit in training keeps its tile
 - **State:** Completed · **Spec:** docs/DESIGN.md §4 Training · **Milestone:** M8
 - [x] State: `Training::tile` (`#[serde(default)]`); `training_at`; `tile_free` and `area_free` count it as taken
@@ -646,7 +655,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Windows only for now; a download is checked against its published checksum before it replaces the game (the owner, 2026-12-24) — unit tests, and refused by hand with a wrong checksum
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 209 tests, 2026-12-25
 - [x] App: desktop release build against a stand-in forge on this machine — the Settings button read "update 0.2.0" at start; with a wrong published checksum "Update" said the download does not match and the game's file was unchanged; with the right one the file was replaced by the download (same SHA-256), the new one started and the old one was removed — 2026-12-25
-- [x] CI builds the desktop client as a release and publishes it on GitHub and on Forgejo — tag `v0.1.0` on `9a5752a`, 2026-12-25: Forgejo run 30 and GitHub's Release run both passed and published `neowar-client-windows-x64.exe` (71 MB) with `SHA256SUMS.txt`; each download matched its published checksum, and each file holds its own forge's address and `https://neowar.zacx.net`
+- [x] CI builds the desktop client as a release and publishes it on GitHub and on Forgejo — tag `v0.1.0` on `9a5752a`, 2026-12-25: Forgejo run 30 and GitHub's Release run both passed and published `neowar-client-windows-x64.exe` (71 MB) with `SHA256SUMS.txt`; each download matched its published checksum, and each file holds its own forge's address and `https://neowar.zacx.net`. `v0.1.1` (`2c70b73`) followed the same day the same way, so an update from 0.1.0 to 0.1.1 can now be tried from each forge
 - [ ] App: update an older real release to a newer one, once from each forge
 - [x] Docs: ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The two open boxes need two tags pushed by the owner (a first release, then a higher version). Not tried by hand: the `client_too_old` answer in the client (it shows the server's message like any refusal), a release talking to the live server over HTTPS, a virus scanner holding the new file, the Settings window on anything but Windows. The game is 71 MB, under the 100 MB the proxy in front of git.zacx.net lets through; the script stops at 95. The browser client needs none of this: it is always the server's build.

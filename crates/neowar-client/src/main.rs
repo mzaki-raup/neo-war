@@ -325,10 +325,16 @@ fn session_ui(
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| {
+            // The pane is never taller than the screen: what does not fit
+            // is reached by scrolling.
+            let room = (ctx.content_rect().height() - 80.0).max(120.0);
             ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
                 Screen::Login => login_screen(ui, session),
                 Screen::ChangePassword => change_password_screen(ui, session),
-                Screen::Home => home_screen(ui, session, &mut island, &mut map),
+                Screen::Home => {
+                    let pane = egui::ScrollArea::vertical().max_height(room);
+                    pane.show(ui, |ui| home_screen(ui, session, &mut island, &mut map));
+                }
             });
             if session.pending.is_some() {
                 ui.spinner();

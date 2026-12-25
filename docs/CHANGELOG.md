@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Nothing yet.
+- Added: God Mode sets a player's XP, level and every research level, and fills a player to the maximum of everything in one click (FEAT-0030)
 
 ## 0.1.5 — 2026-12-25
 

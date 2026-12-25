@@ -119,6 +119,13 @@ pub struct StateResponse {
     pub battle: Option<Battle>,
 }
 
+/// `PUT /api/admin/players/{id}/xp`: the player's total XP from now on.
+/// Their level follows from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetXpRequest {
+    pub xp: u64,
+}
+
 /// One entry of `GET /api/reports`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReportEntry {

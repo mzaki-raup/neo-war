@@ -179,6 +179,7 @@ Last updated: 2026-12-23
 | Oil level with food | In-Progress | CR-0015 · 2026-12-25 · numbers; M5 bot 3.5–4.1 h in five runs. Open: seen on the live server |
 | Every victory gives some of everything | Completed | CR-0025 · 2026-12-25 · shared tests, the gate, two fights through the API of a running server. Not tried: a pirate fight by hand |
 | Sign out in the status bar | Completed | CR-0026 · 2026-12-25 · seen and used in the browser. Not seen on the desktop |
+| God Mode: XP, level, research, fill to the maximum | Completed | FEAT-0030 · 2026-12-25 · server test; filled to the maximum and seen on the island in the browser. **Not done:** one field by hand, another player, the desktop |
 | God Mode for admins | Completed | FEAT-0029 · 2026-12-25 · server test; button, player list, loaded amounts, a set and a settings save seen in the browser. **Not done:** a number changed by hand, a player's view, the desktop |
 | Dragging the ground moves the view | Completed | CR-0022 · 2026-12-25 · seen on the desktop, island and world map. Not tried with a finger |
 | Level and resources along the top | Completed | CR-0023 · 2026-12-25 · seen on the desktop. Not seen wrapping on a narrow screen |

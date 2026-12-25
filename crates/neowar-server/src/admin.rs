@@ -1,5 +1,6 @@
 //! `/api/admin` handlers. Every one takes the [`Admin`] extractor.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
 use axum::Json;
@@ -9,7 +10,7 @@ use chrono::{DateTime, Utc};
 use neowar_shared::config::GameConfig;
 use neowar_shared::protocol::{
     ConfigResponse, ConfigVersionInfo, CreateUserRequest, MetricsResponse, SaveConfigRequest,
-    StateResponse, UpdateUserRequest, UserInfo,
+    SetXpRequest, StateResponse, UpdateUserRequest, UserInfo,
 };
 use neowar_shared::state::Resources;
 use sqlx::types::Json as Stored;
@@ -208,13 +209,15 @@ fn not_found() -> ApiError {
     )
 }
 
-/// Loads a player's island for an admin, adding `grant` to it if given.
-/// What an admin does to what a player owns.
+/// What an admin does to a player's island.
 enum Change {
     Add(Resources),
     Set(Resources),
+    Xp(u64),
+    Tech(BTreeMap<String, u8>),
 }
 
+/// Loads a player's island for an admin, making `change` to it if given.
 async fn inspect(
     state: &AppState,
     user_id: i64,
@@ -233,6 +236,22 @@ async fn inspect(
     match &change {
         Some(Change::Add(grant)) => player.resources.add(grant),
         Some(Change::Set(resources)) => player.resources = *resources,
+        Some(Change::Xp(xp)) => player.xp = *xp,
+        Some(Change::Tech(levels)) => {
+            for (id, level) in levels {
+                let known = live.config.tech.node(id);
+                if known.is_none_or(|node| *level > node.max_level()) {
+                    return Err(ApiError::invalid(
+                        "invalid_research",
+                        format!("There is no research \"{id}\" with a level {level}."),
+                    ));
+                }
+            }
+            player.tech = levels.clone();
+            player.tech.retain(|_, level| *level > 0);
+            // A research under way would add a level to what was just set.
+            player.research = None;
+        }
         None => {}
     }
     if changed || change.is_some() {
@@ -273,6 +292,30 @@ pub async fn set_resources(
     Json(resources): Json<Resources>,
 ) -> ApiResult<Json<StateResponse>> {
     inspect(&state, id, Some(Change::Set(resources))).await
+}
+
+/// Sets a player's XP, and with it their level. What they already built
+/// stays, even where it now stands above what their level allows.
+pub async fn set_xp(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<i64>,
+    Json(request): Json<SetXpRequest>,
+) -> ApiResult<Json<StateResponse>> {
+    inspect(&state, id, Some(Change::Xp(request.xp))).await
+}
+
+/// Sets the level of every research a player has: a node left out is not
+/// researched. Each level is checked against the live config; what the
+/// node requires, the HQ and the Tech Center are not, for this is an admin
+/// deciding, not a player researching.
+pub async fn set_tech(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<i64>,
+    Json(levels): Json<BTreeMap<String, u8>>,
+) -> ApiResult<Json<StateResponse>> {
+    inspect(&state, id, Some(Change::Tech(levels))).await
 }
 
 /// What the server is doing: counts read from the database now, and the

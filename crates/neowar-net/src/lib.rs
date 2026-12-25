@@ -1,6 +1,7 @@
 //! Typed client for the Neo War server API, used by the game client, the
 //! admin client and the server's own integration tests.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::mpsc;
 
@@ -8,7 +9,7 @@ use ehttp::{Method, Request};
 use neowar_shared::protocol::{
     ChangePasswordRequest, ConfigResponse, ConfigVersionInfo, CreateUserRequest, ErrorResponse,
     Event, HealthResponse, LoginRequest, LoginResponse, MetricsResponse, ReportEntry,
-    SaveConfigRequest, StateResponse, UpdateUserRequest, UserInfo,
+    SaveConfigRequest, SetXpRequest, StateResponse, UpdateUserRequest, UserInfo,
 };
 use neowar_shared::rules::Command;
 use neowar_shared::state::{MarchId, Resources};
@@ -248,6 +249,35 @@ impl Client {
                 Method::PUT,
                 &format!("/api/admin/players/{user_id}/resources"),
                 Some(to),
+            )
+            .await?,
+        )
+    }
+
+    /// Sets a player's total XP; their level follows from it.
+    pub async fn set_xp(&self, user_id: i64, xp: u64) -> Result<StateResponse> {
+        parse(
+            self.send(
+                Method::PUT,
+                &format!("/api/admin/players/{user_id}/xp"),
+                Some(&SetXpRequest { xp }),
+            )
+            .await?,
+        )
+    }
+
+    /// Sets the level of every research a player has; a node left out is
+    /// not researched.
+    pub async fn set_tech(
+        &self,
+        user_id: i64,
+        levels: &BTreeMap<String, u8>,
+    ) -> Result<StateResponse> {
+        parse(
+            self.send(
+                Method::PUT,
+                &format!("/api/admin/players/{user_id}/tech"),
+                Some(levels),
             )
             .await?,
         )

@@ -101,7 +101,7 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0030
+Features : FEAT-0031
 Bugs : BUG-0012
 Change Request : CR-0027
 ```
@@ -538,6 +538,18 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: a throwaway server, 2026-12-25 — a new island had one gold, four oil and no food field within 8 cells; a minute later two of each (database query, not the screen)
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25, after BUG-0010 was live: "Still no oil resource in world map." BUG-0010 fixed a real fault but not this one. The live server was not looked at; the cause is the arithmetic above. The map ends up with more fields than the configured counts, by up to six for an island.
+
+### FEAT-0030 · God Mode sets XP, level and research, and fills a player to the maximum
+- **State:** Completed · **Milestone:** M8 · **Decision:** ADR-052
+- [x] Server: `PUT /api/admin/players/{id}/xp` sets the total XP (the level follows); `PUT /api/admin/players/{id}/tech` sets the level of every research, refusing a node the live config does not have or a level above its highest, and ends a research under way
+- [x] Net: `Client::set_xp`, `Client::set_tech`
+- [x] Client: the Players form gains Level and XP (choosing a level puts the XP where that level starts), a row per research with its highest level, and "Fill in the maximum of everything"; one button, "Set all of this", sends the three requests
+- [x] Test (server): `a_grant_appears_in_the_players_state` sets XP up and down and checks the level, sets every research to its highest and back to none, and is refused for a level too high, an unknown node and nobody; a player gets 403 on both routes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
+- [x] App: the browser on a throwaway server, 2026-12-25 — an admin filled their own form to the maximum and set it; the island then showed level 20, 22,000 XP, 1,000,000,000 of each resource and every unlock research "Done"
+- [ ] App: one field changed by hand; another player's form; the desktop build; the form's scroll bar at the window's edge (moved after the look)
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "add set XP and level in God Mode", "add also all research level for player in god mode", "i want to test the player to the max". Buildings are not set here: with the level and the resources a player upgrades them at once in the game.
 
 ### FEAT-0029 · God Mode: an admin sets resources and edits settings in the game
 - **State:** Completed · **Milestone:** M8 · **Decision:** ADR-051

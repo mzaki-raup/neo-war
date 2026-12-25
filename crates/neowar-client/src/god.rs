@@ -4,6 +4,7 @@
 //! server checks the role on every request: hiding the button from players
 //! is a courtesy, not the rule.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
@@ -55,6 +56,10 @@ pub struct GodMode {
     /// numbers in the form start from it.
     picked: Option<i64>,
     amounts: Option<Resources>,
+    /// Their total XP, in the form.
+    xp: u64,
+    /// The level of each research, in the form.
+    tech: BTreeMap<String, u8>,
     /// The live config as text, and the version it was read from.
     config_text: String,
     version: Option<i32>,
@@ -99,6 +104,8 @@ fn god_ui(
             Got::Player(id, Ok(response)) => {
                 if god.picked == Some(id) {
                     god.amounts = Some(response.state.resources);
+                    god.xp = response.state.xp;
+                    god.tech = response.state.tech;
                 }
                 if me == Some(id) {
                     island.refetch = true;
@@ -126,6 +133,17 @@ fn god_ui(
         }));
     }
 
+    // The XP each level starts at, to show and set XP as a level, and
+    // every research with its name and highest level.
+    let (level_xp, nodes) = match &island.config {
+        Some(config) => (
+            config.progression.level_xp.clone(),
+            (config.tech.nodes.iter())
+                .map(|node| (node.id.clone(), node.name.clone(), node.max_level()))
+                .collect(),
+        ),
+        None => (Vec::new(), Vec::new()),
+    };
     let ctx = contexts.ctx_mut()?;
     let mut open = true;
     egui::Window::new("⚡ God Mode")
@@ -141,7 +159,7 @@ fn god_ui(
             });
             ui.separator();
             ui.add_enabled_ui(god.pending.is_none(), |ui| match god.tab {
-                Tab::Players => players_tab(ui, god, &session, me),
+                Tab::Players => players_tab(ui, god, &session, me, &level_xp, &nodes),
                 Tab::Settings => settings_tab(ui, god, &session),
             });
             if god.pending.is_some() {
@@ -158,8 +176,18 @@ fn god_ui(
     Ok(())
 }
 
-/// Pick a player and set what they own.
-fn players_tab(ui: &mut egui::Ui, god: &mut GodMode, session: &Session, me: Option<i64>) {
+/// The most the form gives of anything counted.
+const MOST: u64 = 1_000_000_000;
+
+/// Pick a player and set what they own, their XP, level and research.
+fn players_tab(
+    ui: &mut egui::Ui,
+    god: &mut GodMode,
+    session: &Session,
+    me: Option<i64>,
+    level_xp: &[u64],
+    nodes: &[(String, String, u8)],
+) {
     let mut pick = None;
     egui::ScrollArea::vertical()
         .id_salt("god_players")
@@ -186,28 +214,81 @@ fn players_tab(ui: &mut egui::Ui, god: &mut GodMode, session: &Session, me: Opti
         ui.label("Pick a player to see and set what they own.");
         return;
     };
+    let (xp, tech) = (&mut god.xp, &mut god.tech);
     ui.separator();
-    egui::Grid::new("god_amounts")
-        .num_columns(2)
+    if ui.button("Fill in the maximum of everything").clicked() {
+        *xp = level_xp.last().copied().unwrap_or(0);
+        *amounts = Resources {
+            gold: MOST,
+            food: MOST,
+            oil: MOST,
+            gems: MOST,
+            pearls: MOST,
+            build_tools: MOST,
+            tech_crates: MOST,
+        };
+        *tech = (nodes.iter())
+            .map(|(id, _, max)| (id.clone(), *max))
+            .collect();
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("god_form")
+        .auto_shrink([false, true])
+        .max_height(300.0)
         .show(ui, |ui| {
-            for (label, amount) in [
-                ("Gold", &mut amounts.gold),
-                ("Food", &mut amounts.food),
-                ("Oil", &mut amounts.oil),
-                ("Build Tools", &mut amounts.build_tools),
-                ("Tech Crates", &mut amounts.tech_crates),
-                ("Gems", &mut amounts.gems),
-                ("Pearls", &mut amounts.pearls),
-            ] {
-                ui.label(label);
-                ui.add(egui::DragValue::new(amount).range(0..=1_000_000_000u64));
-                ui.end_row();
-            }
+            egui::Grid::new("god_amounts")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    // The level is only another way to read the XP: choosing a
+                    // level puts the XP at the point where that level starts.
+                    let highest = level_xp.len() + 1;
+                    let mut level = 1 + level_xp.iter().filter(|needed| *xp >= **needed).count();
+                    ui.label("Level");
+                    if ui
+                        .add(egui::DragValue::new(&mut level).range(1..=highest))
+                        .changed()
+                    {
+                        *xp = level.checked_sub(2).map_or(0, |index| level_xp[index]);
+                    }
+                    ui.end_row();
+                    ui.label("XP");
+                    ui.add(egui::DragValue::new(xp).range(0..=MOST));
+                    ui.end_row();
+                    for (label, amount) in [
+                        ("Gold", &mut amounts.gold),
+                        ("Food", &mut amounts.food),
+                        ("Oil", &mut amounts.oil),
+                        ("Build Tools", &mut amounts.build_tools),
+                        ("Tech Crates", &mut amounts.tech_crates),
+                        ("Gems", &mut amounts.gems),
+                        ("Pearls", &mut amounts.pearls),
+                    ] {
+                        ui.label(label);
+                        ui.add(egui::DragValue::new(amount).range(0..=MOST));
+                        ui.end_row();
+                    }
+                    for (id, name, max) in nodes {
+                        ui.label(format!("Research: {name}"));
+                        let level = tech.entry(id.clone()).or_insert(0);
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(level).range(0..=*max));
+                            ui.label(format!("of {max}"));
+                        });
+                        ui.end_row();
+                    }
+                });
         });
-    if ui.button("Set these amounts").clicked() {
-        let (client, to) = (session.client.clone(), *amounts);
+    if ui.button("Set all of this").clicked() {
+        let (client, to, xp, tech) = (session.client.clone(), *amounts, *xp, tech.clone());
         god.start(neowar_net::spawn(async move {
-            Got::Player(id, client.set_resources(id, &to).await)
+            // Three requests, each its own transaction: one that fails
+            // leaves the earlier ones done, and the form says so.
+            let set = async {
+                client.set_resources(id, &to).await?;
+                client.set_xp(id, xp).await?;
+                client.set_tech(id, &tech).await
+            };
+            Got::Player(id, set.await)
         }));
     }
 }

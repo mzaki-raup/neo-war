@@ -989,3 +989,24 @@ An admin now plays with the power to give themselves anything, on the live
 world as well; that is the owner's choice. The two clients share the
 config editor's idea but not its code.
 
+## ADR-052 · God Mode sets progress the rules would not allow
+
+**Status:** Implemented M8 · the owner's request on 2026-12-25
+
+**Context.** The owner wants to test a player "to the max" without
+playing there: XP, level and every research.
+
+**Decision.** Two admin routes set XP and the research levels directly.
+The level is not stored; it is read from the XP, so setting a level is
+setting the XP at which it starts. Research levels are checked only
+against what the config defines (the node exists, the level is not above
+its highest). What a player would need first (the nodes it requires, the
+HQ level, the Tech Center's level) is not checked, and a research under
+way is ended, since finishing it would add a level to what was just set.
+
+**Consequences.** An admin can put a player in a state no player could
+reach, such as upgrades researched without a Tech Center; the rules read
+those levels as they are. XP set lower leaves buildings above what the
+level allows; they stay. Setting all of a form is three requests, each
+its own transaction, so a failure part way leaves the earlier ones done.
+

@@ -184,6 +184,8 @@ fn api(state: AppState) -> Router {
             "/api/admin/players/{id}/resources",
             put(admin::set_resources),
         )
+        .route("/api/admin/players/{id}/xp", put(admin::set_xp))
+        .route("/api/admin/players/{id}/tech", put(admin::set_tech))
         .route("/api/admin/metrics", get(admin::metrics))
         .with_state(state)
 }

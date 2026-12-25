@@ -1,5 +1,7 @@
 mod common;
 
+use std::collections::BTreeMap;
+
 use chrono::Duration;
 use common::*;
 use neowar_net::Client;
@@ -361,6 +363,46 @@ async fn a_grant_appears_in_the_players_state() {
     assert_eq!((set.units, set.xp), (state.units.clone(), state.xp));
     assert_eq!(player.get_state().await.unwrap().state.resources, exact);
     assert_api_error(admin.set_resources(9_999, &exact).await, 404, "not_found");
+
+    // XP is set the same way, up and down, and the level follows it.
+    let config = GameConfig::default();
+    let raised = admin.set_xp(info.id, 9_000).await.unwrap().state;
+    assert_eq!((raised.xp, raised.level(&config)), (9_000, 16));
+    assert_eq!(raised.resources, exact);
+    let lowered = admin.set_xp(info.id, 0).await.unwrap().state;
+    assert_eq!((lowered.xp, lowered.level(&config)), (0, 1));
+    assert_eq!(player.get_state().await.unwrap().state.xp, 0);
+    assert_api_error(admin.set_xp(9_999, 1).await, 404, "not_found");
+
+    // Research: every node at its highest level, then back to nothing. A
+    // level above a node's highest, or a node nobody defined, changes
+    // nothing.
+    let most: BTreeMap<String, u8> = config
+        .tech
+        .nodes
+        .iter()
+        .map(|node| (node.id.clone(), node.max_level()))
+        .collect();
+    let learned = admin.set_tech(info.id, &most).await.unwrap().state;
+    assert_eq!(learned.tech, most);
+    let node = config.tech.nodes[0].id.clone();
+    let over = BTreeMap::from([(node.clone(), config.tech.nodes[0].max_level() + 1)]);
+    assert_api_error(
+        admin.set_tech(info.id, &over).await,
+        400,
+        "invalid_research",
+    );
+    let unknown = BTreeMap::from([("no_such_node".to_string(), 1)]);
+    assert_api_error(
+        admin.set_tech(info.id, &unknown).await,
+        400,
+        "invalid_research",
+    );
+    assert_eq!(player.get_state().await.unwrap().state.tech, most);
+    let none = BTreeMap::from([(node, 0)]);
+    let forgotten = admin.set_tech(info.id, &none).await.unwrap().state;
+    assert!(forgotten.tech.is_empty());
+    assert_api_error(admin.set_tech(9_999, &most).await, 404, "not_found");
 }
 
 #[tokio::test]
@@ -378,6 +420,12 @@ async fn players_cannot_use_the_config_and_player_admin_routes() {
     assert_api_error(player.player_state(info.id).await, 403, "forbidden");
     assert_api_error(
         player.grant(info.id, &Resources::default()).await,
+        403,
+        "forbidden",
+    );
+    assert_api_error(player.set_xp(info.id, 1_000_000).await, 403, "forbidden");
+    assert_api_error(
+        player.set_tech(info.id, &BTreeMap::new()).await,
         403,
         "forbidden",
     );

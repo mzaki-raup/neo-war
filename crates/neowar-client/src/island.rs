@@ -125,7 +125,7 @@ pub enum Rail {
 
 #[derive(Resource, Default)]
 pub struct Island {
-    /// The Status panel was shut by a click on its strip.
+    /// The Status panel was shut, by a click on its strip or on the ground.
     pub status_shut: bool,
     /// The strip the pointer is looking at, and the panel shown now: that
     /// one, or else the one a click keeps open.
@@ -134,10 +134,10 @@ pub struct Island {
     /// Where the rail's panel goes, and where it was drawn this frame.
     pub panel_at: egui::Vec2,
     pub panel_rect: Option<egui::Rect>,
-    /// What the session could not do, for the status strip.
+    /// What the session could not do, for a toast.
     pub trouble: Option<String>,
-    /// What happened lately, each with this program's clock at the time.
-    news: Vec<(String, f64)>,
+    /// What happened lately, and what is wrong now.
+    toasts: crate::toast::Toasts,
     /// How tall the level and resources along the top of the screen are.
     pub hud_height: f32,
     pub(crate) config: Option<GameConfig>,
@@ -273,9 +273,9 @@ impl Island {
         }
     }
 
-    /// Puts a line on the status strip for a while.
+    /// Shows a toast for a while.
     pub(crate) fn announce(&mut self, text: String) {
-        self.news.push((text, self.clock));
+        self.toasts.push(text, self.clock);
     }
 
     /// Checks a command with the shared rules and queues it if it would be
@@ -648,6 +648,7 @@ fn pointer(
         island.selected = None;
         island.target = None;
         island.show_tech = false;
+        island.status_shut = true;
         island.battle = None;
     }
     if pressed && let Some(placing) = island.placing {
@@ -1387,70 +1388,72 @@ impl Island {
             ("Gems", r.gems),
             ("Pearls", r.pearls),
         ];
+        // Rows are filled by hand: a framed box does not know its width
+        // until it is drawn, so a wrapping layout lets one run off the edge.
+        const GAP: f32 = 6.0;
+        const PAD: f32 = 8.0;
+        let width = |ui: &egui::Ui, text: &str, size: f32| {
+            let font = egui::FontId::proportional(size);
+            let ink = egui::Color32::WHITE;
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), font, ink)
+                .size()
+                .x
+        };
         let shown = egui::Area::new(egui::Id::new("hud"))
             .anchor(egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0))
             .show(ctx, |ui| {
-                ui.set_max_width(ctx.content_rect().width() - 16.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    for (index, (name, amount)) in boxes.into_iter().enumerate() {
-                        // Level and XP stand apart from what is spent.
-                        let fill = if index < 2 {
-                            egui::Color32::from_rgb(30, 44, 62)
-                        } else {
-                            ui.visuals().window_fill
-                        };
-                        let frame = egui::Frame::new()
-                            .fill(fill)
-                            .stroke(ui.visuals().window_stroke)
-                            .corner_radius(6)
-                            .inner_margin(egui::Margin::symmetric(8, 5));
-                        frame.show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(name).size(14.0).weak());
-                                ui.label(
-                                    egui::RichText::new(amount.to_string()).size(16.0).strong(),
-                                );
-                            });
-                        });
+                let room = ctx.content_rect().width() - 16.0;
+                ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+                let mut rows: Vec<Vec<(usize, &str, String)>> = vec![Vec::new()];
+                let mut used = 0.0;
+                for (index, (name, amount)) in boxes.into_iter().enumerate() {
+                    let amount = amount.to_string();
+                    let wide =
+                        width(ui, name, 14.0) + width(ui, &amount, 16.0) + 2.0 * PAD + 2.0 * GAP;
+                    if used + wide > room && used > 0.0 {
+                        rows.push(Vec::new());
+                        used = 0.0;
                     }
-                });
+                    used += wide;
+                    rows.last_mut()
+                        .expect("never empty")
+                        .push((index, name, amount));
+                }
+                for row in rows {
+                    ui.horizontal(|ui| {
+                        for (index, name, amount) in row {
+                            // Level and XP stand apart from what is spent.
+                            let fill = if index < 2 {
+                                egui::Color32::from_rgb(30, 44, 62)
+                            } else {
+                                ui.visuals().window_fill
+                            };
+                            let frame = egui::Frame::new()
+                                .fill(fill)
+                                .stroke(ui.visuals().window_stroke)
+                                .corner_radius(6)
+                                .inner_margin(egui::Margin::symmetric(PAD as i8, 5));
+                            frame.show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(name).size(14.0).weak());
+                                    ui.label(egui::RichText::new(amount).size(16.0).strong());
+                                });
+                            });
+                        }
+                    });
+                }
             });
         self.hud_height = shown.response.rect.height();
     }
 
-    /// The strip above the dock: what was refused or went wrong, and what
-    /// happened in the last few seconds.
-    fn status_strip(&mut self, ctx: &egui::Context) {
-        const SHOWN_SECONDS: f64 = 10.0;
-        let clock = self.clock;
-        self.news.retain(|(_, at)| clock - at < SHOWN_SECONDS);
-        let keep = self.news.len().saturating_sub(3);
-        self.news.drain(..keep);
+    /// Toasts at the bottom right: what was refused or went wrong, for as
+    /// long as it is so, and what just happened.
+    fn toasts(&mut self, ctx: &egui::Context) {
         let warnings = [self.trouble.as_deref(), self.message.as_deref()];
-        if self.news.is_empty() && warnings.iter().all(Option::is_none) {
-            return;
-        }
-        egui::Area::new(egui::Id::new("status_strip"))
-            .anchor(
-                egui::Align2::CENTER_BOTTOM,
-                egui::vec2(0.0, -crate::ABOVE_BAR - 66.0),
-            )
-            .interactable(false)
-            .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    ui.vertical_centered(|ui| {
-                        for warning in warnings.into_iter().flatten() {
-                            let text = egui::RichText::new(warning).size(16.0);
-                            ui.colored_label(ui.visuals().warn_fg_color, text);
-                        }
-                        for (text, _) in &self.news {
-                            ui.label(egui::RichText::new(text).size(16.0).strong());
-                        }
-                    });
-                });
-            });
+        let warnings: Vec<&str> = warnings.into_iter().flatten().collect();
+        let corner = ctx.content_rect().right_bottom() + egui::vec2(-8.0, -crate::ABOVE_BAR);
+        self.toasts.show(ctx, corner, &warnings, self.clock);
     }
 
     pub fn windows(&mut self, ctx: &egui::Context) {
@@ -1459,7 +1462,7 @@ impl Island {
             return;
         };
         self.hud(ctx, &state, &config);
-        self.status_strip(ctx);
+        self.toasts(ctx);
         // What is under the pointer, said next to it.
         let dragging = self.drag.is_some() || self.drag_building.is_some();
         if let Some(text) = self.hover.as_deref()

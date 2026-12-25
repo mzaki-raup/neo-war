@@ -315,7 +315,7 @@ fn switch_view(
 
 /// Hover text, and a click on something a march can be sent to.
 fn pointer(
-    island: Res<Island>,
+    mut island: ResMut<Island>,
     mut map: ResMut<WorldMap>,
     mut view_drag: ResMut<island::ViewDrag>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -329,6 +329,7 @@ fn pointer(
     let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
     if clicked {
         map.show_reports = false;
+        island.status_shut = true;
         map.target = None;
     }
     let (Some(view), true) = (&map.view, map.open) else {

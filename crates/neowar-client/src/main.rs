@@ -7,6 +7,7 @@
 mod god;
 mod island;
 mod iso;
+mod toast;
 #[cfg(not(target_arch = "wasm32"))]
 mod update;
 mod world;

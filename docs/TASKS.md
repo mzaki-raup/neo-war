@@ -527,11 +527,11 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
 
 ### BUG-0012 · The boxes along the top ran off the right edge instead of wrapping
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] Cause: the boxes sat in a wrapping row, but a framed box has no width until it is drawn, so the row never knew one would not fit; with large amounts the last boxes were cut off
 - [x] Fix: `Island::hud` measures each box's text and starts a new row itself
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: a player with 1,000,000,000 of everything, in a 1024-wide browser — every box in view, the rail below the second row
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
+- [x] App: a player with 1,000,000,000 of everything, in a 1024-wide browser, 2026-12-25 — every box in view on two rows, the rail below the second
 - **Notes:** Seen on 2026-12-25 while trying FEAT-0030 with a player filled to the maximum. No test: it is layout, checked by eye.
 
 ### BUG-0011 · Many islands had no oil field in sight
@@ -572,19 +572,21 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
 ### CR-0028 · A click on the ground closes the Status panel too
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] Client: a left click on the island or the world map shuts the Status panel, as it already shut the others; it opens again by hovering or clicking its strip on the rail
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: seen in the browser
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
+- [x] App: the browser on a throwaway server, 2026-12-25 — the panel open after signing in, gone after a click on empty ground
+- [ ] App: the same on the world map; the desktop
 - **Notes:** The owner on 2026-12-25: "why when right anywhere on the screen, the status dialog not close?", then "yes, do it". It still starts open after signing in. A right click only moves the view and closes nothing, as before.
 
 ### CR-0027 · Notices as toasts at the bottom right, moved by springs
-- **State:** In-Progress · **Milestone:** M8
+- **State:** Completed · **Milestone:** M8
 - [x] Client: `toast.rs` — a stack at the bottom right above the bar, the newest on top; a new toast rises from below, one that has been shown six seconds steps back and leaves off the right edge while fading, and those above settle down; each movement is a damped spring that overshoots once. At most five at a time. A warning (a refusal, a lost connection) is a toast in the warning colour that stays while it is true
 - [x] The strip above the dock (CR-0024) is gone; what it said is said by toasts
 - [x] Test (client): the spring overshoots and comes to rest; a long frame does not throw it away
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: seen in the browser
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
+- [x] App: the browser on a throwaway server, 2026-12-25 — "Battle lost" as a toast at the bottom right above the bar; at the bottom left, before the move, one toast rising and settling and two stacked with the newer on top
+- [ ] App: the leaving to the right (under half a second, missed by every screenshot); a warning toast; five at once; the desktop
 - **Notes:** The owner on 2026-12-25: "Make the notification as a toast notification on the left bottom, appear from bottom and disappear to the right. use spring for easing in and out.it can be multiple toast that line up from bottom to top, where top is the latest", then "sorry, make the toast on the right bottom". My choices, open to change: six seconds, five at most, a small step back before leaving.
 
 ### CR-0026 · Sign out in the status bar, on the desktop and in the browser

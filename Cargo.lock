@@ -5032,7 +5032,7 @@ dependencies = [
 
 [[package]]
 name = "neowar-admin"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "eframe",
@@ -5044,7 +5044,7 @@ dependencies = [
 
 [[package]]
 name = "neowar-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bevy",
  "bevy_egui",
@@ -5060,7 +5060,7 @@ dependencies = [
 
 [[package]]
 name = "neowar-net"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ehttp",
  "ewebsock",
@@ -5073,7 +5073,7 @@ dependencies = [
 
 [[package]]
 name = "neowar-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -5096,7 +5096,7 @@ dependencies = [
 
 [[package]]
 name = "neowar-shared"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "serde",

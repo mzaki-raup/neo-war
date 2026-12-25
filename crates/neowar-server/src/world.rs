@@ -861,12 +861,43 @@ async fn delete_march(tx: &mut Tx<'_>, id: i64) -> ApiResult<()> {
     Ok(())
 }
 
+/// Fills up every gold, food and oil node that nobody is gathering from,
+/// when `world.node_refresh_minutes` have passed since the last time. A
+/// node gets a new amount from its range, and never less than it holds.
+async fn refresh_nodes(state: &AppState, tx: &mut Tx<'_>, world: &WorldConfig) -> ApiResult<()> {
+    let now = state.clock.now().timestamp();
+    let every = i64::from(world.node_refresh_minutes) * 60;
+    if every == 0 || now - state.nodes_refreshed_at.load(Ordering::Relaxed) < every {
+        return Ok(());
+    }
+    for kind in [NodeKind::Gold, NodeKind::Food, NodeKind::Oil] {
+        let Some(spec) = world.node(kind) else {
+            continue;
+        };
+        let (min, max) = (spec.amount.min as i64, spec.amount.max as i64);
+        sqlx::query(
+            "UPDATE world_objects
+             SET amount = GREATEST(amount, $1 + floor(random() * ($2 - $1 + 1))::bigint)
+             WHERE kind = 'node' AND node = $3 AND occupied_by IS NULL",
+        )
+        .bind(min)
+        .bind(max)
+        .bind(kind.as_str())
+        .execute(&mut **tx)
+        .await?;
+    }
+    state.nodes_refreshed_at.store(now, Ordering::Relaxed);
+    Ok(())
+}
+
 /// Adds pirate camps and resource nodes until the map holds as many as the
-/// config asks for. Returns how many were added.
+/// config asks for, and fills the nodes up when their time has come.
+/// Returns how many were added.
 pub async fn populate(state: &AppState) -> ApiResult<usize> {
     let live = state.config();
     let mut tx = state.db.begin().await?;
     lock_map(&mut tx).await?;
+    refresh_nodes(state, &mut tx, &live.config.world).await?;
     let rows: Vec<(String, Option<String>, i32, i32)> =
         sqlx::query_as("SELECT kind, node, x, y FROM world_objects")
             .fetch_all(&mut *tx)

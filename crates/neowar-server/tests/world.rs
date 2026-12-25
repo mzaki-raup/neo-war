@@ -7,7 +7,7 @@ use common::*;
 use neowar_net::Client;
 use neowar_server::clock::Clock;
 use neowar_server::world::{populate, run_due};
-use neowar_shared::config::{Branch, BuildingKind, GameConfig, Stack};
+use neowar_shared::config::{Branch, BuildingKind, GameConfig, NodeKind, Stack};
 use neowar_shared::protocol::{Role, SaveConfigRequest};
 use neowar_shared::state::{Building, PlayerState, Resources, UnitId};
 use neowar_shared::world::{
@@ -288,6 +288,84 @@ async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
     assert_eq!(count(&app, "SELECT count(*) FROM world_objects").await, 71);
 }
 
+/// Every fifteen minutes the gold, food and oil fields nobody is gathering
+/// from are full again; a field in use, and gems, are left as they are.
+#[tokio::test]
+async fn fields_are_filled_up_again_every_fifteen_minutes() {
+    let app = TestApp::spawn_walking().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    let (drained, in_use, gems) = (offset(home, 3, 4), offset(home, -3, 4), offset(home, 0, 5));
+    put_gold(&app, drained, 7).await;
+    put_gold(&app, in_use, 9).await;
+    put_gold(&app, gems, 3).await;
+    let at = |cell: Cell| {
+        let db = app.db.clone();
+        async move {
+            let sql = "SELECT amount FROM world_objects WHERE x = $1 AND y = $2";
+            let amount: i64 = sqlx::query_scalar(sql)
+                .bind(cell.x)
+                .bind(cell.y)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+            amount
+        }
+    };
+    sqlx::query("UPDATE world_objects SET node = 'gems' WHERE x = $1 AND y = $2")
+        .bind(gems.x)
+        .bind(gems.y)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE world_objects SET node = 'oil' WHERE x = $1 AND y = $2")
+        .bind(drained.x)
+        .bind(drained.y)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    // One march, arrived and gathering, holds the second field.
+    march(&alice, Mission::Gather, in_use, 3).await;
+    app.clock.advance(Duration::seconds(300));
+    assert_eq!(run_due(&app.state).await.unwrap(), 1);
+
+    // Not yet: fourteen minutes since the server started.
+    app.clock.advance(Duration::seconds(540));
+    populate(&app.state).await.unwrap();
+    assert_eq!(at(drained).await, 7);
+
+    app.clock.advance(Duration::seconds(60));
+    populate(&app.state).await.unwrap();
+    let oil = app
+        .state
+        .config()
+        .config
+        .world
+        .node(NodeKind::Oil)
+        .unwrap()
+        .amount;
+    let filled = at(drained).await;
+    assert!(
+        (oil.min as i64..=oil.max as i64).contains(&filled),
+        "{filled}"
+    );
+    assert_eq!(at(in_use).await, 9);
+    assert_eq!(at(gems).await, 3);
+
+    // A full field is not made poorer, and the next refill is a full
+    // interval away.
+    sqlx::query("UPDATE world_objects SET amount = 5 WHERE x = $1 AND y = $2")
+        .bind(drained.x)
+        .bind(drained.y)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.clock.advance(Duration::seconds(60));
+    populate(&app.state).await.unwrap();
+    assert_eq!(at(drained).await, 5);
+}
+
 // --- Fog ---------------------------------------------------------------------
 
 /// The exit check: whatever a player asks for, and wherever their march is,
@@ -296,7 +374,7 @@ async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
 async fn a_player_is_never_sent_anything_outside_their_sight() {
     let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
-    assert_eq!(populate(&app.state).await.unwrap(), 2160);
+    assert_eq!(populate(&app.state).await.unwrap(), 2260);
 
     let (_, alice) = player(&app, &admin, "alice", 1).await;
     let (bob_id, bob) = player(&app, &admin, "bob", 0).await;

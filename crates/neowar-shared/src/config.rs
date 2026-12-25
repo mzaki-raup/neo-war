@@ -87,7 +87,7 @@ pub struct GameConfig {
 
 /// The number of the default balance in this build. Raise it when the
 /// defaults change and every server should take them.
-pub const BALANCE: u32 = 1;
+pub const BALANCE: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -1056,6 +1056,14 @@ pub struct WorldConfig {
     /// What one unit carries home from a node: this much for each of its
     /// levels.
     pub carry_per_level: u64,
+    /// Every this many minutes each gold, food and oil node that nobody is
+    /// gathering from is filled up again. 0 never refills.
+    #[serde(default = "default_node_refresh_minutes")]
+    pub node_refresh_minutes: u32,
+}
+
+fn default_node_refresh_minutes() -> u32 {
+    15
 }
 
 impl WorldConfig {
@@ -1146,11 +1154,12 @@ impl Default for WorldConfig {
             nodes: vec![
                 node(NodeKind::Gold, 400, 4000, 12000, 14400),
                 node(NodeKind::Food, 400, 4000, 12000, 14400),
-                node(NodeKind::Oil, 300, 3000, 8000, 9600),
+                node(NodeKind::Oil, 400, 4000, 12000, 14400),
                 node(NodeKind::Gems, 30, 10, 30, 60),
                 node(NodeKind::Pearls, 30, 10, 30, 60),
             ],
             carry_per_level: 400,
+            node_refresh_minutes: default_node_refresh_minutes(),
         }
     }
 }
@@ -1186,8 +1195,8 @@ fn default_training() -> TrainingConfig {
 }
 
 /// A camp whose loot follows what its force would cost to train: about a
-/// quarter of that in gold, a quarter in food and a fourteenth in oil,
-/// times `richness`. `tier` sets the chance of the rare drops, which rises with
+/// quarter of that in gold, a quarter in food and an eighth in oil, times
+/// `richness`. `tier` sets the chance of the rare drops, which rises with
 /// every level.
 fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLevel {
     let training = default_training();
@@ -1210,7 +1219,7 @@ fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLeve
         loot: LootTable {
             gold: range(20.0, 30.0),
             food: range(20.0, 30.0),
-            oil: range(5.0, 10.0),
+            oil: range(10.0, 15.0),
             build_tools_chance: chance(0.25, 0.05, 0.75),
             tech_crate_chance: chance(0.10, 0.05, 0.60),
             gems: RareDrop {
@@ -1779,6 +1788,10 @@ impl GameConfig {
                 return Err(format!("{name}.per_hour must be at least 1"));
             }
         }
+        // A week: long enough for any refill, short enough to count in seconds.
+        if world.node_refresh_minutes > 10_080 {
+            return Err("world.node_refresh_minutes must be at most 10,080".into());
+        }
         if world.carry_per_level == 0 || world.carry_per_level > 1_000_000 {
             return Err("world.carry_per_level must be between 1 and 1,000,000".into());
         }
@@ -1849,7 +1862,7 @@ mod tests {
     #[test]
     fn the_world_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 13] = [
+        let breakers: [Breaker; 14] = [
             ("tiny map", |c| c.world.size = 8),
             ("no spacing", |c| c.world.island_spacing = 0),
             ("blind", |c| c.world.vision_radius = 0),
@@ -1866,6 +1879,9 @@ mod tests {
                 c.world.nodes[0].amount.max = u64::MAX
             }),
             ("crawling", |c| c.world.march_speed.army = 1e-8),
+            ("refilling too rarely", |c| {
+                c.world.node_refresh_minutes = 10_081
+            }),
             ("crowded map", |c| c.world.pirate_camps = 60_000),
         ];
         for (name, breaker) in breakers {
@@ -1990,7 +2006,7 @@ mod tests {
         let first = &config.bandits.levels[0].loot;
         assert_eq!((first.gold.min, first.gold.max), (40, 60));
         assert_eq!((first.food.min, first.food.max), (40, 60));
-        assert_eq!((first.oil.min, first.oil.max), (10, 20));
+        assert_eq!((first.oil.min, first.oil.max), (20, 30));
         assert!((first.build_tools_chance - 0.30).abs() < 1e-9);
         // Six level-4 units cost 4,800.
         let last = &config.bandits.levels[9].loot;

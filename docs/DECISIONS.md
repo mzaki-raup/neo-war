@@ -829,3 +829,33 @@ time left.
 **Consequences.** Five orders take five tiles at once, so a crowded island
 fills sooner. A kept tile cannot be moved or given up; an order cannot be
 cancelled. Orders stored before this have no tile and land as before.
+
+## ADR-046 · Oil level with food, and fields that fill up again
+
+**Status:** Implemented M8 · interim · the owner's requests on 2026-12-25
+
+**Context.** After the second balance pass the owner found oil short and
+asked why oil fields were not level with food fields, then asked for gold,
+food and oil fields to be refreshed on an interval, "15 minutes or any
+value that you think is balance". ADR-044 had kept oil's lower ratio
+because oil piled up in the island bot, which trains almost no navy or
+air force and so never spends it.
+
+**Decision.**
+
+- Oil fields match food and gold fields in number (400), amount
+  (4,000–12,000) and rate (4 a second). Loot pays 10–15% of a force's
+  training cost in oil (was 5–10%). `BALANCE` is 2, so the live server
+  takes these defaults at the deploy (ADR-043).
+- `world.node_refresh_minutes`, 15: at each interval the populator fills
+  every gold, food and oil node that no march occupies to a new amount
+  from its range, never less than it holds. Gems and pearls are not
+  refilled. A field in use is left alone, so a gatherer cannot sit on an
+  endless field. The time of the last refill lives in memory.
+
+**Consequences.** A field near an island is now as good as endless between
+visits, so what limits gathering is march slots and carry capacity, by
+design: a march needs 17 to 50 minutes to empty a field. An island that
+trains only army units will pile oil up. A restart delays the next refill
+by up to an interval. If fields prove too generous, raise the minutes or
+set them to 0 in the admin client; no rebuild is needed.

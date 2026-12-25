@@ -212,7 +212,7 @@ A loot table per enemy level defines:
 - a chance for build tools and for a tech crate (common);
 - a small chance for gems, and a smaller chance for pearls, with a random amount (rare).
 
-The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 5–10% in oil, so a camp twice as strong pays twice as much. The chances rise with each level: build tools from 30% at level 1 to 75% at level 10, a tech crate from 15% to 60%, gems from 5% to 23%, pearls from 2% to 11%. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher.
+The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 10–15% in oil, so a camp twice as strong pays twice as much. The chances rise with each level: build tools from 30% at level 1 to 75% at level 10, a tech crate from 15% to 60%, gems from 5% to 23%, pearls from 2% to 11%. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher.
 
 ### Player level
 
@@ -265,7 +265,7 @@ A march sends a force from the player's island to a target cell and back.
 | Mission | At arrival |
 |---|---|
 | **Attack pirates** | Fight. On a win, XP at once and loot carried home; the camp is removed. The march returns; if every unit was lost it ends there. |
-| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. By default a unit carries 400 for each of its levels; a gold or food field holds 4,000–12,000 and gives 4 a second, an oil field 3,000–8,000 at 2.7 a second, gems and pearls one a minute. |
+| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. By default a unit carries 400 for each of its levels; a gold, food or oil field holds 4,000–12,000 and gives 4 a second, gems and pearls one a minute. There are as many oil fields as food or gold ones (400 each). Every 15 minutes (`world.node_refresh_minutes`) each gold, food and oil field nobody is gathering from is full again; an emptied field is gone and a new one appears elsewhere within a minute. |
 | **Raid player** | Fight against the island's defence (below). On a win, carry off loot. The march returns. |
 
 Basic nodes give gold, food or oil. Special nodes give gems or pearls; they are much rarer and hold much less.

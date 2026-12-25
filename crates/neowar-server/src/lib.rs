@@ -9,7 +9,7 @@ pub mod settings;
 pub mod world;
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
@@ -46,6 +46,9 @@ pub struct AppState {
     pub hub: Arc<push::Hub>,
     /// What the admin's server screen shows.
     pub metrics: Arc<Metrics>,
+    /// When the map's resource nodes were last filled up, in seconds since
+    /// 1970. Kept in memory: a restart counts the interval from its start.
+    pub nodes_refreshed_at: Arc<AtomicI64>,
     /// The config in force. Saving a new version swaps it; see [`AppState::config`].
     live_config: Arc<RwLock<Arc<LiveConfig>>>,
 }
@@ -58,6 +61,7 @@ impl AppState {
             started_at: clock.now(),
             ..Metrics::default()
         };
+        let started = metrics.started_at.timestamp();
         Ok(Self {
             db,
             clock,
@@ -65,6 +69,7 @@ impl AppState {
             trusted_proxy: None,
             hub: Arc::default(),
             metrics: Arc::new(metrics),
+            nodes_refreshed_at: Arc::new(AtomicI64::new(started)),
             live_config: Arc::new(RwLock::new(Arc::new(config))),
         })
     }

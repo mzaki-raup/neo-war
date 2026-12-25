@@ -174,5 +174,7 @@ Last updated: 2026-12-23
 | A new balance reaches a stored config | In-Progress | CR-0013 · 2026-12-25 · server test. Open: seen on the live server |
 | A unit in training keeps its tile | Completed | CR-0014 · 2026-12-25 · rule tests; seen in the browser counting down and filled. Not tried by hand: a full island, a drag onto a kept tile |
 | The side pane scrolls | Completed | BUG-0009 · 2026-12-25 · seen in the browser in a short window. No test; not tried: the desktop build, a touch drag |
+| Fields fill up again | Completed | FEAT-0028 · 2026-12-25 · server test. Not seen on a running map |
+| Oil level with food | In-Progress | CR-0015 · 2026-12-25 · numbers; M5 bot 3.5–4.1 h in five runs. Open: seen on the live server |
 | Wounded units keep their tiles | Completed | CR-0005 · 2026-12-24 · tried in the browser: stay, cannot be dragged, block the tile, heal in place. Not tried by hand: navy and air |
 | Art pass | Pending | No art yet |

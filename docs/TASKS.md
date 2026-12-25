@@ -101,9 +101,9 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0028
+Features : FEAT-0029
 Bugs : BUG-0010
-Change Request : CR-0015
+Change Request : CR-0016
 ```
 
 ---
@@ -525,6 +525,28 @@ small group plays for a week without data loss or a blocking bug.
 - [ ] App: the live server after the deploy — `GET /api/config` needs a sign-in, so the owner looks: the admin client's history shows a new version, and a march is fast
 - [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
+
+### FEAT-0028 · Fields on the world map fill up again
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8
+- [x] Config: `world.node_refresh_minutes` (15, `#[serde(default)]`, at most 10,080; 0 never refills)
+- [x] Server: the populator's pass fills every gold, food and oil node that no march occupies to a new amount from its range, never less than it holds, once the interval has passed since the last refill (or since the server started)
+- [x] Test (shared): `node_refresh_minutes` above a week is refused
+- [x] Test (server): `fields_are_filled_up_again_every_fifteen_minutes` (not before the interval; a field in use and a gems field untouched; not again a minute later)
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 213 tests, 2026-12-25
+- [x] App: none — server only
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "Please refresh oil, food and gold spot in interval time such as 15 minutes or any value that you think is balance." 15 minutes kept (ADR-046): a march takes 17 to 50 minutes to empty a field at 4 a second, so what limits a player is their march slots, not the fields near them. The time of the last refill is kept in memory, so a restart (every deploy) puts the next one a full interval away. Not seen on a running map.
+
+### CR-0015 · Oil is level with food
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §7, §10 · **Milestone:** M8
+- [x] Config: oil fields 400 (was 300), holding 4,000–12,000 (was 3,000–8,000) at 14,400 an hour (was 9,600); loot pays 10–15% of a force's training cost in oil (was 5–10%); `BALANCE` 2, so a server with a stored config takes the new defaults
+- [x] Test (shared): `default_loot_follows_what_the_force_costs_to_train` expects 20–30 oil from the first camp
+- [x] Test (server): the fog test expects 2,260 objects on a new map; the M5 bot, five runs: 3.5–4.1 simulated hours
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 213 tests, 2026-12-25
+- [x] App: none — numbers only
+- [ ] The live server after the deploy: the owner sees more oil fields on the map (the populator adds the missing hundred within a minute; fields already there keep what they hold until the first refill)
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "why is oil spot not balance with food spot? There is a shortage of oil." I had kept oil's old, lower ratio in CR-0012 because oil piled up in the M5 bot (4,450 at hour four); that bot trains almost no navy or air, which is where oil goes, so it was the wrong witness. With these numbers the bot holds about 8,000 oil at hour three: for an army-only island oil is now plentiful (ADR-046).
 
 ### BUG-0009 · The side pane ran off the screen with many orders in training
 - **State:** Completed · **Milestone:** M8

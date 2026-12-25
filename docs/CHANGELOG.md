@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.6 — 2026-12-25
+
 - Changed: notices are toasts at the bottom right that rise from below, stack with the newest on top and leave to the right, moved by springs; the strip above the dock is gone (CR-0027)
 - Changed: a click on the ground closes the Status panel like the other panels (CR-0028)
 - Fixed: the level and resource boxes along the top wrap onto a second row when they do not fit, instead of running off the screen (BUG-0012)

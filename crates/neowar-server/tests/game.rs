@@ -87,6 +87,21 @@ async fn game_routes_need_a_signed_in_user_past_the_password_change() {
 
 // --- State -------------------------------------------------------------------
 
+/// One merge order merges every pair of the same units, and it is stored.
+#[tokio::test]
+async fn merging_all_turns_sixteen_grunts_into_eight_riflemen() {
+    let app = TestApp::spawn().await;
+    let player = player(&app).await;
+    let merged = player
+        .send_command(&Command::MergeAll { from: 1, to: 2 })
+        .await
+        .unwrap()
+        .state;
+    assert_eq!(merged.units.len(), 8);
+    assert!(merged.units.iter().all(|unit| unit.level == 2));
+    assert_eq!(player.get_state().await.unwrap().state.units, merged.units);
+}
+
 #[tokio::test]
 async fn a_new_user_gets_an_island_with_sixteen_soldiers() {
     let app = TestApp::spawn().await;

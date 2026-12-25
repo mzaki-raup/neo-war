@@ -44,6 +44,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changed: default loot follows the level: a camp or a pirate fleet pays a share of what its force costs to train, pirates half as much again, and the chance of build tools, tech crates, gems and pearls rises with every level (CR-0012)
 - Changed: by default a research upgrade level costs and takes 1.6 times the one before, not twice; fields on the world map hold twice as much and give it four times as fast, and a unit carries 400 a level (CR-0012)
 - Changed: a build with a new balance puts its default numbers on a server that already stored a config, as a new version, so the faster marches and the rest reach the live game with the deploy (CR-0013)
+- Changed: merging two units also merges every other pair of the same units on the island; an odd one is left as it was (CR-0016)
 - Added: every 15 minutes the gold, food and oil fields on the world map that nobody is gathering from are full again (`world.node_refresh_minutes`) (FEAT-0028)
 - Changed: oil is level with food by default: as many oil fields, as rich and as fast, and loot pays 10–15% of a force's cost in oil instead of 5–10%; the new numbers replace the live server's config at the deploy (CR-0015)
 - Fixed: the island's side pane scrolls when it is taller than the screen, so the sections under a long Training list can be reached (BUG-0009)

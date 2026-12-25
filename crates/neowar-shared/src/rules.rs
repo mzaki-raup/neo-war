@@ -19,6 +19,9 @@ use crate::state::{
 pub enum Command {
     /// Merge `from` into `to`: `from` disappears and `to` gains a level.
     Merge { from: UnitId, to: UnitId },
+    /// Merge `from` into `to`, and every other pair of units like them on
+    /// the island as well. With an odd number, one is left as it was.
+    MergeAll { from: UnitId, to: UnitId },
     /// Move a unit to a free tile.
     Move { unit: UnitId, x: u8, y: u8 },
     /// Send units from the grid against the bandit camp at index `camp`.
@@ -410,6 +413,7 @@ pub fn apply(
 ) -> Result<Option<Battle>, RuleError> {
     match *command {
         Command::Merge { from, to } => merge(state, config, from, to)?,
+        Command::MergeAll { from, to } => merge_all(state, config, from, to)?,
         Command::Move { unit, x, y } => move_unit(state, unit, x, y)?,
         Command::AttackBandits { camp, ref units } => {
             return attack_bandits(state, config, camp, units, now, seed).map(Some);
@@ -471,6 +475,32 @@ fn merge(
         if unit.id == to {
             unit.level += 1;
         }
+    }
+    Ok(())
+}
+
+/// Merges `from` into `to`, then pairs up the other units of their kind
+/// that are on the island and not away, in the order they were made: the
+/// older of each pair disappears and the newer gains a level where it
+/// stands. The results are not merged again.
+fn merge_all(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    from: UnitId,
+    to: UnitId,
+) -> Result<(), RuleError> {
+    let kind = |unit: &Unit| (unit.branch, unit.level, unit.special, unit.march.is_none());
+    let wanted = state.unit(from).map(kind);
+    merge(state, config, from, to)?;
+    let mut alike: Vec<UnitId> = state
+        .units
+        .iter()
+        .filter(|unit| unit.id != to && Some(kind(unit)) == wanted)
+        .map(|unit| unit.id)
+        .collect();
+    alike.sort_unstable();
+    for &[older, newer] in alike.as_chunks::<2>().0 {
+        merge(state, config, older, newer)?;
     }
     Ok(())
 }
@@ -1325,6 +1355,52 @@ mod tests {
     }
 
     // --- Merge and move ------------------------------------------------------
+
+    #[test]
+    fn merging_all_pairs_up_every_unit_of_the_kind_and_leaves_the_odd_one() {
+        let (mut state, config) = setup();
+        // Sixteen Grunts; one is away and one is of another branch, so
+        // fourteen can merge: the dragged pair and six more.
+        state.units[5].march = Some(1);
+        state.units[6].branch = Branch::Navy;
+        let (from, to) = (state.units[3], state.units[9]);
+        let all = Command::MergeAll {
+            from: from.id,
+            to: to.id,
+        };
+        assert_eq!(run(&mut state, &config, all), Ok(None));
+        assert!(state.unit(from.id).is_none());
+        let merged = state.unit(to.id).unwrap();
+        assert_eq!((merged.level, merged.x, merged.y), (2, to.x, to.y));
+        let level = |level: u8| state.units.iter().filter(move |unit| unit.level == level);
+        assert_eq!((level(2).count(), level(1).count()), (7, 2));
+        assert_eq!(
+            state.unit(state.units[0].id).map(|unit| unit.level),
+            Some(2)
+        );
+
+        // Seven of level 2: three pairs, and the odd one stays level 2.
+        let twos: Vec<Unit> = level(2).copied().collect();
+        let again = Command::MergeAll {
+            from: twos[0].id,
+            to: twos[1].id,
+        };
+        assert_eq!(run(&mut state, &config, again), Ok(None));
+        let level = |level: u8| state.units.iter().filter(move |unit| unit.level == level);
+        assert_eq!((level(3).count(), level(2).count()), (3, 1));
+
+        // It refuses what a single merge refuses, and changes nothing.
+        let before = state.clone();
+        let differ = Command::MergeAll {
+            from: state.units[0].id,
+            to: 9_999,
+        };
+        assert_eq!(
+            refusal(&state, &config, differ),
+            Some(RuleError::UnitNotFound)
+        );
+        assert_eq!(state, before);
+    }
 
     #[test]
     fn merge_removes_the_source_and_levels_the_target_in_place() {

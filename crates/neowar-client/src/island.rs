@@ -631,7 +631,7 @@ fn pointer(
     let Some((x, y)) = tile else { return };
     let command = match state.unit_at(x, y) {
         Some(target) if target.id == dragged => return,
-        Some(target) => Command::Merge {
+        Some(target) => Command::MergeAll {
             from: dragged,
             to: target.id,
         },

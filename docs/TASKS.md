@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0029
 Bugs : BUG-0010
-Change Request : CR-0016
+Change Request : CR-0017
 ```
 
 ---
@@ -525,6 +525,17 @@ small group plays for a week without data loss or a blocking bug.
 - [ ] App: the live server after the deploy — `GET /api/config` needs a sign-in, so the owner looks: the admin client's history shows a new version, and a march is fast
 - [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
+
+### CR-0016 · One merge merges every pair of the same units
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 Units · **Milestone:** M8
+- [x] Rule: `Command::MergeAll { from, to }` merges the pair as `Merge` does, then pairs up the other idle units of the same branch, level and special flag in the order of their ids; `Merge` itself is unchanged
+- [x] Test (shared): `merging_all_pairs_up_every_unit_of_the_kind_and_leaves_the_odd_one` (a unit away and another branch take no part; seven leave an odd one; a refusal changes nothing)
+- [x] Test (server): `merging_all_turns_sixteen_grunts_into_eight_riflemen`
+- [x] Client: a drop on an identical unit sends `MergeAll`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 215 tests, 2026-12-25
+- [x] App: browser client on a throwaway database, 2026-12-25 — one Grunt dragged onto its neighbour on a new island: eight Riflemen stood where the newer of each pair had been. Not tried: an odd number, the desktop build, a finger drag
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "when player merge unit of same level and type, multi merge it, if not an even amount, remain the level that not have a couple." Mine, and interim: which units pair up (by age, the newer keeps its tile), and that the new units are not merged again in the same order. A desktop client of 0.1.1 or older still sends the single `Merge`.
 
 ### FEAT-0028 · Fields on the world map fill up again
 - **State:** Completed · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8

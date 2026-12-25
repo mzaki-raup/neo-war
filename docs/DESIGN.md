@@ -49,7 +49,7 @@ There are no storage caps. The one passive income is the Mint's gold (§4).
 
 A unit is defined by **branch** (army, navy, air), **level** (1 and up) and a **special** flag.
 
-- **Merge:** drag a unit onto another with the same branch, level and special flag. The two become one unit of the next level on the target tile.
+- **Merge:** drag a unit onto another with the same branch, level and special flag. The two become one unit of the next level on the target tile. The same drag merges every other pair of units like them on the island: they are paired in the order they were made, the newer of each pair gains the level where it stands, and with an odd number one is left as it was. Units away on a march take no part, and the results are not merged again.
 - **Level cap:** a merge is refused if the result would exceed the branch's level cap. The cap is `4 + level of the branch's cap building` (Camp, Shipyard or Airfield), never above the global maximum of 20.
 - **Strength:** each level multiplies hit points and attack by **2.2**. Two level-3 units merged into one level-4 unit are 10% stronger than they were apart, and take one tile instead of two. That is the reason to merge.
 - A unit is in one of these places: **on the grid** (idle), **on the grid but away** (on a march; the tile stays reserved), **in the reserve**, or **wounded** (it keeps its tile, and can do nothing until healed).

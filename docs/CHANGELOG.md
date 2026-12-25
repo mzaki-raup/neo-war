@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.4 — 2026-12-25
+
 - Changed: the research status reads "Done" and "Level 1 of 10" (CR-0021)
 - Changed: the desktop client has a status bar along the bottom with the version, a larger Settings button with an icon, and the update notice; the update form in Settings has its own background and larger text and buttons (CR-0020)
 - Changed: the sign-in panel is larger: wider, with bigger text, fields and buttons (CR-0019)

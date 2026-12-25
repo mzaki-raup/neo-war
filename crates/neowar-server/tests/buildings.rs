@@ -285,13 +285,19 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
             let size = state.force_size(&config);
             let units: Vec<UnitId> = strongest.iter().take(size).map(|unit| unit.id).collect();
             let command = Command::AttackBandits { camp: index, units };
-            let mut preview = state.clone();
-            let expected = rules::apply(&mut preview, &config, &command, app.clock.now(), 0);
-            // Only fights that should be won without losing anyone.
+            // Only fights that should be won without losing anyone. The
+            // server rolls its own seed, and damage varies with it, so one
+            // preview is not enough: a fight is taken when it comes out
+            // safe under every one of a spread of seeds.
             let safe = |battle: &rules::Battle| {
                 battle.report.attacker_won && battle.wounded + battle.dead == 0
             };
-            if !expected.is_ok_and(|battle| battle.as_ref().is_some_and(safe)) {
+            let sure = (0..32u64).all(|seed| {
+                let mut preview = state.clone();
+                let expected = rules::apply(&mut preview, &config, &command, app.clock.now(), seed);
+                expected.is_ok_and(|battle| battle.as_ref().is_some_and(safe))
+            });
+            if !sure {
                 continue;
             }
             let response = bot.send_command(&command).await.unwrap();

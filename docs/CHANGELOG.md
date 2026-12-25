@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Nothing yet.
+- Fixed: the M5 bot test no longer fails by chance; the bot checks a fight under many seeds before taking it (BUG-0013)
 
 ## 0.1.6 — 2026-12-25
 

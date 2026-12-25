@@ -102,7 +102,7 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0031
-Bugs : BUG-0013
+Bugs : BUG-0014
 Change Request : CR-0029
 ```
 
@@ -525,6 +525,14 @@ small group plays for a week without data loss or a blocking bug.
 - [ ] App: the live server after the deploy — `GET /api/config` needs a sign-in, so the owner looks: the admin client's history shows a new version, and a march is fast
 - [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
+
+### BUG-0013 · The M5 bot test failed now and then: it lost a fight it had judged safe
+- **State:** Completed · **Milestone:** M8
+- [x] Cause: the bot previewed each fight with seed 0 and took it when that came out without losses, but the server fights with a seed of its own and damage varies by 5% with the seed, so a narrow fight could be lost; the test asserts every fight is won
+- [x] Fix (test only): the bot takes a fight when it comes out safe under each of 32 seeds. The assertion is unchanged
+- [x] Test: `a_bot_reaches_every_building_and_researches_every_node` run six times in a row, all passed — 26 to 42 fights, all won, done after 2.4 to 3.0 simulated hours
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
+- **Notes:** Seen once, on GitHub's CI for `59db9a6` (34 of 35 fights won); the same commit passed on Forgejo, on the tag's run and locally. No game rule changed. A fight can still be lost in principle under a seed outside the 32, far less often. The bandit bot in `tests/bandits.rs` previews with one seed too, but does not claim every fight is won.
 
 ### BUG-0012 · The boxes along the top ran off the right edge instead of wrapping
 - **State:** Completed · **Milestone:** M8

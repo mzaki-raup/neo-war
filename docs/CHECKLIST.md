@@ -177,7 +177,13 @@ Last updated: 2026-12-23
 | One merge merges every pair | Completed | CR-0016 · 2026-12-25 · rule and server tests; sixteen Grunts to eight Riflemen in the browser. Not tried by hand: an odd number, desktop, touch |
 | Fields fill up again | Completed | FEAT-0028 · 2026-12-25 · server test. Not seen on a running map |
 | Oil level with food | In-Progress | CR-0015 · 2026-12-25 · numbers; M5 bot 3.5–4.1 h in five runs. Open: seen on the live server |
-| Title case in the research status | Completed | CR-0021 · 2026-12-25 · gate only. **Not seen** in the Research window |
+| Every victory gives some of everything | Completed | CR-0025 · 2026-12-25 · shared tests, the gate, two fights through the API of a running server. Not tried: a pirate fight by hand |
+| Sign out in the status bar | Completed | CR-0026 · 2026-12-25 · seen and used in the browser. Not seen on the desktop |
+| God Mode for admins | Completed | FEAT-0029 · 2026-12-25 · server test; button, player list, loaded amounts, a set and a settings save seen in the browser. **Not done:** a number changed by hand, a player's view, the desktop |
+| Dragging the ground moves the view | Completed | CR-0022 · 2026-12-25 · seen on the desktop, island and world map. Not tried with a finger |
+| Level and resources along the top | Completed | CR-0023 · 2026-12-25 · seen on the desktop. Not seen wrapping on a narrow screen |
+| Rail and status strip | Completed | CR-0024 · 2026-12-25 · rail, hover, click and "Research completed" seen on the desktop. **Not seen:** the strip's lines for training, battles, marches and refusals |
+| Title case in the research status | Completed | CR-0021 · 2026-12-25 · seen in the Research window ("Done", "Level 0 of 10") |
 | Status bar with Settings and the update notice | Completed | CR-0020 · 2026-12-25 · seen on the desktop sign-in screen. **Not seen:** the update notice in it, the dock above it on the island |
 | A larger sign-in panel | Completed | CR-0019 · 2026-12-25 · seen in the desktop client. Not seen in the browser or on the change-password screen |
 | Fields in sight of every island | Completed | BUG-0011 · 2026-12-25 · shared and server tests; seen in the database of a running server. Not seen on screen or on the live server |

@@ -931,3 +931,61 @@ player full fields and fresh bandit camps, which is worth a few fights of
 XP and loot each time. If that proves too generous with frequent deploys,
 drop the bandit part.
 
+## ADR-049 · The client works out what just finished
+
+**Status:** Implemented M8 · interim · the owner's request on 2026-12-25
+
+**Context.** The owner asked for a strip that says what just happened:
+training completed, a battle ended, a gathering march returned. The server
+pushes only "your state changed" and "you have a report"; it does not say
+what changed.
+
+**Decision.** The client compares each state it receives with the one it
+had: training and research that were due by the server's time and are gone
+are completed, a march that is gone has come home, and a battle that
+arrives is won or lost. Nothing is added to the protocol.
+
+**Consequences.** No server change and nothing new to keep compatible. The
+strip is only a notice: it decides nothing. It cannot say which march came
+home or what it carried, and it says nothing about what finished while the
+player was away. If that is wanted, the server should send named events.
+
+## ADR-050 · Loot: some of everything, rarity in the amount
+
+**Status:** Implemented M8 · interim · the owner's request on 2026-12-25
+
+**Context.** A victory gave gold, food and oil, and by chance one build
+tool, one tech crate, a few gems or pearls. The owner asked that every
+fight against bandits or pirates give all seven, with rarity deciding how
+much.
+
+**Decision.** A loot table gets a range of build tools and of tech crates
+that is always given. In the default tables these ranges, and those of
+gems and pearls (now certain), start at exactly one and their most grows
+with the camp's level, slower the rarer the thing. The old chances stay in
+the config as "one more" and are zero by default. `BALANCE` is 3.
+
+**Consequences.** Build tools and tech crates stop being a matter of luck,
+which removes the stalls the M5 bot sometimes waited through. Gems and
+pearls arrive far faster than before: whatever is later priced in them
+must be priced with that in mind, and M8's tuning should look at it.
+
+## ADR-051 · God Mode in the game client
+
+**Status:** Implemented M8 · the owner's request on 2026-12-25
+
+**Context.** Everything an admin could do lived in the admin client. The
+owner asked for a God Mode button in the game for admins: change the
+settings, and set what any player, themselves included, owns.
+
+**Decision.** The game client shows the button to a signed-in admin and
+calls the admin routes the admin client uses. One route is new,
+`PUT /api/admin/players/{id}/resources`, because a grant can only add. The
+settings are edited as the whole config in text, as in the admin client.
+
+**Consequences.** No new authority: every one of these requests is checked
+for the admin role by the server, and a player who calls them is refused.
+An admin now plays with the power to give themselves anything, on the live
+world as well; that is the owner's choice. The two clients share the
+config editor's idea but not its code.
+

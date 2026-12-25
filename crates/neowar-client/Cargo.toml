@@ -10,12 +10,12 @@ neowar-shared.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
 chrono.workspace = true
+serde_json.workspace = true
 
 # The updater, which the browser build has no use for.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ehttp.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

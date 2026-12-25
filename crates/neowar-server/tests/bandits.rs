@@ -348,6 +348,19 @@ async fn a_grant_appears_in_the_players_state() {
     assert_eq!(admin.player_state(info.id).await.unwrap().state, state);
     assert_api_error(admin.player_state(9_999).await, 404, "not_found");
     assert_api_error(admin.grant(9_999, &grant).await, 404, "not_found");
+
+    // Set, where a grant adds: the amounts become exactly these, down as
+    // well as up, and the rest of the island is untouched.
+    let exact = Resources {
+        gold: 7,
+        pearls: 9,
+        ..Resources::default()
+    };
+    let set = admin.set_resources(info.id, &exact).await.unwrap().state;
+    assert_eq!(set.resources, exact);
+    assert_eq!((set.units, set.xp), (state.units.clone(), state.xp));
+    assert_eq!(player.get_state().await.unwrap().state.resources, exact);
+    assert_api_error(admin.set_resources(9_999, &exact).await, 404, "not_found");
 }
 
 #[tokio::test]
@@ -365,6 +378,12 @@ async fn players_cannot_use_the_config_and_player_admin_routes() {
     assert_api_error(player.player_state(info.id).await, 403, "forbidden");
     assert_api_error(
         player.grant(info.id, &Resources::default()).await,
+        403,
+        "forbidden",
+    );
+    // Not on their own island either.
+    assert_api_error(
+        player.set_resources(info.id, &Resources::default()).await,
         403,
         "forbidden",
     );

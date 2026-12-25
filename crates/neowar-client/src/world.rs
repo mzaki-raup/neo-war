@@ -81,11 +81,11 @@ pub struct WorldMap {
     refresh: bool,
     /// The reports must be fetched: the server said there is a new one, or
     /// the list was opened.
-    want_report: bool,
+    pub(crate) want_report: bool,
     /// Show the newest report as soon as the list arrives.
     open_newest: bool,
     reports: Vec<ReportEntry>,
-    show_reports: bool,
+    pub(crate) show_reports: bool,
     pending: Option<Mutex<Receiver<Got>>>,
     outbox: Option<Order>,
 
@@ -278,6 +278,8 @@ fn receive(mut island: ResMut<Island>, mut map: ResMut<WorldMap>) {
             if let (Some(newest), true) = (reports.first(), map.open_newest) {
                 island.battle = Some(newest.battle.clone());
                 island.battle_defended = newest.defended;
+                let won = newest.battle.report.attacker_won != newest.defended;
+                island.announce(if won { "Battle won" } else { "Battle lost" }.to_owned());
             }
             map.open_newest = false;
             map.reports = reports;
@@ -315,6 +317,7 @@ fn switch_view(
 fn pointer(
     island: Res<Island>,
     mut map: ResMut<WorldMap>,
+    mut view_drag: ResMut<island::ViewDrag>,
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
@@ -331,6 +334,8 @@ fn pointer(
     let (Some(view), true) = (&map.view, map.open) else {
         return;
     };
+    // The view is what gets dragged, unless the click opens a march below.
+    view_drag.0 |= clicked;
     let Some(cursor) = cursor_world(&window, camera.0, camera.1) else {
         return;
     };
@@ -363,6 +368,7 @@ fn pointer(
     map.hover = Some(object_name(object) + &hint);
 
     if clicked && mission.is_some() {
+        view_drag.0 = false;
         map.target = Some(object.clone());
         map.hero = None;
         map.message = None;
@@ -556,12 +562,17 @@ impl WorldMap {
             let text = format!("Your island was raided: {unread} unread in Reports.");
             ui.colored_label(ui.visuals().warn_fg_color, text);
         }
-        // Opening the list fetches it and marks the raids as read.
-        if ui.toggle_value(&mut self.show_reports, "Reports").changed() && self.show_reports {
-            self.want_report = true;
-            if unread > 0 {
-                island.request(Command::ReadReports);
-            }
+    }
+
+    /// Opening the list of reports fetches it and marks the raids as read.
+    pub(crate) fn open_reports(&mut self, island: &mut Island) {
+        self.want_report = true;
+        if island
+            .state
+            .as_ref()
+            .is_some_and(|state| state.unread_raids > 0)
+        {
+            island.request(Command::ReadReports);
         }
     }
 
@@ -598,7 +609,7 @@ impl WorldMap {
         }
         let now = island.now();
         self.dock(ctx);
-        if self.show_reports {
+        if island.shows == Some(island::Rail::Reports) {
             self.reports_window(ctx, island);
         }
         if !self.open {
@@ -614,11 +625,8 @@ impl WorldMap {
     /// raids on their island.
     fn reports_window(&mut self, ctx: &egui::Context, island: &mut Island) {
         let mut open = true;
-        egui::Window::new("Reports")
-            .anchor(
-                egui::Align2::CENTER_BOTTOM,
-                egui::vec2(0.0, -crate::ABOVE_BAR),
-            )
+        let window = egui::Window::new("Reports")
+            .anchor(egui::Align2::LEFT_TOP, island.panel_at)
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
@@ -652,8 +660,10 @@ impl WorldMap {
                         }
                     });
             });
+        island.panel_rect = window.map(|window| window.response.rect);
         if !open {
             self.show_reports = false;
+            island.peek = None;
         }
     }
 

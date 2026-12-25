@@ -209,10 +209,16 @@ fn not_found() -> ApiError {
 }
 
 /// Loads a player's island for an admin, adding `grant` to it if given.
+/// What an admin does to what a player owns.
+enum Change {
+    Add(Resources),
+    Set(Resources),
+}
+
 async fn inspect(
     state: &AppState,
     user_id: i64,
-    grant: Option<Resources>,
+    change: Option<Change>,
 ) -> ApiResult<Json<StateResponse>> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
         .bind(user_id)
@@ -224,10 +230,12 @@ async fn inspect(
     let (live, now) = (state.config(), state.clock.now());
     let mut tx = state.db.begin().await?;
     let (mut player, changed) = game::lock_state(&mut tx, user_id, &live.config, now).await?;
-    if let Some(grant) = &grant {
-        player.resources.add(grant);
+    match &change {
+        Some(Change::Add(grant)) => player.resources.add(grant),
+        Some(Change::Set(resources)) => player.resources = *resources,
+        None => {}
     }
-    if changed || grant.is_some() {
+    if changed || change.is_some() {
         game::save_state(&mut tx, user_id, &player, now).await?;
     }
     tx.commit().await?;
@@ -254,7 +262,17 @@ pub async fn grant(
     Path(id): Path<i64>,
     Json(grant): Json<Resources>,
 ) -> ApiResult<Json<StateResponse>> {
-    inspect(&state, id, Some(grant)).await
+    inspect(&state, id, Some(Change::Add(grant))).await
+}
+
+/// Sets what a player owns to exactly these amounts.
+pub async fn set_resources(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<i64>,
+    Json(resources): Json<Resources>,
+) -> ApiResult<Json<StateResponse>> {
+    inspect(&state, id, Some(Change::Set(resources))).await
 }
 
 /// What the server is doing: counts read from the database now, and the

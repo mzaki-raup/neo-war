@@ -95,6 +95,13 @@ then the fix.
 - **The desktop window takes no background clicks.** Driving the desktop
   client from automation needs real mouse input on its window (full-screen
   control), and a window the owner minimised cannot be captured at all.
+- **`AccumulatedMouseMotion` is not how far the pointer went.** It is the
+  mouse's raw movement, in another unit than window pixels, and a pointer
+  placed by automation reports far too much of it: a drag of 200 pixels
+  threw the view off the island. `move_camera` moves the view by the
+  difference of `Window::cursor_position` between frames.
+- **Typed keys do not reach the desktop client's fields from automation;
+  a paste does.** Put the text on the clipboard and press Ctrl+V.
 
 ## Driving the browser client from automation
 

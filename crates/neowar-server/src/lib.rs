@@ -180,6 +180,10 @@ fn api(state: AppState) -> Router {
         .route("/api/admin/config/{version}", get(admin::config_version))
         .route("/api/admin/players/{id}/state", get(admin::player_state))
         .route("/api/admin/players/{id}/grant", post(admin::grant))
+        .route(
+            "/api/admin/players/{id}/resources",
+            put(admin::set_resources),
+        )
         .route("/api/admin/metrics", get(admin::metrics))
         .with_state(state)
 }

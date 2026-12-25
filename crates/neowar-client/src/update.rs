@@ -268,62 +268,49 @@ impl Plugin for UpdatePlugin {
     }
 }
 
-/// How tall the status bar along the bottom of the screen is.
-pub const BAR_HEIGHT: f32 = 40.0;
-
-/// The status bar along the bottom of the screen: the version on the left,
-/// what is known about updates and the Settings button on the right.
-fn status_bar(ctx: &egui::Context, updater: &mut Updater) {
-    let screen = ctx.content_rect();
-    egui::Area::new(egui::Id::new("status_bar"))
-        .fixed_pos(egui::pos2(screen.left(), screen.bottom() - BAR_HEIGHT))
-        .show(ctx, |ui| {
-            let frame = egui::Frame::new()
-                .fill(ui.visuals().panel_fill)
-                .stroke(ui.visuals().window_stroke)
-                .inner_margin(egui::Margin::symmetric(10, 0));
-            frame.show(ui, |ui| {
-                ui.set_width(screen.width() - 20.0);
-                ui.set_height(BAR_HEIGHT);
-                ui.horizontal_centered(|ui| {
-                    ui.label(format!("Neo War {}", version::CURRENT));
-                    let right = egui::Layout::right_to_left(egui::Align::Center);
-                    ui.with_layout(right, |ui| {
-                        ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
-                        let label = egui::RichText::new("⚙ Settings").size(16.0);
-                        let settings = egui::Button::new(label).selected(updater.open);
-                        if ui.add(settings).clicked() {
-                            updater.open = !updater.open;
-                        }
-                        match &updater.state {
-                            State::Available(release) => {
-                                let text = format!("⬇ Update to {}", release.version);
-                                let text = egui::RichText::new(text).size(16.0).strong();
-                                if ui.button(text).clicked() {
-                                    updater.open = true;
-                                }
-                            }
-                            State::Installing(version) => {
-                                ui.label(format!("Downloading version {version}…"));
-                                ui.spinner();
-                            }
-                            State::Failed(_) => {
-                                ui.colored_label(ui.visuals().warn_fg_color, "Update failed");
-                            }
-                            State::Checking | State::UpToDate => {}
-                        }
-                    });
-                });
-            });
-        });
+/// What the status bar shows of updates: the Settings button first, then,
+/// past the sign-out button, what is known about a newer version.
+fn bar_items(ui: &mut egui::Ui, updater: &mut Updater, notice: bool) {
+    if !notice {
+        let label = egui::RichText::new("⚙ Settings").size(16.0);
+        let settings = egui::Button::new(label).selected(updater.open);
+        if ui.add(settings).clicked() {
+            updater.open = !updater.open;
+        }
+        return;
+    }
+    match &updater.state {
+        State::Available(release) => {
+            let text = format!("⬇ Update to {}", release.version);
+            let text = egui::RichText::new(text).size(16.0).strong();
+            if ui.button(text).clicked() {
+                updater.open = true;
+            }
+        }
+        State::Installing(version) => {
+            ui.label(format!("Downloading version {version}…"));
+            ui.spinner();
+        }
+        State::Failed(_) => {
+            ui.colored_label(ui.visuals().warn_fg_color, "Update failed");
+        }
+        State::Checking | State::UpToDate => {}
+    }
 }
 
 /// The status bar and the Settings window its button opens.
-fn settings_ui(mut contexts: EguiContexts, mut updater: ResMut<Updater>) -> Result {
+fn settings_ui(
+    mut contexts: EguiContexts,
+    mut updater: ResMut<Updater>,
+    mut session: ResMut<crate::Session>,
+    mut god: ResMut<crate::god::GodMode>,
+) -> Result {
     let updater = &mut *updater;
     updater.receive();
     let ctx = contexts.ctx_mut()?;
-    status_bar(ctx, updater);
+    crate::status_bar(ctx, &mut session, &mut god, &mut |ui, notice| {
+        bar_items(ui, updater, notice)
+    });
     if !updater.open {
         return Ok(());
     }

@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
@@ -24,21 +24,23 @@ pub struct IslandPlugin;
 
 impl Plugin for IslandPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Island>().add_systems(
-            Update,
-            (
-                follow_session,
-                receive,
-                move_camera,
-                pointer,
-                redraw,
-                count_down,
-                walk,
-                glide,
-                draw_grid,
-            )
-                .chain(),
-        );
+        app.init_resource::<Island>()
+            .init_resource::<ViewDrag>()
+            .add_systems(
+                Update,
+                (
+                    follow_session,
+                    receive,
+                    move_camera,
+                    pointer,
+                    redraw,
+                    count_down,
+                    walk,
+                    glide,
+                    draw_grid,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -108,8 +110,36 @@ impl Placing {
     }
 }
 
+/// The left button went down on open ground, on the island or on the map:
+/// until it is let go, moving the mouse moves the view.
+#[derive(Resource, Default)]
+pub(crate) struct ViewDrag(pub(crate) bool);
+
+/// The strips of the rail down the left of the screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Rail {
+    Status,
+    Research,
+    Reports,
+}
+
 #[derive(Resource, Default)]
 pub struct Island {
+    /// The Status panel was shut by a click on its strip.
+    pub status_shut: bool,
+    /// The strip the pointer is looking at, and the panel shown now: that
+    /// one, or else the one a click keeps open.
+    pub peek: Option<Rail>,
+    pub shows: Option<Rail>,
+    /// Where the rail's panel goes, and where it was drawn this frame.
+    pub panel_at: egui::Vec2,
+    pub panel_rect: Option<egui::Rect>,
+    /// What the session could not do, for the status strip.
+    pub trouble: Option<String>,
+    /// What happened lately, each with this program's clock at the time.
+    news: Vec<(String, f64)>,
+    /// How tall the level and resources along the top of the screen are.
+    pub hud_height: f32,
     pub(crate) config: Option<GameConfig>,
     config_version: i32,
     pub(crate) state: Option<PlayerState>,
@@ -150,7 +180,7 @@ pub struct Island {
     selected: Option<BuildingId>,
     train_level: u8,
     /// The research window is open.
-    show_tech: bool,
+    pub show_tech: bool,
     /// The camp whose attack panel is open, and the units picked for it.
     target: Option<usize>,
     picked: Vec<UnitId>,
@@ -187,6 +217,8 @@ impl Island {
         self.server_time = response.server_time;
         self.synced_at = self.clock;
         if let Some(battle) = response.battle {
+            let won = battle.report.attacker_won;
+            self.announce(if won { "Battle won" } else { "Battle lost" }.to_owned());
             self.battle = Some(battle);
             self.battle_defended = false;
             self.target = None;
@@ -194,9 +226,56 @@ impl Island {
         }
         // Forget picks that no longer exist.
         let state = response.state;
+        self.tell_what_finished(&state, response.server_time);
         self.picked.retain(|id| state.unit(*id).is_some());
         self.state = Some(state);
         self.stale = true;
+    }
+
+    /// Says on the status strip what the island finished since the last
+    /// state: every answer is settled by the server, so whatever was due by
+    /// its time and is gone now is done.
+    fn tell_what_finished(&mut self, new: &PlayerState, at: DateTime<Utc>) {
+        let Some((old, config)) = self.state.as_ref().zip(self.config.as_ref()) else {
+            return;
+        };
+        let mut told = Vec::new();
+        let trained: Vec<_> = old
+            .training
+            .iter()
+            .filter(|job| job.done_at <= at)
+            .collect();
+        match trained.as_slice() {
+            [] => {}
+            [job] => {
+                let name = describe(config, job.troop.branch, job.troop.level);
+                told.push(format!("Training completed: {name}"));
+            }
+            jobs => told.push(format!("Training completed: {} units", jobs.len())),
+        }
+        if let Some(research) = old
+            .research
+            .as_ref()
+            .filter(|research| research.done_at <= at)
+        {
+            let node = config.tech.node(&research.node);
+            let name = node.map_or("?", |node| node.name.as_str());
+            told.push(format!("Research completed: {name}"));
+        }
+        let home = old.marches.iter().filter(|id| !new.marches.contains(id));
+        match home.count() {
+            0 => {}
+            1 => told.push("A march came home".to_owned()),
+            marches => told.push(format!("{marches} marches came home")),
+        }
+        for text in told {
+            self.announce(text);
+        }
+    }
+
+    /// Puts a line on the status strip for a while.
+    pub(crate) fn announce(&mut self, text: String) {
+        self.news.push((text, self.clock));
     }
 
     /// Checks a command with the shared rules and queues it if it would be
@@ -430,14 +509,25 @@ fn walk(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transf
     }
 }
 
-/// Right or middle button drags the view; the wheel zooms.
+/// Dragging open ground moves the view, with any button; the wheel zooms.
 fn move_camera(
     island: Res<Island>,
+    mut drag: ResMut<ViewDrag>,
     buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut pointer_was: Local<Option<Vec2>>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
+    // How far the pointer went since the last frame, in the window: the
+    // ground under it goes exactly as far. The mouse's own movement is in
+    // another unit, and is not what the pointer did.
+    let pointer = window.cursor_position();
+    let moved = match (pointer, *pointer_was) {
+        (Some(now), Some(before)) => now - before,
+        _ => Vec2::ZERO,
+    };
+    *pointer_was = pointer;
     let (mut transform, mut projection) = camera.into_inner();
     let Projection::Orthographic(view) = &mut *projection else {
         return;
@@ -450,12 +540,20 @@ fn move_camera(
         }
         return;
     }
+    if !buttons.pressed(MouseButton::Left) {
+        drag.0 = false;
+    }
+    if drag.0 {
+        // Started on open ground: it goes on over a window as well.
+        transform.translation.x -= moved.x * view.scale;
+        transform.translation.y += moved.y * view.scale;
+    }
     if island.pointer_over_ui {
         return;
     }
     if buttons.pressed(MouseButton::Right) || buttons.pressed(MouseButton::Middle) {
-        transform.translation.x -= motion.delta.x * view.scale;
-        transform.translation.y += motion.delta.y * view.scale;
+        transform.translation.x -= moved.x * view.scale;
+        transform.translation.y += moved.y * view.scale;
     }
     if scroll.delta.y != 0.0 {
         let factor = if scroll.delta.y > 0.0 { 0.9 } else { 1.0 / 0.9 };
@@ -492,6 +590,7 @@ pub(crate) fn strongest(state: &PlayerState, config: &GameConfig) -> Vec<UnitId>
 /// unit, and drag and drop.
 fn pointer(
     mut island: ResMut<Island>,
+    mut view_drag: ResMut<ViewDrag>,
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
@@ -611,6 +710,9 @@ fn pointer(
     if pressed && let (Some(unit), None) = (unit_here, &island.pending) {
         island.drag = Some(unit.id);
         island.message = None;
+    } else if pressed && unit_here.is_none() {
+        // Nothing to pick up here: the view is what gets dragged.
+        view_drag.0 = true;
     }
 
     let Some(dragged) = island.drag else { return };
@@ -1097,13 +1199,6 @@ impl Island {
         // settles, so what is shown and offered counts it already.
         let mut state = state;
         rules::mint_pays(&mut state, &config, now);
-        let r = &state.resources;
-        ui.label(format!("Level {} · {} XP", state.level(&config), state.xp));
-        ui.label(format!("Gold {} · Food {} · Oil {}", r.gold, r.food, r.oil));
-        ui.label(format!(
-            "Gems {} · Pearls {} · Build tools {} · Tech crates {}",
-            r.gems, r.pearls, r.build_tools, r.tech_crates
-        ));
         if let Some(until) = state.shield_until.filter(|until| *until > now) {
             ui.label(format!(
                 "Shield: nobody can raid you for {}",
@@ -1114,7 +1209,7 @@ impl Island {
         ui.label("Drag a unit onto an identical one to merge them.");
         ui.label("Click a bandit camp to attack it, or a building to open it.");
         ui.label("Drag a building to move it.");
-        ui.label("Right-drag moves the view; the wheel zooms.");
+        ui.label("Drag the ground to move the view; the wheel zooms.");
         ui.label(self.hover.as_deref().unwrap_or(" "));
         if let Some(message) = &self.message {
             ui.colored_label(ui.visuals().warn_fg_color, message);
@@ -1135,7 +1230,6 @@ impl Island {
                 }
                 None => "Nothing under way".to_owned(),
             });
-            ui.toggle_value(&mut self.show_tech, "Open research");
         }
         if !state.training.is_empty() {
             ui.separator();
@@ -1275,10 +1369,97 @@ impl Island {
 
     /// The attack panel, the building panel and the battle result, as
     /// their own windows.
+    /// The level and what the player owns, along the top of the screen:
+    /// one box each, the name in one column and the number in the other.
+    fn hud(&mut self, ctx: &egui::Context, state: &PlayerState, config: &GameConfig) {
+        // The Mint pays every second: see `summary`.
+        let mut state = state.clone();
+        rules::mint_pays(&mut state, config, self.now());
+        let r = &state.resources;
+        let boxes = [
+            ("Level", u64::from(state.level(config))),
+            ("XP", state.xp),
+            ("Gold", r.gold),
+            ("Food", r.food),
+            ("Oil", r.oil),
+            ("Build Tools", r.build_tools),
+            ("Tech Crates", r.tech_crates),
+            ("Gems", r.gems),
+            ("Pearls", r.pearls),
+        ];
+        let shown = egui::Area::new(egui::Id::new("hud"))
+            .anchor(egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(ctx.content_rect().width() - 16.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                    for (index, (name, amount)) in boxes.into_iter().enumerate() {
+                        // Level and XP stand apart from what is spent.
+                        let fill = if index < 2 {
+                            egui::Color32::from_rgb(30, 44, 62)
+                        } else {
+                            ui.visuals().window_fill
+                        };
+                        let frame = egui::Frame::new()
+                            .fill(fill)
+                            .stroke(ui.visuals().window_stroke)
+                            .corner_radius(6)
+                            .inner_margin(egui::Margin::symmetric(8, 5));
+                        frame.show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(name).size(14.0).weak());
+                                ui.label(
+                                    egui::RichText::new(amount.to_string()).size(16.0).strong(),
+                                );
+                            });
+                        });
+                    }
+                });
+            });
+        self.hud_height = shown.response.rect.height();
+    }
+
+    /// The strip above the dock: what was refused or went wrong, and what
+    /// happened in the last few seconds.
+    fn status_strip(&mut self, ctx: &egui::Context) {
+        const SHOWN_SECONDS: f64 = 10.0;
+        let clock = self.clock;
+        self.news.retain(|(_, at)| clock - at < SHOWN_SECONDS);
+        let keep = self.news.len().saturating_sub(3);
+        self.news.drain(..keep);
+        let warnings = [self.trouble.as_deref(), self.message.as_deref()];
+        if self.news.is_empty() && warnings.iter().all(Option::is_none) {
+            return;
+        }
+        egui::Area::new(egui::Id::new("status_strip"))
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                egui::vec2(0.0, -crate::ABOVE_BAR - 66.0),
+            )
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    ui.vertical_centered(|ui| {
+                        for warning in warnings.into_iter().flatten() {
+                            let text = egui::RichText::new(warning).size(16.0);
+                            ui.colored_label(ui.visuals().warn_fg_color, text);
+                        }
+                        for (text, _) in &self.news {
+                            ui.label(egui::RichText::new(text).size(16.0).strong());
+                        }
+                    });
+                });
+            });
+    }
+
     pub fn windows(&mut self, ctx: &egui::Context) {
         let Some((state, config)) = self.state.clone().zip(self.config.clone()) else {
+            self.hud_height = 0.0;
             return;
         };
+        self.hud(ctx, &state, &config);
+        self.status_strip(ctx);
         // What is under the pointer, said next to it.
         let dragging = self.drag.is_some() || self.drag_building.is_some();
         if let Some(text) = self.hover.as_deref()
@@ -1293,7 +1474,7 @@ impl Island {
         if let Some(index) = self.target {
             self.attack_window(ctx, &state, &config, index);
         }
-        if self.show_tech {
+        if self.shows == Some(Rail::Research) {
             self.tech_window(ctx, &state, &config);
         }
         if let Some(battle) = self.battle.clone() {
@@ -1466,11 +1647,8 @@ impl Island {
         let now = self.now();
         let mut open = true;
         let mut command = None;
-        egui::Window::new("Research")
-            .anchor(
-                egui::Align2::CENTER_BOTTOM,
-                egui::vec2(0.0, -crate::ABOVE_BAR),
-            )
+        let window = egui::Window::new("Research")
+            .anchor(egui::Align2::LEFT_TOP, self.panel_at)
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
@@ -1538,8 +1716,10 @@ impl Island {
         if let Some(command) = command {
             self.request(command);
         }
+        self.panel_rect = window.map(|window| window.response.rect);
         if !open {
             self.show_tech = false;
+            self.peek = None;
         }
     }
 

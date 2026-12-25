@@ -927,6 +927,8 @@ pub fn roll_loot(table: &LootTable, rng: &mut Rng) -> Resources {
     if rng.chance(table.pearls.chance) {
         loot.pearls = rng.range(table.pearls.min, table.pearls.max);
     }
+    loot.build_tools += rng.range(table.build_tools.min, table.build_tools.max);
+    loot.tech_crates += rng.range(table.tech_crates.min, table.tech_crates.max);
     loot
 }
 
@@ -1589,22 +1591,46 @@ mod tests {
     }
 
     #[test]
-    fn loot_stays_within_the_table_and_rare_drops_happen_sometimes() {
+    fn every_victory_gives_some_of_everything_within_the_table() {
         let config = GameConfig::default();
-        let table = &config.bandits.levels[0].loot;
-        let (mut tools, mut gems) = (0, 0);
+        for table in [
+            &config.bandits.levels[0].loot,
+            &config.bandits.levels[9].loot,
+            &config.world.pirates[9].loot,
+        ] {
+            let mut most_tools = 0;
+            for seed in 0..500 {
+                let loot = roll_loot(table, &mut Rng::new(seed));
+                assert!((table.gold.min..=table.gold.max).contains(&loot.gold));
+                assert!((table.food.min..=table.food.max).contains(&loot.food));
+                assert!((table.oil.min..=table.oil.max).contains(&loot.oil));
+                let tools = table.build_tools;
+                assert!((tools.min..=tools.max).contains(&loot.build_tools));
+                let crates = table.tech_crates;
+                assert!((crates.min..=crates.max).contains(&loot.tech_crates));
+                assert!((table.gems.min..=table.gems.max).contains(&loot.gems));
+                assert!((table.pearls.min..=table.pearls.max).contains(&loot.pearls));
+                assert!(loot.build_tools >= 1 && loot.tech_crates >= 1);
+                assert!(loot.gems >= 1 && loot.pearls >= 1);
+                most_tools = most_tools.max(loot.build_tools);
+            }
+            assert_eq!(most_tools, table.build_tools.max);
+        }
+    }
+
+    #[test]
+    fn the_chances_of_a_loot_table_still_add_one_more_sometimes() {
+        let mut table = GameConfig::default().bandits.levels[0].loot.clone();
+        table.build_tools_chance = 0.3;
+        table.gems.chance = 0.05;
+        let (mut extra, mut gems) = (0, 0);
         for seed in 0..2000 {
-            let loot = roll_loot(table, &mut Rng::new(seed));
-            assert!((table.gold.min..=table.gold.max).contains(&loot.gold));
-            assert!((table.food.min..=table.food.max).contains(&loot.food));
-            assert!((table.oil.min..=table.oil.max).contains(&loot.oil));
-            assert!(loot.build_tools <= 1 && loot.tech_crates <= 1);
-            assert!(loot.gems <= table.gems.max && loot.pearls <= table.pearls.max);
-            tools += loot.build_tools;
+            let loot = roll_loot(&table, &mut Rng::new(seed));
+            extra += loot.build_tools - 1;
             gems += u64::from(loot.gems > 0);
         }
         // 30% and 5% of 2000 rolls.
-        assert!((500..700).contains(&tools), "{tools}");
+        assert!((500..700).contains(&extra), "{extra}");
         assert!((60..140).contains(&gems), "{gems}");
     }
 

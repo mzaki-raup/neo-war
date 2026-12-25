@@ -13,7 +13,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Nothing yet.
+- Added: God Mode for admins, from a button in the status bar: set any player's resources to exact amounts and edit the game settings without leaving the game (FEAT-0029)
+- Changed: every won fight against bandits or pirates gives gold, food, oil, build tools, tech crates, gems and pearls; the rarer the thing, the less of it (CR-0025)
+- Changed: Sign out is a button in the status bar, beside Settings; the browser has the bar too (CR-0026)
+- Changed: dragging the open ground moves the view, on the island and on the world map (CR-0022)
+- Changed: the level, XP and every resource are shown in boxes along the top of the screen (CR-0023)
+- Changed: a rail on the left opens Status, Research and Reports by hovering or clicking, and a strip above the dock says what just finished (CR-0024)
 
 ## 0.1.4 — 2026-12-25
 

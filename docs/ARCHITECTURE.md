@@ -183,6 +183,7 @@ Every request from a client names its version in the header `x-neowar-client-ver
 | `PUT /api/admin/config` | Save a new version. Carries the version it was edited from; rejected if that is no longer the latest. |
 | `GET /api/admin/players/{id}/state` | Inspect a player. |
 | `POST /api/admin/players/{id}/grant` | Grant resources or items. |
+| `PUT /api/admin/players/{id}/resources` | Set a player's resources and items to exact amounts. |
 | `GET /api/admin/metrics` | What the server is doing: accounts, players connected, marches on the map, and counts kept in memory since the start (calls answered, refused and failed, their time, march steps and failures). |
 
 `Command` covers every island action: `Merge`, `Move`, `PlaceFromReserve`, `Build`, `Upgrade`, `Train`, `Research`, `Heal`, `ConvertSpecial`, `HireHero`, `AssignHero`, `AttackBandits`.

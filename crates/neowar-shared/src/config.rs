@@ -90,7 +90,7 @@ pub struct GameConfig {
 
 /// The number of the default balance in this build. Raise it when the
 /// defaults change and every server should take them.
-pub const BALANCE: u32 = 2;
+pub const BALANCE: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -295,16 +295,21 @@ pub struct LootTable {
     pub gold: Amount,
     pub food: Amount,
     pub oil: Amount,
-    /// Chance of one build tool (0 never, 1 always).
+    /// Build tools and tech crates given with every victory.
+    #[serde(default)]
+    pub build_tools: Amount,
+    #[serde(default)]
+    pub tech_crates: Amount,
+    /// Chance of one build tool more (0 never, 1 always).
     pub build_tools_chance: f64,
-    /// Chance of one tech crate.
+    /// Chance of one tech crate more.
     pub tech_crate_chance: f64,
     pub gems: RareDrop,
     pub pearls: RareDrop,
 }
 
 /// A random amount from `min` to `max`, both included.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Amount {
     pub min: u64,
     pub max: u64,
@@ -1246,8 +1251,9 @@ fn default_training() -> TrainingConfig {
 
 /// A camp whose loot follows what its force would cost to train: about a
 /// quarter of that in gold, a quarter in food and an eighth in oil, times
-/// `richness`. `tier` sets the chance of the rare drops, which rises with
-/// every level.
+/// `richness`. Every victory gives some of everything; what differs is how
+/// much. The rarer a thing, the less of it and the slower its most rises
+/// with `tier`: build tools, tech crates, gems, then pearls.
 fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLevel {
     let training = default_training();
     let worth: u64 = force
@@ -1262,7 +1268,15 @@ fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLeve
         min: share(min),
         max: share(max),
     };
-    let chance = |base: f64, step: f64, most: f64| (base + step * f64::from(tier)).min(most);
+    let few = |every: u8| Amount {
+        min: 1,
+        max: 1 + u64::from(tier / every),
+    };
+    let always = |amount: Amount| RareDrop {
+        chance: 1.0,
+        min: amount.min,
+        max: amount.max,
+    };
     BanditLevel {
         force,
         xp,
@@ -1270,18 +1284,12 @@ fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLeve
             gold: range(20.0, 30.0),
             food: range(20.0, 30.0),
             oil: range(10.0, 15.0),
-            build_tools_chance: chance(0.25, 0.05, 0.75),
-            tech_crate_chance: chance(0.10, 0.05, 0.60),
-            gems: RareDrop {
-                chance: chance(0.03, 0.02, 0.25),
-                min: 1,
-                max: 3,
-            },
-            pearls: RareDrop {
-                chance: chance(0.01, 0.01, 0.12),
-                min: 1,
-                max: 2,
-            },
+            build_tools: few(2),
+            tech_crates: few(3),
+            build_tools_chance: 0.0,
+            tech_crate_chance: 0.0,
+            gems: always(few(4)),
+            pearls: always(few(5)),
         },
     }
 }
@@ -1753,9 +1761,15 @@ impl GameConfig {
                 ));
             }
             let loot = &level.loot;
-            if [loot.gold, loot.food, loot.oil]
-                .iter()
-                .any(|amount| amount.min > amount.max)
+            if [
+                loot.gold,
+                loot.food,
+                loot.oil,
+                loot.build_tools,
+                loot.tech_crates,
+            ]
+            .iter()
+            .any(|amount| amount.min > amount.max)
             {
                 return Err(format!(
                     "{name}.loot has a range whose min is above its max"
@@ -2085,11 +2099,19 @@ mod tests {
         assert_eq!((first.gold.min, first.gold.max), (40, 60));
         assert_eq!((first.food.min, first.food.max), (40, 60));
         assert_eq!((first.oil.min, first.oil.max), (20, 30));
-        assert!((first.build_tools_chance - 0.30).abs() < 1e-9);
+        // Some of everything, and little of what is rare.
+        assert_eq!((first.build_tools.min, first.build_tools.max), (1, 1));
+        assert_eq!(
+            (first.gems.chance, first.gems.min, first.gems.max),
+            (1.0, 1, 1)
+        );
         // Six level-4 units cost 4,800.
         let last = &config.bandits.levels[9].loot;
         assert_eq!((last.gold.min, last.gold.max), (960, 1440));
-        assert!((last.build_tools_chance - 0.75).abs() < 1e-9);
+        assert_eq!((last.build_tools.min, last.build_tools.max), (1, 6));
+        assert_eq!((last.tech_crates.min, last.tech_crates.max), (1, 4));
+        assert_eq!((last.gems.max, last.pearls.max), (3, 3));
+        assert_eq!((last.pearls.chance, last.pearls.min), (1.0, 1));
         // Pirates of level 10: 23 units at 51,200 each, half as much again.
         let pirates = &config.world.pirates[9].loot;
         assert_eq!(pirates.gold.min, 23 * 51_200 * 3 / 10);
@@ -2131,7 +2153,7 @@ mod tests {
     #[test]
     fn every_new_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 16] = [
+        let breakers: [Breaker; 17] = [
             ("rounds", |c| c.combat.max_rounds = 0),
             ("variance", |c| c.combat.damage_variance = 1.0),
             ("counter", |c| c.combat.counter_bonus = 0.5),
@@ -2149,6 +2171,9 @@ mod tests {
             }),
             ("camp level", |c| c.bandits.camps[5].level = 11),
             ("loot range", |c| c.bandits.levels[0].loot.gold.min = 1_000),
+            ("tool range", |c| {
+                c.bandits.levels[0].loot.build_tools.min = 9
+            }),
             ("xp table", |c| c.progression.level_xp[3] = 1),
         ];
         for (name, break_it) in breakers {

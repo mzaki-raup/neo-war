@@ -209,10 +209,10 @@ Healing costs a fraction of the unit's training cost and takes time. A wounded u
 A loot table per enemy level defines:
 
 - a range of gold, food and oil (always granted);
-- a chance for build tools and for a tech crate (common);
-- a small chance for gems, and a smaller chance for pearls, with a random amount (rare).
+- a range of build tools and of tech crates (always granted), and a chance of one more of each;
+- a chance for gems and for pearls, with a random amount.
 
-The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 10–15% in oil, so a camp twice as strong pays twice as much. The chances rise with each level: build tools from 30% at level 1 to 75% at level 10, a tech crate from 15% to 60%, gems from 5% to 23%, pearls from 2% to 11%. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher.
+The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 10–15% in oil, so a camp twice as strong pays twice as much. Every victory gives some of everything; rarity is in the amount (ADR-050). A camp of level L gives 1 to 1 + L/2 build tools, 1 to 1 + L/3 tech crates, 1 to 1 + L/4 gems and 1 to 1 + L/5 pearls (divisions rounded down): one of each at level 1, up to 6, 4, 3 and 3 at level 10. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher.
 
 ### Player level
 

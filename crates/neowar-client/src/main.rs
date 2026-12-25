@@ -4,6 +4,7 @@
 // A released game opens no console window beside its own.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod god;
 mod island;
 mod iso;
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,7 +17,7 @@ use std::sync::mpsc::Receiver;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
-use island::{Island, IslandPlugin};
+use island::{Island, IslandPlugin, Rail};
 use neowar_net::{Client, Error};
 use neowar_shared::protocol::{LoginResponse, UserInfo};
 use world::{WorldMap, WorldPlugin};
@@ -40,11 +41,14 @@ fn main() {
     .add_plugins(EguiPlugin::default())
     .add_plugins(IslandPlugin)
     .add_plugins(WorldPlugin)
+    .add_plugins(god::GodPlugin)
     .init_resource::<Session>()
     .add_systems(Startup, spawn_camera)
     .add_systems(PreUpdate, pointer_over_ui)
-    .add_systems(EguiPrimaryContextPass, session_ui)
-    .run();
+    .add_systems(EguiPrimaryContextPass, session_ui);
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(EguiPrimaryContextPass, browser_bar);
+    app.run();
 }
 
 fn spawn_camera(mut commands: Commands) {
@@ -341,15 +345,18 @@ fn session_ui(
     session.receive();
     session.check_session(&time);
     let ctx = contexts.ctx_mut()?;
-    // On the island the window sits in a corner, out of the way of the grid.
-    let (anchor, offset) = match session.screen {
-        Screen::Home => (egui::Align2::LEFT_TOP, egui::vec2(8.0, 8.0)),
-        _ => (egui::Align2::CENTER_CENTER, egui::Vec2::ZERO),
-    };
     // Signing in is the whole screen's business, so its panel is larger
     // than the pane that shares the screen with the island.
     let signing_in = !matches!(session.screen, Screen::Home);
-    let mut title = egui::RichText::new("Neo War");
+    if !signing_in {
+        rail(ctx, &mut island, &mut map);
+    }
+    // In the game the window is the rail's Status panel, beside the rail.
+    let (anchor, offset) = match session.screen {
+        Screen::Home => (egui::Align2::LEFT_TOP, island.panel_at),
+        _ => (egui::Align2::CENTER_CENTER, egui::Vec2::ZERO),
+    };
+    let mut title = egui::RichText::new(if signing_in { "Neo War" } else { "Status" });
     if signing_in {
         title = title.size(26.0);
     }
@@ -360,33 +367,123 @@ fn session_ui(
     if signing_in {
         window = window.default_width(460.0);
     }
-    window.show(ctx, |ui| {
-        if signing_in {
-            larger(ui.style_mut());
-        }
-        // The pane is never taller than the screen: what does not fit
-        // is reached by scrolling.
-        let room = (ctx.content_rect().height() - 80.0).max(120.0);
-        ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
-            Screen::Login => login_screen(ui, session),
-            Screen::ChangePassword => change_password_screen(ui, session),
-            Screen::Home => {
-                let pane = egui::ScrollArea::vertical().max_height(room);
-                pane.show(ui, |ui| home_screen(ui, session, &mut island, &mut map));
+    let shown = signing_in || island.shows == Some(Rail::Status);
+    let window = shown.then(|| {
+        window.show(ctx, |ui| {
+            if signing_in {
+                larger(ui.style_mut());
             }
-        });
-        if session.pending.is_some() {
-            ui.spinner();
-        }
-        if let Some(error) = &session.error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
+            // The pane is never taller than the screen: what does not fit
+            // is reached by scrolling.
+            let room = (ctx.content_rect().height() - 80.0).max(120.0);
+            ui.add_enabled_ui(session.pending.is_none(), |ui| match session.screen {
+                Screen::Login => login_screen(ui, session),
+                Screen::ChangePassword => change_password_screen(ui, session),
+                Screen::Home => {
+                    let pane = egui::ScrollArea::vertical().max_height(room);
+                    pane.show(ui, |ui| home_screen(ui, session, &mut island, &mut map));
+                }
+            });
+            if session.pending.is_some() {
+                ui.spinner();
+            }
+            if let Some(error) = &session.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+        })
     });
+    if let (Some(Some(window)), false) = (window, signing_in) {
+        island.panel_rect = Some(window.response.rect);
+    }
     if matches!(session.screen, Screen::Home) {
+        // With the Status panel shut, what went wrong is still said.
+        island.trouble = session.error.clone();
         island.windows(ctx);
         map.windows(ctx, &mut island);
     }
     Ok(())
+}
+
+/// The rail down the left of the screen: a strip each for Status, Research
+/// and Reports. Hovering over a strip shows its panel beside the rail for
+/// as long as the pointer stays on the strip or the panel; a click keeps it.
+fn rail(ctx: &egui::Context, island: &mut Island, map: &mut WorldMap) {
+    let top = 14.0 + island.hud_height;
+    let last_panel = island.panel_rect.take();
+    let kept = if island.show_tech {
+        Some(Rail::Research)
+    } else if map.show_reports {
+        Some(Rail::Reports)
+    } else {
+        (!island.status_shut).then_some(Rail::Status)
+    };
+    let unread = island.state.as_ref().map_or(0, |state| state.unread_raids);
+    let (mut hovered, mut clicked) = (None, None);
+    let drawn = egui::Area::new(egui::Id::new("rail"))
+        .anchor(egui::Align2::LEFT_TOP, egui::vec2(8.0, top))
+        .show(ctx, |ui| {
+            egui::Frame::window(ui.style()).show(ui, |ui| {
+                let strips = [
+                    (Rail::Status, "Status".to_owned()),
+                    (Rail::Research, "Research".to_owned()),
+                    (
+                        Rail::Reports,
+                        match unread {
+                            0 => "Reports".to_owned(),
+                            unread => format!("Reports ({unread})"),
+                        },
+                    ),
+                ];
+                for (which, label) in strips {
+                    let label = egui::RichText::new(label).size(16.0);
+                    let strip = egui::Button::new(label).selected(kept == Some(which));
+                    let strip = ui.add_sized([112.0, 36.0], strip);
+                    if strip.hovered() {
+                        hovered = Some(which);
+                    }
+                    if strip.clicked() {
+                        clicked = Some(which);
+                    }
+                }
+            });
+        });
+    let rail = drawn.response.rect;
+
+    if let Some(which) = clicked {
+        let open = kept != Some(which);
+        island.show_tech = open && which == Rail::Research;
+        map.show_reports = open && which == Rail::Reports;
+        island.status_shut = !(open && which == Rail::Status) && which == Rail::Status;
+        if open && which == Rail::Reports {
+            map.open_reports(island);
+        }
+    }
+    let was = island.peek;
+    if hovered.is_some() {
+        island.peek = hovered;
+    } else if island.peek.is_some() {
+        // Still looking as long as the pointer is on the panel, or on the
+        // way to it.
+        let on = |rect: egui::Rect| {
+            ctx.pointer_latest_pos()
+                .is_some_and(|at| rect.expand(10.0).contains(at))
+        };
+        if !(on(rail) || last_panel.is_some_and(on)) {
+            island.peek = None;
+        }
+    }
+    if island.peek == Some(Rail::Reports) && was != island.peek {
+        map.want_report = true;
+    }
+    let kept = if island.show_tech {
+        Some(Rail::Research)
+    } else if map.show_reports {
+        Some(Rail::Reports)
+    } else {
+        (!island.status_shut).then_some(Rail::Status)
+    };
+    island.shows = island.peek.or(kept);
+    island.panel_at = egui::vec2(rail.right() + 6.0, top);
 }
 
 /// Whether the pointer belongs to a window rather than to the island. It is
@@ -429,10 +526,69 @@ fn pointer_hint(ctx: &egui::Context, text: &str) {
 
 /// How far above the bottom of the screen a window or the dock sits: clear
 /// of the status bar, which only the desktop client has.
-#[cfg(not(target_arch = "wasm32"))]
-const ABOVE_BAR: f32 = 8.0 + update::BAR_HEIGHT;
+const ABOVE_BAR: f32 = 8.0 + BAR_HEIGHT;
+
+/// How tall the status bar along the bottom of the screen is.
+const BAR_HEIGHT: f32 = 40.0;
+
+/// The status bar along the bottom of the screen: the version on the left;
+/// in the right corner whatever `items` draws first (the desktop's Settings
+/// button), then God Mode for an admin, then Sign out while signed in, then what `items` draws when
+/// asked again (the update notice).
+fn status_bar(
+    ctx: &egui::Context,
+    session: &mut Session,
+    god: &mut god::GodMode,
+    items: &mut dyn FnMut(&mut egui::Ui, bool),
+) {
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::new("status_bar"))
+        .fixed_pos(egui::pos2(screen.left(), screen.bottom() - BAR_HEIGHT))
+        .show(ctx, |ui| {
+            let frame = egui::Frame::new()
+                .fill(ui.visuals().panel_fill)
+                .stroke(ui.visuals().window_stroke)
+                .inner_margin(egui::Margin::symmetric(10, 0));
+            frame.show(ui, |ui| {
+                ui.set_width(screen.width() - 20.0);
+                ui.set_height(BAR_HEIGHT);
+                ui.horizontal_centered(|ui| {
+                    let version = neowar_shared::version::CURRENT;
+                    ui.label(format!("Neo War {version}"));
+                    let right = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(right, |ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
+                        items(ui, false);
+                        if god::allowed(session) {
+                            let label = egui::RichText::new("⚡ God Mode").size(16.0);
+                            let button = egui::Button::new(label).selected(god.open);
+                            if ui.add(button).clicked() {
+                                god.open = !god.open;
+                            }
+                        }
+                        if matches!(session.screen, Screen::Home) {
+                            let label = egui::RichText::new("🚪 Sign out").size(16.0);
+                            if ui.button(label).clicked() {
+                                session.sign_out();
+                            }
+                        }
+                        items(ui, true);
+                    });
+                });
+            });
+        });
+}
+
+/// The browser has no Settings: its bar holds the version and Sign out.
 #[cfg(target_arch = "wasm32")]
-const ABOVE_BAR: f32 = 8.0;
+fn browser_bar(
+    mut contexts: EguiContexts,
+    mut session: ResMut<Session>,
+    mut god: ResMut<god::GodMode>,
+) -> Result {
+    status_bar(contexts.ctx_mut()?, &mut session, &mut god, &mut |_, _| {});
+    Ok(())
+}
 
 /// Text, fields and buttons half as large again, for the sign-in panel.
 fn larger(style: &mut egui::Style) {
@@ -543,7 +699,4 @@ fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island, ma
     }
     map.switch(ui, island);
     island.summary(ui);
-    if ui.button("Sign out").clicked() {
-        session.sign_out();
-    }
 }

@@ -101,9 +101,9 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0029
+Features : FEAT-0030
 Bugs : BUG-0012
-Change Request : CR-0022
+Change Request : CR-0027
 ```
 
 ---
@@ -539,11 +539,73 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25, after BUG-0010 was live: "Still no oil resource in world map." BUG-0010 fixed a real fault but not this one. The live server was not looked at; the cause is the arithmetic above. The map ends up with more fields than the configured counts, by up to six for an island.
 
+### FEAT-0029 · God Mode: an admin sets resources and edits settings in the game
+- **State:** Completed · **Milestone:** M8 · **Decision:** ADR-051
+- [x] Server: `PUT /api/admin/players/{id}/resources` sets a player's resources and items to exact amounts, in one transaction under the player's row lock; the role is checked by the same `Admin` extractor as every admin route
+- [x] Net: `Client::set_resources`
+- [x] Client: a "⚡ God Mode" button in the status bar, left of Settings, drawn only for an admin; its window has two tabs — Players (pick anyone, the admin included; the form starts from what they own; "Set these amounts") and Game settings (the live config as text; "Save as new version", checked before it is sent and again by the server)
+- [x] Test (server): `a_grant_appears_in_the_players_state` now also sets exact amounts, down as well as up, and gets 404 for nobody; a player gets 403 on the new route
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
+- [x] App: the browser on a throwaway server, 2026-12-25 — the button shown to an admin; both accounts listed; a player's amounts loaded into the form; "Set these amounts" sent and answered 200; the settings loaded and saved as version 2
+- [ ] App: a number changed in the form by hand and seen on the island; the button absent for a player; the desktop build
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0026 · Sign out in the status bar, on the desktop and in the browser
+- **State:** Completed · **Milestone:** M8
+- [x] Client: the status bar is drawn by the game itself, so the browser has it too: the version on the left; in the right corner Settings (desktop only), then "🚪 Sign out" while signed in, then the update notice
+- [x] Client: the Sign out button is gone from the Status panel
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
+- [x] App: seen and used in the browser, 2026-12-25 — the bar with the version and "Sign out"; a click went back to the sign-in screen, where the button is gone
+- [ ] App: seen on the desktop
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "put the sign out button with icon on the right bottom cornet beside settings button in web and client app." The browser has no Settings (it only ever held updates), so there Sign out stands alone in the corner. The icon had to be one the game's fonts hold: the usual power sign is in none of them.
+
+### CR-0025 · Every victory gives some of everything
+- **State:** Completed · **Spec:** docs/DESIGN.md §7 Loot · **Milestone:** M8 · **Decision:** ADR-050
+- [x] Config: `LootTable.build_tools` and `.tech_crates`, ranges given with every victory (`#[serde(default)]`, validated min ≤ max); the old chances now add one more and are 0 in the defaults
+- [x] Config: the default tables of bandit camps and pirate camps give 1 to 1 + level/2 build tools, 1 to 1 + level/3 tech crates, 1 to 1 + level/4 gems and 1 to 1 + level/5 pearls, always; `BALANCE` 3, so every server takes them at its next start
+- [x] Rule: `roll_loot` adds the two ranges, after the rolls it made before
+- [x] Test (shared): `every_victory_gives_some_of_everything_within_the_table` · `the_chances_of_a_loot_table_still_add_one_more_sometimes` · the default-loot test · a breaker for the new range
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25 (the M5 bot among them)
+- [x] App: a throwaway server, 2026-12-25 — two bandit fights through the API each gave gold, food, oil, 1 gem, 1 pearl, 1–2 build tools and 1 tech crate
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "add also when fighting pirate/bandit in world map, player can receive random build tools, tech crate also. Every battle must receive random gold, food, oil, pearl, gems, build tool, pearls, the different is the rarity amount". Pirates already could drop tools and crates, by chance; now every win does. Balance, for M8: gems and pearls were a 5% and 2% chance at level 1 and are now certain, so they arrive ten to fifty times faster; nothing is priced in them yet beyond what the design lists. Not tried: a pirate fight on the world map by hand (the same table type and the same roll). Taking the new balance replaces a config an admin edited on the live server with the defaults, as ADR-043 says.
+
+### CR-0024 · A rail for Status, Research and Reports, and a status strip
+- **State:** Completed · **Milestone:** M8
+- [x] Client: a rail down the left with a strip each for Status, Research and Reports (text for now; icons later). Hovering over a strip shows its panel beside the rail while the pointer stays on the strip or the panel; a click keeps it open, a second click shuts it. One panel at a time
+- [x] Client: the Status panel is the former corner pane; Research and Reports open beside the rail in place of the bottom of the screen; the Reports strip counts unread raids
+- [x] Client: a status strip above the dock says for ten seconds what happened: training completed, research completed, a battle won or lost, a march come home; refusals and connection trouble are said there too, since the Status panel may be shut
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] App: the desktop client on a throwaway server, 2026-12-25 — Status shut by a click; Research and Reports shown by hovering; a research started from the hovered panel; "Research completed: Command" on the strip 45 seconds later
+- [ ] App: the strip's other lines (training, battle, march home, a refusal), the unread count
+- [x] Docs: CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "On the left sidebar, make a rail title for report, research, status as a strip bar (with icon later). User can hover or click on it to see the information. For status, add a status strip on the middle bottom to display any new information such as training completed, battle ended (win or lose), gathering return, etc". What finished is worked out in the client by comparing the state that arrives with the one before (ADR-049): the server sends no such events. "A march came home" does not say which or what it brought. Hovering does nothing on a touch screen: there a tap keeps the panel open.
+
+### CR-0023 · Level and resources float along the top
+- **State:** Completed · **Milestone:** M8
+- [x] Client: a row of boxes along the top from the left: Level and XP (tinted), then Gold, Food, Oil, Build Tools, Tech Crates, Gems, Pearls; each box has the name in one column and the number in the other; the row wraps on a narrow screen and the rail sits below it
+- [x] Client: the same two lines are gone from the Status panel
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] App: the desktop client on a throwaway server, 2026-12-25 — seen on the island and on the world map; gold counting up with the Mint
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "Make a floating resource amount (gold, food, oil, build tools, tech crate, gems, pearl) on the top of the page, with 2 column box style" and "Add also floatin Level and EXP on the top left". "2 column box" was read as one box for each, with a name column and a number column. Not seen: the row wrapping on a narrow screen.
+
+### CR-0022 · Dragging the ground moves the view
+- **State:** Completed · **Milestone:** M8
+- [x] Client: a left-button drag that starts on open ground moves the view, on the island and on the world map; one that starts on a unit, a building, a camp or something a march can go to does what it did. Right and middle drag still move the view
+- [x] Client: the view moves by what the pointer moved in the window, no longer by the mouse's raw movement
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] App: the desktop client on a throwaway server, 2026-12-25 — the island and the world map each dragged by the ground and seen to move with the pointer
+- [x] Docs: CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** The owner on 2026-12-25: "in world map and island, when zoom in, user can navigate to other area by dragging a mouse." It works at any zoom. Found while trying it: with raw mouse movement a scripted drag threw the view far off the island (GOTCHAS). Not tried: a finger drag in the browser (BUG-0001 is still open), the wheel zoom together with a drag.
+
 ### CR-0021 · Title case in the research status
 - **State:** Completed · **Milestone:** M8
 - [x] Client: the status column of the Research window reads "Done" and "Level 1 of 10"
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
-- [ ] App: seen in the Research window
+- [x] App: seen in the Research window — 2026-12-25, "Done" and "Level 0 of 10"
 - [x] Docs: CHANGELOG · CHECKLIST
 - **Notes:** The owner on 2026-12-25: "Please use title case in research status such as Done, Level 1 of 10, etc". Two words of text changed; the window was not opened afterwards (it needs a server and an island with a Research Center). The price on the button ("…, 2 tech crate(s), 5:00") was left as it is.
 
@@ -554,7 +616,8 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
 - [x] Client (desktop): in the Settings window the text and buttons are a quarter larger and the update form stands on its own blue background
 - [x] App: the desktop client, 2026-12-25 — the bar with the version and the Settings button seen on the sign-in screen; the Settings window opened from it, with the update form on its background ("This is the newest version")
-- [ ] App: the update notice in the bar, and the dock above the bar on the island
+- [x] App: the dock above the bar on the island — seen 2026-12-25
+- [ ] App: the update notice in the bar
 - [x] Docs: CHANGELOG · CHECKLIST
 - **Notes:** The owner on 2026-12-25: "make settings button with icon, and make it slight bigger also. Add the settings button and update in a bar like status bar", then "form in settings update also make it in different background color and slightly bigger button and label". The open box: a build from this tree is the newest version, so it shows no notice; it is first seen when a 0.1.4 client meets a newer release. The island screen was not opened (it needs a server). The bar covers the bottom 40 points of the island and the map.
 

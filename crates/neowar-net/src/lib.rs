@@ -241,6 +241,18 @@ impl Client {
         )
     }
 
+    /// Sets what a player owns to exactly these amounts.
+    pub async fn set_resources(&self, user_id: i64, to: &Resources) -> Result<StateResponse> {
+        parse(
+            self.send(
+                Method::PUT,
+                &format!("/api/admin/players/{user_id}/resources"),
+                Some(to),
+            )
+            .await?,
+        )
+    }
+
     /// What the server is doing, for an admin.
     pub async fn metrics(&self) -> Result<MetricsResponse> {
         self.get("/api/admin/metrics").await

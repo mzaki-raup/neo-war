@@ -1,9 +1,9 @@
 # Changelog
 
 What was done, one line per change that a player, an admin or someone running
-the server would notice. Newest first. Nothing has been released yet, so
-everything sits under **Unreleased**; when a version is released its lines
-move under a heading with the version and date, and are not edited afterwards.
+the server would notice. Newest first. A change waits under **Unreleased**;
+when a version is released its lines move under a heading with the version
+and date, and are not edited afterwards.
 
 Each line starts with `Added`, `Changed`, `Fixed` or `Removed` and ends with
 the ledger id from [TASKS.md](TASKS.md), or the milestone for work done before
@@ -12,6 +12,23 @@ the ledger existed (M0–M5).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
+
+Nothing yet.
+
+## 0.1.2 — 2026-12-25
+
+- Changed: merging two units also merges every other pair of the same units on the island; an odd one is left as it was (CR-0016)
+- Added: every 15 minutes the gold, food and oil fields on the world map that nobody is gathering from are full again (`world.node_refresh_minutes`) (FEAT-0028)
+- Changed: oil is level with food by default: as many oil fields, as rich and as fast, and loot pays 10–15% of a force's cost in oil instead of 5–10%; the new numbers replace the live server's config at the deploy (CR-0015)
+- Fixed: the island's side pane scrolls when it is taller than the screen, so the sections under a long Training list can be reached (BUG-0009)
+
+## 0.1.1 — 2026-12-25
+
+The version number only, to give a 0.1.0 client an update to find (FEAT-0027).
+
+## 0.1.0 — 2026-12-25
+
+The first desktop release: everything built up to it.
 
 ### Desktop releases
 
@@ -44,10 +61,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changed: default loot follows the level: a camp or a pirate fleet pays a share of what its force costs to train, pirates half as much again, and the chance of build tools, tech crates, gems and pearls rises with every level (CR-0012)
 - Changed: by default a research upgrade level costs and takes 1.6 times the one before, not twice; fields on the world map hold twice as much and give it four times as fast, and a unit carries 400 a level (CR-0012)
 - Changed: a build with a new balance puts its default numbers on a server that already stored a config, as a new version, so the faster marches and the rest reach the live game with the deploy (CR-0013)
-- Changed: merging two units also merges every other pair of the same units on the island; an odd one is left as it was (CR-0016)
-- Added: every 15 minutes the gold, food and oil fields on the world map that nobody is gathering from are full again (`world.node_refresh_minutes`) (FEAT-0028)
-- Changed: oil is level with food by default: as many oil fields, as rich and as fast, and loot pays 10–15% of a force's cost in oil instead of 5–10%; the new numbers replace the live server's config at the deploy (CR-0015)
-- Fixed: the island's side pane scrolls when it is taller than the screen, so the sections under a long Training list can be reached (BUG-0009)
 - Changed: a unit in training keeps its tile from the order on, shown faded with the time it still needs (CR-0014)
 - Changed: a click on the map closes any open window (CR-0010)
 - Fixed: a refused recall held its march locked for a moment after answering, so the march loop could skip it; seen as a failed test on GitHub (BUG-0008)

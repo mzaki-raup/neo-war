@@ -425,20 +425,20 @@ fn rail(ctx: &egui::Context, island: &mut Island, map: &mut WorldMap) {
         .show(ctx, |ui| {
             egui::Frame::window(ui.style()).show(ui, |ui| {
                 let strips = [
-                    (Rail::Status, "Status".to_owned()),
-                    (Rail::Research, "Research".to_owned()),
+                    (Rail::Status, "🏠 Status".to_owned()),
+                    (Rail::Research, "🔬 Research".to_owned()),
                     (
                         Rail::Reports,
                         match unread {
-                            0 => "Reports".to_owned(),
-                            unread => format!("Reports ({unread})"),
+                            0 => "✉ Reports".to_owned(),
+                            unread => format!("✉ Reports ({unread})"),
                         },
                     ),
                 ];
                 for (which, label) in strips {
                     let label = egui::RichText::new(label).size(16.0);
                     let strip = egui::Button::new(label).selected(kept == Some(which));
-                    let strip = ui.add_sized([112.0, 36.0], strip);
+                    let strip = ui.add_sized([132.0, 36.0], strip);
                     if strip.hovered() {
                         hovered = Some(which);
                     }

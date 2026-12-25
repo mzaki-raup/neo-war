@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0031
 Bugs : BUG-0014
-Change Request : CR-0029
+Change Request : CR-0030
 ```
 
 ---
@@ -579,6 +579,14 @@ small group plays for a week without data loss or a blocking bug.
 - [ ] App: the button absent for a player
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0029 · Icons on the rail's strips
+- **State:** Completed · **Milestone:** M8
+- [x] Client: a house on Status, a microscope on Research, an envelope on Reports, each before the word; the strips are 132 wide instead of 112
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
+- [x] App: the desktop on a throwaway server, 2026-12-25 — the three icons seen on the rail
+- [ ] App: the browser; "Reports (n)" with unread raids
+- **Notes:** The owner on 2026-12-25 with CR-0024: "(with icon later)", then chose it as the next step. The icons are glyphs from the fonts egui already carries, so nothing is added to the build. A clipboard was tried for Reports first and looked like a price tag in that font.
 
 ### CR-0028 · A click on the ground closes the Status panel too
 - **State:** Completed · **Milestone:** M8

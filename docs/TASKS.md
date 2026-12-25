@@ -563,7 +563,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Test (server): `a_grant_appears_in_the_players_state` sets XP up and down and checks the level, sets every research to its highest and back to none, and is refused for a level too high, an unknown node and nobody; a player gets 403 on both routes
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — an admin filled their own form to the maximum and set it; the island then showed level 20, 22,000 XP, 1,000,000,000 of each resource and every unlock research "Done"
-- [ ] App: one field changed by hand; another player's form; the desktop build; the form's scroll bar at the window's edge (moved after the look)
+- [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — another player's form loaded; Gold dragged to 63 by hand, set, and read back from the server; the admin filled to the maximum on the first click; the scroll bar at the window's edge
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "add set XP and level in God Mode", "add also all research level for player in god mode", "i want to test the player to the max". Buildings are not set here: with the level and the resources a player upgrades them at once in the game.
 
@@ -575,7 +575,8 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Test (server): `a_grant_appears_in_the_players_state` now also sets exact amounts, down as well as up, and gets 404 for nobody; a player gets 403 on the new route
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — the button shown to an admin; both accounts listed; a player's amounts loaded into the form; "Set these amounts" sent and answered 200; the settings loaded and saved as version 2
-- [ ] App: a number changed in the form by hand and seen on the island; the button absent for a player; the desktop build
+- [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — the button between Sign out and Settings, the window, both tabs
+- [ ] App: the button absent for a player
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
@@ -584,7 +585,8 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Client: a left click on the island or the world map shuts the Status panel, as it already shut the others; it opens again by hovering or clicking its strip on the rail
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — the panel open after signing in, gone after a click on empty ground
-- [ ] App: the same on the world map; the desktop
+- [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — a click on the island closed the panel
+- [ ] App: the same on the world map
 - **Notes:** The owner on 2026-12-25: "why when right anywhere on the screen, the status dialog not close?", then "yes, do it". It still starts open after signing in. A right click only moves the view and closes nothing, as before.
 
 ### CR-0027 · Notices as toasts at the bottom right, moved by springs
@@ -594,7 +596,8 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Test (client): the spring overshoots and comes to rest; a long frame does not throw it away
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 228 tests, 2026-12-25
 - [x] App: the browser on a throwaway server, 2026-12-25 — "Battle lost" as a toast at the bottom right above the bar; at the bottom left, before the move, one toast rising and settling and two stacked with the newer on top
-- [ ] App: the leaving to the right (under half a second, missed by every screenshot); a warning toast; five at once; the desktop
+- [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — "Battle won" at the bottom right of the window, gone after about six seconds
+- [ ] App: the leaving to the right (under half a second, missed by every screenshot, in the browser and on the desktop); a warning toast; five at once
 - **Notes:** The owner on 2026-12-25: "Make the notification as a toast notification on the left bottom, appear from bottom and disappear to the right. use spring for easing in and out.it can be multiple toast that line up from bottom to top, where top is the latest", then "sorry, make the toast on the right bottom". My choices, open to change: six seconds, five at most, a small step back before leaving.
 
 ### CR-0026 · Sign out in the status bar, on the desktop and in the browser
@@ -603,7 +606,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Client: the Sign out button is gone from the Status panel
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 226 tests, 2026-12-25
 - [x] App: seen and used in the browser, 2026-12-25 — the bar with the version and "Sign out"; a click went back to the sign-in screen, where the button is gone
-- [ ] App: seen on the desktop
+- [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — the button in the bar; a click went back to the sign-in screen
 - [x] Docs: CHANGELOG · CHECKLIST
 - **Notes:** The owner on 2026-12-25: "put the sign out button with icon on the right bottom cornet beside settings button in web and client app." The browser has no Settings (it only ever held updates), so there Sign out stands alone in the corner. The icon had to be one the game's fonts hold: the usual power sign is in none of them.
 

@@ -350,6 +350,58 @@ pub struct StartMarch {
     pub hero: Option<String>,
 }
 
+/// What to add so that every island has `world.fields_near_island` nodes of
+/// each kind that refills within its starting sight. Chance alone leaves
+/// about three islands in ten with no field of a given kind in view.
+/// `nodes` says what is on the map now; `taken` holds every cell with
+/// anything on it.
+pub fn fields_near_islands(
+    world: &WorldConfig,
+    islands: &[Cell],
+    nodes: &[(NodeKind, Cell)],
+    taken: &HashSet<Cell>,
+    seed: u64,
+) -> Vec<(Cell, Spawn)> {
+    let mut rng = Rng::new(seed);
+    let radius = i64::from(world.vision_radius);
+    let reach = f64::from(world.vision_radius);
+    let size = i64::from(world.size);
+    let mut placed: Vec<(Cell, Spawn)> = Vec::new();
+    for island in islands {
+        let near = |cell: Cell| distance(island.point(), cell.point()) <= reach;
+        for spec in world.nodes.iter().filter(|spec| world.refills(spec.kind)) {
+            let have = nodes
+                .iter()
+                .filter(|(kind, cell)| *kind == spec.kind && near(*cell))
+                .count();
+            let added = placed.iter().filter(|(cell, spawn)| {
+                matches!(spawn, Spawn::Node { kind, .. } if *kind == spec.kind) && near(*cell)
+            });
+            for _ in (have + added.count()) as u32..world.fields_near_island {
+                for _ in 0..64 {
+                    let step = |rng: &mut Rng| rng.range(0, 2 * radius as u64) as i64 - radius;
+                    let (x, y) = (
+                        i64::from(island.x) + step(&mut rng),
+                        i64::from(island.y) + step(&mut rng),
+                    );
+                    let cell = Cell {
+                        x: x as i32,
+                        y: y as i32,
+                    };
+                    let free = !taken.contains(&cell) && placed.iter().all(|(at, _)| *at != cell);
+                    if (0..size).contains(&x) && (0..size).contains(&y) && near(cell) && free {
+                        let amount = rng.range(spec.amount.min, spec.amount.max);
+                        let kind = spec.kind;
+                        placed.push((cell, Spawn::Node { kind, amount }));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    placed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,6 +507,58 @@ mod tests {
         // Every cell left is too close to an island.
         assert!(islands.len() >= 9);
         assert_eq!(place_island(&world, &islands, &taken, 99), None);
+    }
+
+    #[test]
+    fn every_island_gets_two_fields_of_each_kind_in_sight() {
+        let world = WorldConfig::default();
+        // One island in a corner, one in the middle with an oil field
+        // already beside it and a gems node, which does not count.
+        let islands = [Cell { x: 0, y: 0 }, Cell { x: 100, y: 100 }];
+        let nodes = [
+            (NodeKind::Oil, Cell { x: 103, y: 100 }),
+            (NodeKind::Gems, Cell { x: 101, y: 100 }),
+            (NodeKind::Gold, Cell { x: 120, y: 100 }),
+        ];
+        let taken: HashSet<Cell> = islands
+            .iter()
+            .copied()
+            .chain(nodes.iter().map(|(_, cell)| *cell))
+            .collect();
+        let added = fields_near_islands(&world, &islands, &nodes, &taken, 7);
+        // Six for the corner, five for the middle.
+        assert_eq!(added.len(), 11);
+        for (island, kinds) in [(islands[0], [2, 2, 2]), (islands[1], [2, 2, 1])] {
+            for (kind, wanted) in [NodeKind::Gold, NodeKind::Food, NodeKind::Oil]
+                .into_iter()
+                .zip(kinds)
+            {
+                let here = added.iter().filter(|(cell, spawn)| {
+                    distance(island.point(), cell.point()) <= 8.0
+                        && matches!(spawn, Spawn::Node { kind: of, .. } if *of == kind)
+                });
+                assert_eq!(here.count(), wanted, "{kind:?} near {island:?}");
+            }
+        }
+        for (cell, spawn) in &added {
+            assert!(!taken.contains(cell) && cell.x >= 0 && cell.y >= 0);
+            assert!(matches!(spawn, Spawn::Node { amount, .. } if (4000..=12000).contains(amount)));
+        }
+        // With them on the map nothing more is asked for.
+        let mut nodes = nodes.to_vec();
+        let mut taken = taken;
+        for (cell, spawn) in added {
+            let Spawn::Node { kind, .. } = spawn else {
+                unreachable!()
+            };
+            nodes.push((kind, cell));
+            taken.insert(cell);
+        }
+        assert_eq!(fields_near_islands(&world, &islands, &nodes, &taken, 8), []);
+        // And nothing at all where fields do not refill.
+        let mut never = world.clone();
+        never.node_refresh_minutes = 0;
+        assert_eq!(fields_near_islands(&never, &islands, &[], &taken, 9), []);
     }
 
     #[test]

@@ -177,6 +177,8 @@ Last updated: 2026-12-23
 | One merge merges every pair | Completed | CR-0016 · 2026-12-25 · rule and server tests; sixteen Grunts to eight Riflemen in the browser. Not tried by hand: an odd number, desktop, touch |
 | Fields fill up again | Completed | FEAT-0028 · 2026-12-25 · server test. Not seen on a running map |
 | Oil level with food | In-Progress | CR-0015 · 2026-12-25 · numbers; M5 bot 3.5–4.1 h in five runs. Open: seen on the live server |
+| Fields in sight of every island | Completed | BUG-0011 · 2026-12-25 · shared and server tests; seen in the database of a running server. Not seen on screen or on the live server |
+| A restart refreshes the map | Completed | CR-0018 · 2026-12-25 · server test; seen in the database across a restart |
 | Emptied fields stay and refill | Completed | BUG-0010 · 2026-12-25 · server tests; an emptied field seen faded and then refilled in the browser. Not tried: on the live server |
 | Hints at the pointer | Completed | CR-0017 · 2026-12-25 · no test; seen in the browser on the island and the world map. Not tried: desktop |
 | Guest sandbox | Completed | FEAT-0009 · 2026-12-25 · six server tests: the fifteen minutes to the second, nothing reaches the real world, the limits, no guest raids a guest, computer players grow, raid and start again; played in the browser through a restart. **Not tried by hand:** a raid either way on screen, a full sandbox, the desktop build |

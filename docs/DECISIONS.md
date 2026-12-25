@@ -904,3 +904,30 @@ isolation rests on the search path: a query that named `public.` would
 break it (GOTCHAS). Not built: a guest game that survives a page reload,
 computer players that attack pirates or each other, a private sandbox per
 guest.
+
+## ADR-048 · Fields in sight of every island, and a restart that refreshes
+
+**Status:** Implemented M8 · interim · the owner's requests on 2026-12-25
+
+**Context.** After ADR-046 and BUG-0010 the owner still saw no oil. Fields
+are scattered at random over 65,536 cells; 400 of a kind put 1.2 in an
+island's starting sight on average, and none at all for about three
+islands in ten. The owner also asked that a restart refresh the fields
+and the bandits.
+
+**Decision.**
+
+- `world.fields_near_island`, 2: each pass of the populator adds what an
+  island lacks of gold, food and oil within `vision_radius`, on top of the
+  configured counts. Raising the counts instead would have needed several
+  times as many fields to make an empty view rare.
+- At its start the server fills every field that refills and brings back
+  every beaten bandit camp on every island.
+
+**Consequences.** No island is without the three resources, and since an
+emptied field stays (BUG-0010) it keeps them. The map holds somewhat more
+fields than the counts say. Every deploy is a restart: it hands every
+player full fields and fresh bandit camps, which is worth a few fights of
+XP and loot each time. If that proves too generous with frequent deploys,
+drop the bandit part.
+

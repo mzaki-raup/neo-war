@@ -102,8 +102,8 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0029
-Bugs : BUG-0011
-Change Request : CR-0018
+Bugs : BUG-0012
+Change Request : CR-0019
 ```
 
 ---
@@ -525,6 +525,28 @@ small group plays for a week without data loss or a blocking bug.
 - [ ] App: the live server after the deploy — `GET /api/config` needs a sign-in, so the owner looks: the admin client's history shows a new version, and a march is fast
 - [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
+
+### BUG-0011 · Many islands had no oil field in sight
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8
+- [x] Cause: fields are put on random cells of a 256×256 map; with 400 of a kind an island's sight (8 cells, about 200 cells of map) holds 1.2 on average, so about three islands in ten see none of a given kind, and nothing ever changed that for them
+- [x] Config: `world.fields_near_island` (2, `#[serde(default)]`, at most 10; 0 leaves it to chance)
+- [x] Rule (shared): `fields_near_islands` says what to add so each island has that many gold, food and oil nodes within `vision_radius`
+- [x] Server: the populator's pass adds them, after the restock and counting what it placed
+- [x] Test (shared): `every_island_gets_two_fields_of_each_kind_in_sight` · the world section refuses 11
+- [x] Test (server): `every_island_has_fields_of_each_kind_in_sight`; the restock test sets the new number to 0 to stay about counts
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] App: a throwaway server, 2026-12-25 — a new island had one gold, four oil and no food field within 8 cells; a minute later two of each (database query, not the screen)
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25, after BUG-0010 was live: "Still no oil resource in world map." BUG-0010 fixed a real fault but not this one. The live server was not looked at; the cause is the arithmetic above. The map ends up with more fields than the configured counts, by up to six for an island.
+
+### CR-0018 · A restart refreshes the map and the bandit camps
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 · **Milestone:** M8
+- [x] Server: at its start, before the first pass, every gold, food and oil field nobody is gathering from is filled, and every beaten bandit camp on every island is back (`world::refresh_at_start`); a failure is logged and the server starts all the same
+- [x] Test (server): `a_restart_fills_the_fields_and_brings_the_bandits_back`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 225 tests, 2026-12-25
+- [x] App: a throwaway server, 2026-12-25 — all 1,263 fields set to nothing and a camp beaten, then the server restarted: no gold, food or oil field was empty and all six camps stood (database query)
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-25: "Make sure when server restart also refresh all resource and bandit in world map and island as well." Pirate camps on the world map need nothing new: a beaten one is replaced within a minute at any time. Every deploy is a restart, so every deploy brings the bandit camps back early: free fights for whoever is playing (ADR-048).
 
 ### BUG-0010 · The fields near an island died out
 - **State:** Completed · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8

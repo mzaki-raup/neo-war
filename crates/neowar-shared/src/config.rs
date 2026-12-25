@@ -1063,6 +1063,15 @@ pub struct WorldConfig {
     /// gathering from is filled up again. 0 never refills.
     #[serde(default = "default_node_refresh_minutes")]
     pub node_refresh_minutes: u32,
+    /// Every island has at least this many nodes of each kind that refills
+    /// within its `vision_radius`: the server adds what is missing. 0 leaves
+    /// it to chance.
+    #[serde(default = "default_fields_near_island")]
+    pub fields_near_island: u32,
+}
+
+fn default_fields_near_island() -> u32 {
+    2
 }
 
 fn default_node_refresh_minutes() -> u32 {
@@ -1200,6 +1209,7 @@ impl Default for WorldConfig {
             ],
             carry_per_level: 400,
             node_refresh_minutes: default_node_refresh_minutes(),
+            fields_near_island: default_fields_near_island(),
         }
     }
 }
@@ -1846,6 +1856,9 @@ impl GameConfig {
         if world.node_refresh_minutes > 10_080 {
             return Err("world.node_refresh_minutes must be at most 10,080".into());
         }
+        if world.fields_near_island > 10 {
+            return Err("world.fields_near_island must be at most 10".into());
+        }
         if world.carry_per_level == 0 || world.carry_per_level > 1_000_000 {
             return Err("world.carry_per_level must be between 1 and 1,000,000".into());
         }
@@ -1916,7 +1929,8 @@ mod tests {
     #[test]
     fn the_world_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 14] = [
+        let breakers: [Breaker; 15] = [
+            ("a crowd of fields", |c| c.world.fields_near_island = 11),
             ("tiny map", |c| c.world.size = 8),
             ("no spacing", |c| c.world.island_spacing = 0),
             ("blind", |c| c.world.vision_radius = 0),

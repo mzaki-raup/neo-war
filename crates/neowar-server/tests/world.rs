@@ -6,7 +6,7 @@ use chrono::Duration;
 use common::*;
 use neowar_net::Client;
 use neowar_server::clock::Clock;
-use neowar_server::world::{populate, run_due};
+use neowar_server::world::{populate, refresh_at_start, run_due};
 use neowar_shared::config::{Branch, BuildingKind, GameConfig, NodeKind, Stack};
 use neowar_shared::protocol::{Role, SaveConfigRequest};
 use neowar_shared::state::{Building, PlayerState, Resources, UnitId};
@@ -246,6 +246,9 @@ async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
     for node in &mut config.world.nodes {
         node.count = 6;
     }
+    // Only the counts here: the fields an island must have in sight are
+    // the next test's.
+    config.world.fields_near_island = 0;
     let request = SaveConfigRequest {
         base_version: 1,
         config,
@@ -388,6 +391,78 @@ async fn a_gems_node_is_gone_once_emptied() {
     run_due(&app.state).await.unwrap();
     let nodes = "SELECT count(*) FROM world_objects WHERE kind = 'node'";
     assert_eq!(count(&app, nodes).await, 0);
+}
+
+/// Chance alone leaves many islands with no oil in sight. The populator
+/// gives every island two fields of gold, of food and of oil within its
+/// sight, once.
+#[tokio::test]
+async fn every_island_has_fields_of_each_kind_in_sight() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let mut config = admin.get_config().await.unwrap().config;
+    // An empty map, so that nothing is in sight by chance.
+    config.world.pirate_camps = 0;
+    for node in &mut config.world.nodes {
+        node.count = 0;
+    }
+    let request = SaveConfigRequest {
+        base_version: 1,
+        config,
+    };
+    admin.save_config(&request).await.unwrap();
+    let mut homes = Vec::new();
+    for name in ["alice", "bob", "carol"] {
+        let (_, client) = player(&app, &admin, name, 0).await;
+        homes.push(client.world_view().await.unwrap());
+    }
+    // Fewer than eighteen when two islands share a field in sight.
+    let added = populate(&app.state).await.unwrap();
+    assert!((6..=18).contains(&added), "{added}");
+    for (name, before) in ["alice", "bob", "carol"].into_iter().zip(&homes) {
+        let client = app.login(name, PASSWORD).await;
+        let view = client.world_view().await.unwrap();
+        assert_eq!(view.home, before.home);
+        for wanted in [NodeKind::Gold, NodeKind::Food, NodeKind::Oil] {
+            let seen = view.objects.iter().filter(|object| {
+                matches!(object.kind, ObjectKind::Node { kind, amount, .. }
+                    if kind == wanted && amount >= 4000)
+            });
+            assert!(seen.count() >= 2, "{name} sees {wanted:?}");
+        }
+    }
+    // They are there now: the next pass adds nothing.
+    assert_eq!(populate(&app.state).await.unwrap(), 0);
+}
+
+/// A server that starts fills every field and brings every beaten bandit
+/// camp back, whatever the clock says.
+#[tokio::test]
+async fn a_restart_fills_the_fields_and_brings_the_bandits_back() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 0).await;
+    populate(&app.state).await.unwrap();
+    sqlx::query("UPDATE world_objects SET amount = 0 WHERE kind = 'node'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let merge = neowar_shared::rules::Command::MergeAll { from: 1, to: 2 };
+    let merged = alice.send_command(&merge).await.unwrap().state;
+    let units = merged.units.iter().map(|unit| unit.id).collect();
+    let attack = neowar_shared::rules::Command::AttackBandits { camp: 0, units };
+    let fought = alice.send_command(&attack).await.unwrap();
+    assert!(fought.state.camps[0].respawn_at.is_some());
+
+    refresh_at_start(&app.state).await.unwrap();
+    let camps = alice.get_state().await.unwrap().state.camps;
+    assert!(camps.iter().all(|camp| camp.respawn_at.is_none()));
+    let poorest = "SELECT min(amount)::bigint FROM world_objects
+                   WHERE kind = 'node' AND node IN ('gold', 'food', 'oil')";
+    assert!(count(&app, poorest).await >= 4000);
+    // Gems and pearls do not refill, at a start either.
+    let gems = "SELECT max(amount)::bigint FROM world_objects WHERE node IN ('gems', 'pearls')";
+    assert_eq!(count(&app, gems).await, 0);
 }
 
 // --- Fog ---------------------------------------------------------------------

@@ -13,7 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Nothing yet.
+- Fixed: every island has at least two gold, two food and two oil fields in sight; before, about three islands in ten saw none of a given kind (BUG-0011)
+- Changed: when the server starts, every gold, food and oil field is full and every beaten bandit camp is back (CR-0018)
 
 ## 0.1.3 — 2026-12-25
 

@@ -31,6 +31,11 @@ async fn main() -> Result<()> {
     let mut state = AppState::load(db, clock).await?;
     state.trusted_proxy = settings::trusted_proxy()?;
     state.open_sandbox().await?;
+    // A restart is a fresh start for the map: full fields, bandits back.
+    // The game is served either way.
+    if let Err(error) = world::refresh_at_start(&state).await {
+        tracing::error!("the map was not refreshed at the start: {error:?}");
+    }
     world::spawn_loops(state.clone());
     if let Some(guests) = &state.sandbox {
         world::spawn_loops(AppState::clone(guests));

@@ -888,6 +888,14 @@ async fn refresh_nodes(state: &AppState, tx: &mut Tx<'_>, world: &WorldConfig) -
     if every == 0 || now - state.nodes_refreshed_at.load(Ordering::Relaxed) < every {
         return Ok(());
     }
+    fill_nodes(tx, world).await?;
+    state.nodes_refreshed_at.store(now, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Gives every node that refills and that nobody is gathering from a new
+/// amount from its range, never less than it holds.
+async fn fill_nodes(tx: &mut Tx<'_>, world: &WorldConfig) -> ApiResult<()> {
     for kind in NodeKind::ALL
         .into_iter()
         .filter(|kind| world.refills(*kind))
@@ -907,7 +915,37 @@ async fn refresh_nodes(state: &AppState, tx: &mut Tx<'_>, world: &WorldConfig) -
         .execute(&mut **tx)
         .await?;
     }
-    state.nodes_refreshed_at.store(now, Ordering::Relaxed);
+    Ok(())
+}
+
+/// What a server does once when it starts, before the map is restocked:
+/// every field that refills is full, and on every island the bandit camps
+/// that were beaten are back.
+pub async fn refresh_at_start(state: &AppState) -> ApiResult<()> {
+    let (live, now) = (state.config(), state.clock.now());
+    let mut tx = state.db.begin().await?;
+    lock_map(&mut tx).await?;
+    fill_nodes(&mut tx, &live.config.world).await?;
+    tx.commit().await?;
+
+    let players: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM players ORDER BY user_id")
+        .fetch_all(&state.db)
+        .await?;
+    for player in players {
+        let mut tx = state.db.begin().await?;
+        let (mut island, mut changed) = lock_state(&mut tx, player, &live.config, now).await?;
+        for camp in &mut island.camps {
+            if camp.respawn_at.is_some() {
+                camp.respawn_at = Some(now);
+                changed = true;
+            }
+        }
+        if changed {
+            rules::settle(&mut island, &live.config, now);
+            save_state(&mut tx, player, &island, now).await?;
+        }
+        tx.commit().await?;
+    }
     Ok(())
 }
 
@@ -936,7 +974,33 @@ pub async fn populate(state: &AppState) -> ApiResult<usize> {
         .collect();
 
     let world = &live.config.world;
-    let spawns = world::restock(world, pirates as u32, &nodes, &taken, random_seed());
+    let mut spawns = world::restock(world, pirates as u32, &nodes, &taken, random_seed());
+    // Then the fields each island must have in sight, counting those
+    // already there and those just placed.
+    let cell_of = |&(.., x, y): &(String, Option<String>, i32, i32)| Cell { x, y };
+    let islands: Vec<Cell> = rows
+        .iter()
+        .filter(|(kind, ..)| kind == "island")
+        .map(cell_of)
+        .collect();
+    let mut fields: Vec<(NodeKind, Cell)> = rows
+        .iter()
+        .filter_map(|row| Some((NodeKind::parse(row.1.as_deref()?)?, cell_of(row))))
+        .collect();
+    let mut taken = taken;
+    for (cell, spawn) in &spawns {
+        taken.insert(*cell);
+        if let Spawn::Node { kind, .. } = spawn {
+            fields.push((*kind, *cell));
+        }
+    }
+    spawns.extend(world::fields_near_islands(
+        world,
+        &islands,
+        &fields,
+        &taken,
+        random_seed(),
+    ));
     let (mut kinds, mut xs, mut ys) = (Vec::new(), Vec::new(), Vec::new());
     let (mut levels, mut node_kinds, mut amounts) = (Vec::new(), Vec::new(), Vec::new());
     for (cell, spawn) in &spawns {

@@ -106,17 +106,17 @@ The island game (through M5) is complete on its own. M6 and M7 can slip or be cu
 
 ## After version 1
 
-Not planned in detail. Candidates, roughly by value: guest sandbox (below); alliances and chat; leaderboards; attacking gatherers and scouting; production buildings; events; mobile.
+Not planned in detail. Candidates, roughly by value: alliances and chat; leaderboards; attacking gatherers and scouting; production buildings; events; mobile.
 
 ### Guest sandbox
 
-Requested on 2026-12-22, to be built after the world map and NPC opponents exist (M6 at the earliest).
+Requested on 2026-12-22 and built on 2026-12-25, during M8 (FEAT-0009, ADR-047).
 
 - A visitor can play as a guest without an account made by the admin.
 - A guest session lasts exactly 15 minutes. Then the game restarts for that guest and all progress is lost.
 - Guests play in a sandbox world that holds no real players, only NPC (AI) players. Nothing a guest does touches the real world.
 
-Open points to settle when it is planned: whether each guest gets a private sandbox or guests share one; how NPC players behave; a limit on concurrent guests.
+Settled when it was built: guests share one sandbox; the computer players are active; at most 20 guests play at once.
 
 ## Rules for changing the roadmap
 

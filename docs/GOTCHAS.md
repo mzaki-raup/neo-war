@@ -172,6 +172,12 @@ then the fix.
 
 ## Stored state and config
 
+- **Never write a schema name in a query.** The guest sandbox is the same
+  tables in the schema `sandbox`, and what keeps it apart from the real
+  world is only that its pool's search path names that schema. A query
+  that says `public.users` would read the real world from the sandbox.
+  A new migration runs in both schemas, for the same reason unqualified.
+
 - **A config or island saved by an earlier build must still load.** Every new
   field has needed `#[serde(default)]`; when building specs moved from named
   fields to a map in M5, an M4 config fell back to the default table by the

@@ -121,7 +121,8 @@ fn node_color(kind: NodeKind) -> Color {
     match kind {
         NodeKind::Gold => Color::srgb(0.85, 0.7, 0.2),
         NodeKind::Food => Color::srgb(0.45, 0.7, 0.3),
-        NodeKind::Oil => Color::srgb(0.25, 0.25, 0.3),
+        // Not the dark of oil itself: that cannot be seen on the dark sea.
+        NodeKind::Oil => Color::srgb(0.55, 0.4, 0.8),
         NodeKind::Gems => Color::srgb(0.3, 0.75, 0.8),
         NodeKind::Pearls => Color::srgb(0.85, 0.85, 0.9),
     }
@@ -132,6 +133,9 @@ fn object_name(object: &WorldObject) -> String {
         ObjectKind::Island { own: true, .. } => "Your island".into(),
         ObjectKind::Island { owner, .. } => format!("The island of {owner}"),
         ObjectKind::Pirates { level } => format!("Pirate camp (Lv {level})"),
+        ObjectKind::Node {
+            kind, amount: 0, ..
+        } => format!("{} field", kind.name()),
         ObjectKind::Node { kind, amount, .. } => format!("{} field ({amount} left)", kind.name()),
     }
 }
@@ -149,7 +153,9 @@ fn mission_for(object: &WorldObject, now: DateTime<Utc>) -> Option<Mission> {
     match object.kind {
         ObjectKind::Pirates { .. } => Some(Mission::AttackPirates),
         ObjectKind::Node {
-            occupied: false, ..
+            occupied: false,
+            amount: 1..,
+            ..
         } => Some(Mission::Gather),
         ObjectKind::Island { own: false, .. } if shield_of(object, now).is_none() => {
             Some(Mission::Raid)
@@ -342,6 +348,11 @@ fn pointer(
         (_, Some(Mission::AttackPirates)) => ": click to attack".to_owned(),
         (_, Some(Mission::Gather)) => ": click to gather".to_owned(),
         (_, Some(Mission::Raid)) => ": click to raid".to_owned(),
+        (ObjectKind::Node { amount: 0, .. }, None) => {
+            let config = island.config.as_ref();
+            let minutes = config.map_or(0, |config| config.world.node_refresh_minutes);
+            format!(": emptied. Fields fill up again every {minutes} minutes")
+        }
         (ObjectKind::Node { .. }, None) => ": a march is gathering here".to_owned(),
         (ObjectKind::Island { own: false, .. }, None) => match shield_of(object, now) {
             Some(until) => format!(": shielded for {}", span(until, now)),
@@ -401,10 +412,20 @@ fn redraw(
                 Vec2::new(36.0, 20.0),
                 level.to_string(),
             ),
-            ObjectKind::Node { kind, occupied, .. } => (
-                node_color(*kind),
-                Vec2::new(30.0, 16.0),
-                if *occupied { "…" } else { "" }.to_owned(),
+            ObjectKind::Node {
+                kind,
+                occupied,
+                amount,
+            } => (
+                // An emptied field is faded until it fills up again.
+                node_color(*kind).with_alpha(if *amount == 0 { 0.3 } else { 1.0 }),
+                Vec2::new(34.0, 20.0),
+                // The first letter of what it gives; dots while a march
+                // is gathering there.
+                match occupied {
+                    true => "…".to_owned(),
+                    false => kind.name().chars().take(1).collect(),
+                },
             ),
         };
         let at = project(object.cell.point(), home);
@@ -569,6 +590,9 @@ impl WorldMap {
         let Some((state, config)) = island.state.clone().zip(island.config.clone()) else {
             return;
         };
+        if let Some(text) = self.hover.as_deref().filter(|_| !island.pointer_over_ui) {
+            crate::pointer_hint(ctx, text);
+        }
         let now = island.now();
         self.dock(ctx);
         if self.show_reports {

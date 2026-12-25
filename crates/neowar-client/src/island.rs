@@ -515,7 +515,8 @@ fn pointer(
     island.hover = match (unit_here, camp_here) {
         _ if building_here.is_some() => building_here.map(|building| {
             let name = building.kind.name();
-            format!("{name} (Lv {}): click to open", building.level)
+            let effect = building_effect(state, config, building);
+            format!("{name} (Lv {}): click to open\n{effect}", building.level)
         }),
         (Some(unit), _) => {
             let elite = if unit.special { "Elite " } else { "" };
@@ -1278,6 +1279,13 @@ impl Island {
         let Some((state, config)) = self.state.clone().zip(self.config.clone()) else {
             return;
         };
+        // What is under the pointer, said next to it.
+        let dragging = self.drag.is_some() || self.drag_building.is_some();
+        if let Some(text) = self.hover.as_deref()
+            && !(self.show_world || self.pointer_over_ui || dragging)
+        {
+            crate::pointer_hint(ctx, text);
+        }
         match self.selected.and_then(|id| state.building(id)) {
             Some(building) => self.building_window(ctx, &state, &config, *building),
             None => self.selected = None,

@@ -5,12 +5,14 @@ pub mod error;
 pub mod game;
 pub mod push;
 pub mod rate_limit;
+pub mod sandbox;
 pub mod settings;
 pub mod world;
 
-use std::net::SocketAddr;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use axum::extract::{Request, State};
@@ -23,6 +25,7 @@ use chrono::{DateTime, Utc};
 use neowar_shared::protocol::HealthResponse;
 use neowar_shared::version::{self, Version};
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeader;
@@ -49,6 +52,13 @@ pub struct AppState {
     /// When the map's resource nodes were last filled up, in seconds since
     /// 1970. Kept in memory: a restart counts the interval from its start.
     pub nodes_refreshed_at: Arc<AtomicI64>,
+    /// The guest sandbox this server also runs, if it was opened: see
+    /// [`AppState::open_sandbox`].
+    pub sandbox: Option<Arc<AppState>>,
+    /// Whether this is the state of the guest sandbox itself.
+    pub is_sandbox: bool,
+    /// When each address last started a guest game.
+    pub guest_starts: Arc<Mutex<HashMap<IpAddr, DateTime<Utc>>>>,
     /// The config in force. Saving a new version swaps it; see [`AppState::config`].
     live_config: Arc<RwLock<Arc<LiveConfig>>>,
 }
@@ -70,8 +80,51 @@ impl AppState {
             hub: Arc::default(),
             metrics: Arc::new(metrics),
             nodes_refreshed_at: Arc::new(AtomicI64::new(started)),
+            sandbox: None,
+            is_sandbox: false,
+            guest_starts: Arc::default(),
             live_config: Arc::new(RwLock::new(Arc::new(config))),
         })
+    }
+
+    /// Opens the guest sandbox: the same tables again in a schema of their
+    /// own, reached through a pool that sees nothing else. It plays by
+    /// this server's config, and is served under `/sandbox`. Call it after
+    /// `trusted_proxy` is set.
+    pub async fn open_sandbox(&mut self) -> anyhow::Result<()> {
+        let schema = sandbox::SCHEMA;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE SCHEMA IF NOT EXISTS {schema}"
+        )))
+        .execute(&self.db)
+        .await?;
+        let options = (*self.db.connect_options())
+            .clone()
+            .options([("search_path", schema)]);
+        let db = PgPoolOptions::new()
+            .max_connections(5)
+            .connect_with(options)
+            .await?;
+        MIGRATOR.run(&db).await?;
+        let now = self.clock.now();
+        let metrics = Metrics {
+            started_at: now,
+            ..Metrics::default()
+        };
+        self.sandbox = Some(Arc::new(AppState {
+            db,
+            clock: self.clock.clone(),
+            login_limiter: Arc::default(),
+            trusted_proxy: self.trusted_proxy,
+            hub: Arc::default(),
+            metrics: Arc::new(metrics),
+            nodes_refreshed_at: Arc::new(AtomicI64::new(now.timestamp())),
+            sandbox: None,
+            is_sandbox: true,
+            guest_starts: Arc::default(),
+            live_config: self.live_config.clone(),
+        }));
+        Ok(())
     }
 
     /// The config in force right now. A request keeps the one it started with.
@@ -97,8 +150,13 @@ pub struct Metrics {
     pub march_failures: AtomicU64,
 }
 
-pub fn router(state: AppState) -> Router {
-    Router::new()
+/// The API of one world.
+fn api(state: AppState) -> Router {
+    let routes = match state.is_sandbox {
+        true => Router::new().route("/api/auth/guest", post(sandbox::start_guest)),
+        false => Router::new(),
+    };
+    routes
         .route("/api/health", get(health))
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
@@ -123,6 +181,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/players/{id}/state", get(admin::player_state))
         .route("/api/admin/players/{id}/grant", post(admin::grant))
         .route("/api/admin/metrics", get(admin::metrics))
+        .with_state(state)
+}
+
+pub fn router(state: AppState) -> Router {
+    let real = api(state.clone());
+    // The guest sandbox is the same API again, on its own state.
+    let worlds = match &state.sandbox {
+        Some(sandbox) => real.nest("/sandbox", api(AppState::clone(sandbox))),
+        None => real,
+    };
+    worlds
         // Everything else is the browser build of the game client, so the
         // page and the API share one origin.
         // The build script leaves a `.gz` next to the large game file; it is
@@ -138,8 +207,7 @@ pub fn router(state: AppState) -> Router {
         ))
         .layer(middleware::from_fn(refuse_old_clients))
         .layer(middleware::from_fn(read_body_first))
-        .layer(middleware::from_fn_with_state(state.clone(), log_request))
-        .with_state(state)
+        .layer(middleware::from_fn_with_state(state, log_request))
 }
 
 /// Refuses a client that names a version older than the server still

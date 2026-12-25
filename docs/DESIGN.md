@@ -265,7 +265,7 @@ A march sends a force from the player's island to a target cell and back.
 | Mission | At arrival |
 |---|---|
 | **Attack pirates** | Fight. On a win, XP at once and loot carried home; the camp is removed. The march returns; if every unit was lost it ends there. |
-| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. By default a unit carries 400 for each of its levels; a gold, food or oil field holds 4,000–12,000 and gives 4 a second, gems and pearls one a minute. There are as many oil fields as food or gold ones (400 each). Every 15 minutes (`world.node_refresh_minutes`) each gold, food and oil field nobody is gathering from is full again; an emptied field is gone and a new one appears elsewhere within a minute. |
+| **Gather** | The march occupies the node and gathers over time, up to its carry capacity or the node's remaining amount, then returns. A node holds one march at a time. By default a unit carries 400 for each of its levels; a gold, food or oil field holds 4,000–12,000 and gives 4 a second, gems and pearls one a minute. There are as many oil fields as food or gold ones (400 each). Every 15 minutes (`world.node_refresh_minutes`) each gold, food and oil field nobody is gathering from is full again; a field gathered to nothing stays on the map, empty and closed to marches, until then. Gems and pearls are not refilled: an emptied one is gone and a new one appears elsewhere within a minute. |
 | **Raid player** | Fight against the island's defence (below). On a win, carry off loot. The march returns. |
 
 Basic nodes give gold, food or oil. Special nodes give gems or pearls; they are much rarer and hold much less.
@@ -296,3 +296,12 @@ A config remembers which set of defaults it started from (`balance`). When a bui
 ## 12. Deliberately left out of version 1
 
 Alliances, chat, mail, leaderboards, events, trading, production buildings other than the Mint, storage caps, scouting, attacking gatherers, island relocation, building destruction, navy-only sea travel rules, and special forces for navy and air.
+
+## 13. The guest sandbox
+
+A visitor without an account presses **Play as guest** on the sign-in screen and gets a new island in the sandbox: a second world map, apart from the real one, with its own pirates and fields and no real players.
+
+- A guest game lasts **15 minutes** (`sandbox.guest_minutes`), shown as a countdown. At zero the island and everything on it are gone and a new game starts from nothing. Signing out ends it early.
+- At most **20 guests** play at once (`sandbox.max_guests`); another visitor is told the sandbox is full. One address starts one guest game a minute.
+- The rules and the numbers are the real game's. Two things differ: a guest's island has no peace shield, and a guest cannot raid another guest.
+- The other players are **8 computer players** (`sandbox.npc_players`). Each plays its own island like a careful player — merges, fights bandits it beats without losses, researches, builds, trains — gathers from the nearest field, and raids a guest it can see once that guest has played 5 minutes (`sandbox.npc_raid_after_minutes`). A raided guest gets the usual shield, so it happens once in a game. A computer player keeps no shield, so a guest can raid it at any time, and it starts again from nothing every hour (`sandbox.npc_reset_minutes`), each at a different minute.

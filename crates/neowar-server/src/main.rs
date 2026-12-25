@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use neowar_server::clock::{Clock, SystemClock};
-use neowar_server::{AppState, MIGRATOR, auth, serve, settings, world};
+use neowar_server::{AppState, MIGRATOR, auth, sandbox, serve, settings, world};
 use sqlx::PgPool;
 
 #[tokio::main]
@@ -30,7 +30,12 @@ async fn main() -> Result<()> {
     tracing::info!("listening on {}", listener.local_addr()?);
     let mut state = AppState::load(db, clock).await?;
     state.trusted_proxy = settings::trusted_proxy()?;
+    state.open_sandbox().await?;
     world::spawn_loops(state.clone());
+    if let Some(guests) = &state.sandbox {
+        world::spawn_loops(AppState::clone(guests));
+        sandbox::spawn_loop(AppState::clone(guests));
+    }
     serve(listener, state).await?;
     Ok(())
 }

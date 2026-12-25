@@ -133,7 +133,7 @@ environment variables when `users` is empty. A new or reset password must be
 changed at first sign-in. An admin cannot disable or demote themselves.
 
 **Consequences.** The world holds only invited players. A guest mode is a
-separate, later feature (FEAT-0009).
+separate, later feature (FEAT-0009; built as ADR-047, in a world of its own).
 
 ---
 
@@ -859,3 +859,48 @@ design: a march needs 17 to 50 minutes to empty a field. An island that
 trains only army units will pile oil up. A restart delays the next refill
 by up to an interval. If fields prove too generous, raise the minutes or
 set them to 0 in the admin client; no rebuild is needed.
+
+## ADR-047 · The guest sandbox is a second schema, with computer players that play by commands
+
+**Status:** Implemented M8 · interim · the owner's choices on 2026-12-25
+
+**Context.** A visitor should be able to try the game without an account,
+for exactly 15 minutes, in a world with no real players, and nothing done
+there may touch the real world. Three points were open. The owner chose:
+one sandbox shared by all guests, computer players that act, and 20
+guests at once.
+
+**Decision.**
+
+- **A second schema, not a second kind of row.** The sandbox is the same
+  migrations run again in the schema `sandbox`, and a second `AppState`
+  whose pool has that schema as its whole search path. The router mounts
+  the same API under `/sandbox` on that state. No query was changed and
+  none names a schema, so there is no filter to forget: a sandbox request
+  cannot reach a real row. The live config and the clock are shared, so a
+  guest plays the real game's numbers.
+- **Guests.** `POST /sandbox/api/auth/guest` makes an account `guest_…`
+  with an island that has no peace shield and a session of
+  `sandbox.guest_minutes`. When the session ends the account is nobody at
+  once; the next pass, or the next guest start, deletes it, and the
+  foreign keys take its island, marches and reports with it. The client
+  then starts a new game. A guest cannot raid a guest.
+- **Computer players.** `sandbox.npc_players` accounts `npc_…`. Every 15
+  seconds each one plays a turn by calling the same handlers a client
+  calls: place, merge, fight bandits it beats without losses, heal,
+  research, build, upgrade, train; then, with no march out, it raids the
+  nearest guest in sight who has played `npc_raid_after_minutes`, or else
+  gathers from the nearest field. It keeps no shield. After
+  `npc_reset_minutes` it starts again from nothing; the first ones are
+  given ages spread over that interval.
+
+**Consequences.** Every rule the server checks for a player holds for a
+computer player, and a guest sees no special case. The sandbox costs a
+second map (a thousand pirate camps, twelve hundred fields), five more
+database connections and a turn of each computer player four times a
+minute. A guest who is raided keeps the defeat shield for the rest of the
+game, so it happens once. A backup holds the sandbox schema too. The
+isolation rests on the search path: a query that named `public.` would
+break it (GOTCHAS). Not built: a guest game that survives a page reload,
+computer players that attack pirates or each other, a private sandbox per
+guest.

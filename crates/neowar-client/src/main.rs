@@ -151,6 +151,8 @@ struct Session {
     /// "Stay signed in" is ticked.
     remember: bool,
     me: Option<UserInfo>,
+    /// For a guest: the seconds left before the game starts again.
+    guest_left: Option<f32>,
 }
 
 impl Default for Session {
@@ -171,6 +173,7 @@ impl Default for Session {
             confirm_password: String::new(),
             remember: false,
             me: None,
+            guest_left: None,
         };
         // A session kept from the last visit: ask the server whether it stands.
         if let Some((username, token)) = remembered::load() {
@@ -204,9 +207,28 @@ impl Session {
         };
     }
 
-    /// The server no longer knows this session: say why and ask to sign in again.
+    /// Starts a guest game in the server's sandbox. Nothing of it is kept
+    /// for the next visit.
+    fn play_as_guest(&mut self) {
+        let sandbox = format!("{}/sandbox", self.server.trim_end_matches('/'));
+        self.client = Client::new(sandbox);
+        let client = self.client.clone();
+        self.start(neowar_net::spawn(async move {
+            Outcome::LoggedIn(client.guest().await)
+        }));
+    }
+
+    /// The server no longer knows this session: say why and ask to sign in
+    /// again. A guest's time was up: the next game starts at once.
     fn signed_out_by_server(&mut self) {
+        let guest = self.guest_left.is_some();
         self.reset();
+        if guest {
+            self.play_as_guest();
+            self.error =
+                Some("Your guest time was up. The game has started again from nothing.".into());
+            return;
+        }
         self.error = Some(
             "You were signed out: this account signed in somewhere else, or the session expired."
                 .into(),
@@ -217,6 +239,9 @@ impl Session {
     fn check_session(&mut self, time: &Time) {
         if matches!(self.screen, Screen::Login) {
             return;
+        }
+        if let Some(left) = &mut self.guest_left {
+            *left = (*left - time.delta_secs()).max(0.0);
         }
         if let Some(result) = self
             .check
@@ -256,7 +281,8 @@ impl Session {
         self.pending = None;
         match outcome {
             Outcome::LoggedIn(Ok(response)) => {
-                if self.remember {
+                self.guest_left = response.guest_seconds.map(|seconds| seconds as f32);
+                if self.remember && self.guest_left.is_none() {
                     remembered::save(&response.user.username, &response.token);
                 }
                 self.client = self.client.with_token(response.token);
@@ -368,6 +394,26 @@ fn pointer_over_ui(
     island.pointer_over_ui = over_window || ctx.egui_is_using_pointer();
 }
 
+/// Says `text` in a small frame beside the pointer: what the thing under it
+/// is. Drawn clear of the pointer, so it never counts as a window under it.
+fn pointer_hint(ctx: &egui::Context, text: &str) {
+    let Some(at) = ctx.pointer_latest_pos() else {
+        return;
+    };
+    egui::Area::new(egui::Id::new("pointer_hint"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(at + egui::vec2(16.0, 20.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                // Near the edge of the screen it would otherwise be folded
+                // into a column a word wide.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                ui.label(text);
+            });
+        });
+}
+
 fn login_screen(ui: &mut egui::Ui, session: &mut Session) {
     egui::Grid::new("login").num_columns(2).show(ui, |ui| {
         // A browser always plays on the server that served the page.
@@ -400,6 +446,14 @@ fn login_screen(ui: &mut egui::Ui, session: &mut Session) {
         session.start(neowar_net::spawn(async move {
             Outcome::LoggedIn(client.login(&username, &password).await)
         }));
+    }
+    ui.separator();
+    let guest = ui.button("Play as guest").on_hover_text(
+        "Try the game without an account, against computer players. \
+         After 15 minutes it starts again from nothing.",
+    );
+    if guest.clicked() {
+        session.play_as_guest();
     }
 }
 
@@ -437,7 +491,14 @@ fn change_password_screen(ui: &mut egui::Ui, session: &mut Session) {
 }
 
 fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island, map: &mut WorldMap) {
-    if let Some(me) = &session.me {
+    if let Some(left) = session.guest_left {
+        let left = left.ceil() as u32;
+        ui.label(format!(
+            "Playing as a guest. The game starts again in {}:{:02}.",
+            left / 60,
+            left % 60
+        ));
+    } else if let Some(me) = &session.me {
         ui.label(format!(
             "Signed in as {} ({}).",
             me.username,

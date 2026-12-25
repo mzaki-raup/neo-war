@@ -352,20 +352,28 @@ pub async fn start_march(
         .await?;
     let target = target.and_then(|row| row.object(user.id));
     let mut shielded = false;
+    let mut fellow_guest = false;
+    let is_guest = |name: &str| state.is_sandbox && name.starts_with(crate::sandbox::GUEST_PREFIX);
     let fits = target
         .filter(|object| sight.sees(object.cell.point()))
         .is_some_and(|object| match (order.mission, object.kind) {
             (Mission::AttackPirates, ObjectKind::Pirates { .. }) => true,
-            (Mission::Gather, ObjectKind::Node { occupied, .. }) => !occupied,
+            (
+                Mission::Gather,
+                ObjectKind::Node {
+                    occupied, amount, ..
+                },
+            ) => !occupied && amount > 0,
             (
                 Mission::Raid,
                 ObjectKind::Island {
                     own: false,
                     shield_until,
-                    ..
+                    owner,
                 },
             ) => {
                 shielded = shield_until.is_some_and(|until| until > now);
+                fellow_guest = is_guest(&user.username) && is_guest(&owner);
                 true
             }
             _ => false,
@@ -375,6 +383,14 @@ pub async fn start_march(
             StatusCode::UNPROCESSABLE_ENTITY,
             "no_target",
             "There is nothing there for this march.",
+        ));
+    }
+    // In the sandbox a guest fights the computer players only.
+    if fellow_guest {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "target_is_guest",
+            "That island belongs to another guest. Guests cannot raid each other.",
         ));
     }
     if shielded {
@@ -563,7 +579,9 @@ async fn stop_gathering(
             taken = world::gathered(spec.per_hour, seconds, limit);
             cargo.add(&world::cargo_of(spec.kind, taken));
         }
-        if taken >= left {
+        // An emptied node that fills up again stays where it is, so the
+        // fields around an island do not die out.
+        if taken >= left && !kind.is_some_and(|kind| config.world.refills(kind)) {
             sqlx::query("DELETE FROM world_objects WHERE id = $1")
                 .bind(node)
                 .execute(&mut **tx)
@@ -870,7 +888,10 @@ async fn refresh_nodes(state: &AppState, tx: &mut Tx<'_>, world: &WorldConfig) -
     if every == 0 || now - state.nodes_refreshed_at.load(Ordering::Relaxed) < every {
         return Ok(());
     }
-    for kind in [NodeKind::Gold, NodeKind::Food, NodeKind::Oil] {
+    for kind in NodeKind::ALL
+        .into_iter()
+        .filter(|kind| world.refills(*kind))
+    {
         let Some(spec) = world.node(kind) else {
             continue;
         };

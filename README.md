@@ -23,7 +23,7 @@ browser, and an admin client — send commands and show the state they get back.
 | ✅ | M5 Tech tree and all branches | Research 18 tech nodes; navy and air force; Hospital and Repair Center; special forces; heroes |
 | ✅ | M6 World map and PvE | A shared, fogged world map; marches on pirate camps and resource fields, with a hero if you like; they arrive on time even across a server restart |
 | ✅ | M7 PvP | Raid another player's island for a share of its gold, food and oil; shields for new and beaten islands; reports for both sides, also when you were away |
-| ⬜ | M8 Hardening and release | Balance, deployment, backup and restore |
+| ⬜ | M8 Hardening and release | Balance, deployment, backup and restore; desktop releases that update themselves; "Play as guest": 15 minutes in a sandbox world against computer players, no account needed |
 
 Each milestone ends with an automated check. M5's is a bot that starts from a
 new account and, using only game commands, owns all 13 buildings, has

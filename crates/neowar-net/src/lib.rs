@@ -96,6 +96,16 @@ impl Client {
         )
     }
 
+    /// Starts a guest game. Only the sandbox answers this: a client made
+    /// for `<server>/sandbox`.
+    /// Does not sign this client in: continue with `with_token(response.token)`.
+    pub async fn guest(&self) -> Result<LoginResponse> {
+        parse(
+            self.send(Method::POST, "/api/auth/guest", None::<&()>)
+                .await?,
+        )
+    }
+
     pub async fn logout(&self) -> Result<()> {
         self.send(Method::POST, "/api/auth/logout", None::<&()>)
             .await

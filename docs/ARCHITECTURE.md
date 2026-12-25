@@ -166,6 +166,7 @@ Every request from a client names its version in the header `x-neowar-client-ver
 |---|---|
 | `POST /api/auth/login` | Username and password → session token, role, `must_change_password`. |
 | `POST /api/auth/logout` | Ends the session. |
+| `POST /sandbox/api/auth/guest` | A new guest account in the sandbox and its session, with the seconds it lasts. No body. Every other route exists again under `/sandbox`, for the sandbox world. |
 | `POST /api/auth/password` | Change own password. |
 | `GET /api/me` | The signed-in user's account details. |
 | `GET /api/config` | Live `GameConfig` and its version. |
@@ -213,6 +214,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 - **Bootstrap:** if `users` is empty at startup, the server creates an admin from `NEOWAR_ADMIN_USERNAME` and `NEOWAR_ADMIN_PASSWORD` with `must_change_password` set. While that flag is set, the only calls allowed are password change and logout.
 - Accounts created by an admin, and passwords reset by an admin, also get `must_change_password`, so the admin never knows a password that stays in use.
 - Login attempts are rate-limited per username and per address.
+- **The guest sandbox** is the whole API a second time under `/sandbox`, on a state of its own: the same tables in the schema `sandbox`, reached through a pool whose search path names only that schema, with its own push hub and loops. It shares the clock and the live config with the real world and nothing else. Its accounts are made by the server only: guests (`guest_…`, a session of `sandbox.guest_minutes`, removed with everything they own once it has ended) and computer players (`npc_…`, no session). Neither has a password that can match, and the sandbox has no admin. A token of one world is unknown in the other. One address starts one guest game a minute, and `sandbox.max_guests` play at once.
 - Clients keep the token in memory only, with one exception: in a browser, with "Stay signed in" ticked, the game keeps the username and the token in the browser's local storage and asks the server at the next visit whether the session stands (ADR-034). The password is never stored. Without the tick, reloading the page means signing in again.
 
 ## 8. Configuration

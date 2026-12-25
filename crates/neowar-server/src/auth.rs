@@ -116,11 +116,11 @@ pub fn check_password_strength(password: &str) -> ApiResult<()> {
 // --- Sessions --------------------------------------------------------------
 
 /// Only this hash is stored, so a database leak does not leak usable tokens.
-fn hash_token(token: &str) -> Vec<u8> {
+pub(crate) fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the operating system provides randomness");
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -302,6 +302,7 @@ pub async fn login(
     Ok(Json(LoginResponse {
         token,
         user: user.info(),
+        guest_seconds: None,
     }))
 }
 

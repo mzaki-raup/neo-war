@@ -70,6 +70,9 @@ pub struct LoginRequest {
 pub struct LoginResponse {
     pub token: String,
     pub user: UserInfo,
+    /// For a guest: how many seconds are left before the game starts again.
+    #[serde(default)]
+    pub guest_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

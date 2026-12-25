@@ -366,6 +366,30 @@ async fn fields_are_filled_up_again_every_fifteen_minutes() {
     assert_eq!(at(drained).await, 5);
 }
 
+/// Gems are not filled up again, so an emptied gems node is gone and the
+/// populator puts a new one somewhere else.
+#[tokio::test]
+async fn a_gems_node_is_gone_once_emptied() {
+    let app = TestApp::spawn_walking().await;
+    let admin = app.admin().await;
+    let (_, alice) = player(&app, &admin, "alice", 1).await;
+    let home = alice.world_view().await.unwrap().home;
+    let field = offset(home, 3, 4);
+    put_gold(&app, field, 1).await;
+    sqlx::query("UPDATE world_objects SET node = 'gems' WHERE kind = 'node'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    march(&alice, Mission::Gather, field, 3).await;
+    app.clock.advance(Duration::seconds(300));
+    run_due(&app.state).await.unwrap();
+    // One gem at 20 an hour is three minutes.
+    app.clock.advance(Duration::seconds(180));
+    run_due(&app.state).await.unwrap();
+    let nodes = "SELECT count(*) FROM world_objects WHERE kind = 'node'";
+    assert_eq!(count(&app, nodes).await, 0);
+}
+
 // --- Fog ---------------------------------------------------------------------
 
 /// The exit check: whatever a player asks for, and wherever their march is,
@@ -832,7 +856,7 @@ async fn a_recalled_gatherer_brings_what_it_had() {
 }
 
 #[tokio::test]
-async fn a_node_is_gone_once_emptied_and_holds_one_march_at_a_time() {
+async fn an_emptied_field_stays_until_it_fills_up_and_holds_one_march_at_a_time() {
     let app = TestApp::spawn_walking().await;
     let admin = app.admin().await;
     let (_, alice) = player(&app, &admin, "alice", 1).await;
@@ -870,17 +894,24 @@ async fn a_node_is_gone_once_emptied_and_holds_one_march_at_a_time() {
     };
     assert_api_error(carol.start_march(&order).await, 422, "no_target");
 
-    // 100 gold at 3600 an hour is 100 seconds; then the node is gone.
+    // 100 gold at 3600 an hour is 100 seconds. The emptied field stays
+    // where it is, holding nothing, and no march can be sent to it.
     app.clock.advance(Duration::seconds(100));
     run_due(&app.state).await.unwrap();
-    assert_eq!(
-        count(
-            &app,
-            "SELECT count(*) FROM world_objects WHERE kind = 'node'"
-        )
-        .await,
-        0
-    );
+    let left = "SELECT COALESCE(sum(amount), -1)::bigint FROM world_objects WHERE kind = 'node'";
+    assert_eq!(count(&app, left).await, 0);
+    assert_api_error(carol.start_march(&order).await, 422, "no_target");
+    // The next refill makes it a field again, in the same place.
+    app.clock.advance(Duration::seconds(600));
+    populate(&app.state).await.unwrap();
+    let refilled: i64 =
+        sqlx::query_scalar("SELECT amount FROM world_objects WHERE x = $1 AND y = $2")
+            .bind(field.x)
+            .bind(field.y)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert!(refilled >= 4000, "{refilled}");
     app.clock.advance(Duration::seconds(300));
     run_due(&app.state).await.unwrap();
     assert_eq!(alice.get_state().await.unwrap().state.resources.gold, 100);

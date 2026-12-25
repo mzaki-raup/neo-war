@@ -127,6 +127,24 @@ impl TestApp {
         (self.client, self.state, self.server) = start(&self.db, &self.clock, None).await;
     }
 
+    /// Restarts the server as one that also runs the guest sandbox, and
+    /// returns a client for the sandbox and its state.
+    pub async fn open_sandbox(&mut self) -> (Client, AppState) {
+        self.server.abort();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let mut state = AppState::load(self.db.clone(), self.clock.clone())
+            .await
+            .unwrap();
+        state.open_sandbox().await.unwrap();
+        let sandbox = AppState::clone(state.sandbox.as_ref().unwrap());
+        let serving = state.clone();
+        self.server = tokio::spawn(async move { serve(listener, serving).await.unwrap() });
+        self.client = Client::new(&address);
+        self.state = state;
+        (Client::new(format!("{address}/sandbox")), sandbox)
+    }
+
     /// Restarts the server as one that sits behind a reverse proxy at
     /// `proxy` and believes its `X-Forwarded-For`.
     pub async fn restart_behind(&mut self, proxy: Network) {

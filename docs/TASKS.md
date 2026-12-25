@@ -102,8 +102,8 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0029
-Bugs : BUG-0010
-Change Request : CR-0017
+Bugs : BUG-0011
+Change Request : CR-0018
 ```
 
 ---
@@ -526,6 +526,26 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "you still not change march time in world map." The speeds were changed in the defaults (CR-0007) but the live server kept its stored config. This replaces whatever an admin tuned there with the build's defaults, once for each raise of `BALANCE`; the old versions stay in the history (ADR-043). It closes the open box of CR-0007 once seen on the live server.
 
+### BUG-0010 · The fields near an island died out
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8
+- [x] Cause: a field gathered to nothing was deleted, and the populator put its replacement on a random cell of the whole map; the 15-minute refill (FEAT-0028) only tops up fields that still exist, so around an active island the fields went one by one
+- [x] Fix: an emptied gold, food or oil field stays where it is, holding nothing, until the next refill (`WorldConfig::refills`); no march can be sent to an empty field, and one that arrives at it turns home. Gems and pearls, which are not refilled, are still removed when emptied, and so is any field when `node_refresh_minutes` is 0
+- [x] Client: an empty field is drawn faded, and its hint says when fields fill up; every field carries the first letter of what it gives, and oil fields are violet instead of a dark grey that could hardly be seen on the map
+- [x] Test (server): `an_emptied_field_stays_until_it_fills_up_and_holds_one_march_at_a_time` (was `a_node_is_gone_once_emptied…`: the expectation changed with the rule) · `a_gems_node_is_gone_once_emptied`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 222 tests, 2026-12-25
+- [x] App: browser client on a throwaway database, 2026-12-25, refill every 2 minutes — an oil field set to nothing was faded, said "emptied. Fields fill up again every 2 minutes", took no march on a click, and held 7,904 and later 7,275 after the server's next refills. Not tried: a march emptying a field, the live server
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25, after FEAT-0028 was live: "resource in world map still not refresh, especially oil." Not checked on the live server (I do not sign in there); the cause is read from the code. Fields that already vanished from around an island are not brought back by this: the populator has long since put them elsewhere.
+
+### CR-0017 · A hint at the pointer says what is under it
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 · **Milestone:** M8
+- [x] Client: the text the side pane showed for what is under the pointer (a unit, a building, a bandit camp, a tile kept for training; on the world map an island, a pirate camp, a field) is drawn in a small frame beside the pointer; a building's hint also says what it does at its level
+- [x] Not shown while a unit or building is dragged, or while the pointer is over a window
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 222 tests, 2026-12-25
+- [x] App: browser client on a throwaway database, 2026-12-25 — hints seen beside the pointer for the HQ (with what it does), a Rifleman, a bandit camp, a defeated camp, and on the world map a gold and an oil field. Not tried: a tile kept for training, a pirate camp, another island, the desktop build
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-25: "Make a tooltip/hint when user hover to building, unit and etc, to show what it is." The side pane keeps its line as well. No test: it is drawing only. A finger has no hover, so on a touch screen there is no hint.
+
 ### CR-0016 · One merge merges every pair of the same units
 - **State:** Completed · **Spec:** docs/DESIGN.md §3 Units · **Milestone:** M8
 - [x] Rule: `Command::MergeAll { from, to }` merges the pair as `Merge` does, then pairs up the other idle units of the same branch, level and special flag in the order of their ids; `Merge` itself is unchanged
@@ -710,12 +730,15 @@ Not scheduled: work that would otherwise be forgotten.
 - **Notes:** Two faults in the test, none in the game. It stopped as soon as every building and node was done and then asserted a unit of every branch was on the island; when a navy or air building finished last, none was yet. With that fixed, about one run in three never finished: the bot spent every coin on research, upgrades and army training, and never had gold left for a first navy or air unit. Before both fixes, 6 of 19 local runs failed. The M4 bot test may share the pattern of asserting on a random outcome; not examined.
 
 ### FEAT-0009 · Guest sandbox
-- **State:** Pending · **Spec:** docs/ROADMAP.md → After version 1
-- [ ] Settle the open points first: a private sandbox per guest or a shared one; how NPC players behave; a limit on concurrent guests
-- [ ] A guest plays without an admin-made account, for exactly 15 minutes, then the game restarts and progress is lost
-- [ ] Guests play in a world with NPC players only; nothing they do touches the real world
-- [ ] Test: a guest session ends at 15 minutes; no guest command can read or change real-world data
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: browser client — play as a guest until the restart
-- [ ] Docs: DESIGN/ARCHITECTURE · README · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** Requested by the owner on 2026-12-22. After version 1; needs the world map and NPC opponents (M6 at the earliest).
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §7 · docs/DESIGN.md §13 · **Milestone:** M8
+- [x] Settle the open points first — the owner on 2026-12-25: one shared sandbox, active computer players, 20 guests at once (ADR-047)
+- [x] Config: `sandbox` (`guest_minutes` 15, `max_guests` 20, `npc_players` 8, `npc_reset_minutes` 60, `npc_raid_after_minutes` 5), `#[serde(default)]`, validated
+- [x] A guest plays without an admin-made account, for exactly 15 minutes, then the game restarts and progress is lost — `POST /sandbox/api/auth/guest`; the session ends on the second, the account and its island are removed by the next pass, and the client starts a new game
+- [x] Guests play in a world with computer players only; nothing they do touches the real world — a second schema reached through its own pool; guests cannot raid each other
+- [x] Computer players: made by the server, play through game commands every 15 seconds, gather, raid a guest in sight after the guest's first five minutes, keep no shield, start again every hour
+- [x] Test (shared): the sandbox section is validated
+- [x] Test (server): `a_guest_plays_for_fifteen_minutes_and_then_starts_again` · `nothing_in_the_sandbox_reaches_the_real_world` · `the_sandbox_takes_a_limited_number_of_guests` · `a_guest_cannot_raid_another_guest` · `computer_players_play_by_themselves_and_start_again` · `a_computer_player_raids_a_guest_after_five_minutes`
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 221 tests, 2026-12-25
+- [x] App: browser client on a throwaway database, 2026-12-25, with `guest_minutes` set to 2 — "Play as guest" gave an island and a countdown from 1:56; a merge and the sandbox's world map (pirates, a field) worked; at zero a new island of sixteen Grunts came with "Your guest time was up" and a new countdown. Eight computer players were on the map and had marches out. Not tried: a raid by a computer player on screen, a raid on one, the full sandbox message, the desktop build, the real 15 minutes
+- [x] Docs: DESIGN · ARCHITECTURE · ROADMAP · README · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** Requested by the owner on 2026-12-22; built on 2026-12-25 when the owner picked it as the next item. Mine, and interim: a guest game is not kept across a page reload (a reload starts a new one, and the address must wait out its minute); a computer player sends one march at a time with its strongest units and never attacks pirates; one new guest per address per minute. Balance: in the test a computer player holds an HQ of level 2 within a minute of game time and level 3 after about half an hour, so a guest finds islands well ahead of their own.

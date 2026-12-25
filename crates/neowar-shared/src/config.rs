@@ -78,6 +78,9 @@ pub struct GameConfig {
     /// Absent in configs stored before raids existed.
     #[serde(default)]
     pub pvp: PvpConfig,
+    /// The guest sandbox. Absent in configs stored before it existed.
+    #[serde(default)]
+    pub sandbox: SandboxConfig,
     /// Which set of default numbers this config started from. A server
     /// whose stored config is behind the build's own stores the build's
     /// defaults as a new version. 0 in configs stored before this existed.
@@ -1083,6 +1086,14 @@ impl WorldConfig {
     pub fn node(&self, kind: NodeKind) -> Option<&NodeSpec> {
         self.nodes.iter().find(|node| node.kind == kind)
     }
+
+    /// Whether a node of `kind` is filled up again every
+    /// `node_refresh_minutes`. Such a node stays on the map when it is
+    /// emptied; any other is gone and a new one appears elsewhere.
+    pub fn refills(&self, kind: NodeKind) -> bool {
+        self.node_refresh_minutes > 0
+            && matches!(kind, NodeKind::Gold | NodeKind::Food | NodeKind::Oil)
+    }
 }
 
 /// Raids between players, and the shields that stop them.
@@ -1108,6 +1119,35 @@ impl Default for PvpConfig {
             defender_wounded_share: 0.7,
             peace_shield_hours: 48,
             defeat_shield_hours: 8,
+        }
+    }
+}
+
+/// The guest sandbox: a second world, apart from the real one, where
+/// visitors without an account play against computer players.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SandboxConfig {
+    /// How long a guest plays before the game starts again from nothing.
+    pub guest_minutes: u32,
+    /// How many guests may play at once. 0 closes the sandbox.
+    pub max_guests: u32,
+    /// How many computer players live in the sandbox.
+    pub npc_players: u32,
+    /// A computer player's island starts again from nothing this often.
+    pub npc_reset_minutes: u32,
+    /// A computer player leaves a guest alone for this long after the
+    /// guest started.
+    pub npc_raid_after_minutes: u32,
+}
+
+impl Default for SandboxConfig {
+    fn default() -> Self {
+        Self {
+            guest_minutes: 15,
+            max_guests: 20,
+            npc_players: 8,
+            npc_reset_minutes: 60,
+            npc_raid_after_minutes: 5,
         }
     }
 }
@@ -1421,6 +1461,7 @@ impl Default for GameConfig {
             heroes: HeroConfig::default(),
             world: WorldConfig::default(),
             pvp: PvpConfig::default(),
+            sandbox: SandboxConfig::default(),
             balance: BALANCE,
         }
     }
@@ -1736,6 +1777,19 @@ impl GameConfig {
         if pvp.peace_shield_hours > 8760 || pvp.defeat_shield_hours > 8760 {
             return Err("pvp shields must be at most 8760 hours".into());
         }
+        let sandbox = &self.sandbox;
+        if !(1..=1440).contains(&sandbox.guest_minutes) {
+            return Err("sandbox.guest_minutes must be 1..=1440".into());
+        }
+        if sandbox.max_guests > 1000 || sandbox.npc_players > 100 {
+            return Err("sandbox allows at most 1000 guests and 100 computer players".into());
+        }
+        if !(1..=10_080).contains(&sandbox.npc_reset_minutes) {
+            return Err("sandbox.npc_reset_minutes must be 1..=10,080".into());
+        }
+        if sandbox.npc_raid_after_minutes > 1440 {
+            return Err("sandbox.npc_raid_after_minutes must be at most 1440".into());
+        }
         Ok(())
     }
 
@@ -1894,7 +1948,17 @@ mod tests {
     #[test]
     fn the_pvp_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 5] = [
+        let breakers: [Breaker; 11] = [
+            ("no guest time", |c| c.sandbox.guest_minutes = 0),
+            ("guests for days", |c| c.sandbox.guest_minutes = 1441),
+            ("a crowd of guests", |c| c.sandbox.max_guests = 1001),
+            ("a crowd of computers", |c| c.sandbox.npc_players = 101),
+            ("computers reset at once", |c| {
+                c.sandbox.npc_reset_minutes = 0
+            }),
+            ("computers wait for days", |c| {
+                c.sandbox.npc_raid_after_minutes = 1441
+            }),
             ("loot share", |c| c.pvp.loot_share = 1.1),
             ("attacker wounded", |c| c.pvp.attacker_wounded_share = -0.1),
             ("defender wounded", |c| {

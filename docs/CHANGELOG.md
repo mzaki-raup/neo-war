@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.5 — 2026-12-25
+
 - Added: God Mode for admins, from a button in the status bar: set any player's resources to exact amounts and edit the game settings without leaving the game (FEAT-0029)
 - Changed: every won fight against bandits or pirates gives gold, food, oil, build tools, tech crates, gems and pearls; the rarer the thing, the less of it (CR-0025)
 - Changed: Sign out is a button in the status bar, beside Settings; the browser has the bar too (CR-0026)

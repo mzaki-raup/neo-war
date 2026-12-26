@@ -272,6 +272,53 @@ pub struct BanditConfig {
     pub camps: Vec<CampSlot>,
     /// What a camp of each level holds and gives; first entry for level 1.
     pub levels: Vec<BanditLevel>,
+    /// Absent in configs stored before the stronghold existed.
+    #[serde(default)]
+    pub stronghold: StrongholdConfig,
+}
+
+/// The bandit stronghold every island has. It is beaten stage by stage,
+/// without end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StrongholdConfig {
+    /// The player level from which it can be attacked.
+    pub player_level: u32,
+    /// Who defends it, at every stage.
+    pub force: Vec<Stack>,
+    /// Attack and hit points are multiplied by this for each stage beaten.
+    pub growth: f64,
+    /// Paid once for each stage.
+    pub gems: u64,
+    pub pearls: u64,
+}
+
+impl StrongholdConfig {
+    /// What the defenders gain once `beaten` stages have fallen.
+    pub fn bonus(&self, beaten: u32) -> f64 {
+        self.growth.powf(f64::from(beaten)) - 1.0
+    }
+}
+
+impl Default for StrongholdConfig {
+    fn default() -> Self {
+        let stack = |branch, count| Stack {
+            branch,
+            level: 12,
+            special: false,
+            count,
+        };
+        Self {
+            player_level: 20,
+            force: vec![
+                stack(Branch::Army, 10),
+                stack(Branch::Navy, 9),
+                stack(Branch::Air, 9),
+            ],
+            growth: 1.1,
+            gems: 10,
+            pearls: 10,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1572,6 +1619,7 @@ impl Default for GameConfig {
                     camp_level(force, 10 * u64::from(level), level, richness)
                 })
                 .collect(),
+                stronghold: StrongholdConfig::default(),
             },
             progression: ProgressionConfig {
                 // The first levels come in a sitting; the last take days,
@@ -1852,6 +1900,19 @@ impl GameConfig {
         }
         if bandits.camps.len() > 255 {
             return Err("there can be at most 255 bandit camps".into());
+        }
+        let stronghold = &bandits.stronghold;
+        let valid_stack = |stack: &Stack| {
+            stack.count > 0 && stack.level >= 1 && stack.level <= self.units.max_level
+        };
+        if stronghold.force.is_empty() || !stronghold.force.iter().all(valid_stack) {
+            return Err(
+                "bandits.stronghold.force needs stacks with units of an existing level".into(),
+            );
+        }
+        // At 1 it would pay without end for the same fight.
+        if !(stronghold.growth > 1.0 && stronghold.growth <= 10.0) {
+            return Err("bandits.stronghold.growth must be above 1 and at most 10".into());
         }
         self.validate_levels("bandits.levels", &bandits.levels)
     }
@@ -2282,7 +2343,7 @@ mod tests {
     #[test]
     fn every_new_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 17] = [
+        let breakers: [Breaker; 20] = [
             ("rounds", |c| c.combat.max_rounds = 0),
             ("variance", |c| c.combat.damage_variance = 1.0),
             ("counter", |c| c.combat.counter_bonus = 0.5),
@@ -2294,6 +2355,9 @@ mod tests {
             ("instant unit", |c| c.training.base_seconds.air = 0),
             ("heal cost", |c| c.healing.cost_fraction = -0.1),
             ("respawn", |c| c.bandits.respawn_seconds = 0),
+            ("empty stronghold", |c| c.bandits.stronghold.force.clear()),
+            ("endless pay", |c| c.bandits.stronghold.growth = 1.0),
+            ("no growth", |c| c.bandits.stronghold.growth = f64::NAN),
             ("camp off grid", |c| c.bandits.camps[0].x = 12),
             ("camp on a soldier", |c| {
                 (c.bandits.camps[0].x, c.bandits.camps[0].y) = (5, 5)

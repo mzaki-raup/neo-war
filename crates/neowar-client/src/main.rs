@@ -408,14 +408,16 @@ fn session_ui(
     Ok(())
 }
 
-/// The rail down the left of the screen: a strip each for Status, Research
-/// and Reports. Hovering over a strip shows its panel beside the rail for
+/// The rail down the left of the screen: a strip each for Status, Research,
+/// the Stronghold and Reports. Hovering over a strip shows its panel beside the rail for
 /// as long as the pointer stays on the strip or the panel; a click keeps it.
 fn rail(ctx: &egui::Context, island: &mut Island, map: &mut WorldMap) {
     let top = 14.0 + island.hud_height;
     let last_panel = island.panel_rect.take();
     let kept = if island.show_tech {
         Some(Rail::Research)
+    } else if island.show_stronghold {
+        Some(Rail::Stronghold)
     } else if map.show_reports {
         Some(Rail::Reports)
     } else {
@@ -430,6 +432,7 @@ fn rail(ctx: &egui::Context, island: &mut Island, map: &mut WorldMap) {
                 let strips = [
                     (Rail::Status, "🏠 Status".to_owned()),
                     (Rail::Research, "🔬 Research".to_owned()),
+                    (Rail::Stronghold, "🏰 Stronghold".to_owned()),
                     (
                         Rail::Reports,
                         match unread {
@@ -456,6 +459,7 @@ fn rail(ctx: &egui::Context, island: &mut Island, map: &mut WorldMap) {
     if let Some(which) = clicked {
         let open = kept != Some(which);
         island.show_tech = open && which == Rail::Research;
+        island.show_stronghold = open && which == Rail::Stronghold;
         map.show_reports = open && which == Rail::Reports;
         island.status_shut = !(open && which == Rail::Status) && which == Rail::Status;
         if open && which == Rail::Reports {
@@ -481,6 +485,8 @@ fn rail(ctx: &egui::Context, island: &mut Island, map: &mut WorldMap) {
     }
     let kept = if island.show_tech {
         Some(Rail::Research)
+    } else if island.show_stronghold {
+        Some(Rail::Stronghold)
     } else if map.show_reports {
         Some(Rail::Reports)
     } else {

@@ -63,6 +63,50 @@ async fn a_won_fight_pays_out_and_is_stored_as_a_replayable_report() {
 }
 
 #[tokio::test]
+async fn a_stronghold_stage_is_paid_once_and_kept_across_a_logout() {
+    let app = TestApp::spawn().await;
+    let (admin, info, player) = admin_and_player(&app).await;
+    // A first stage that eight soldiers can take, so the rest is real.
+    let current = player.get_config().await.unwrap();
+    let mut config = current.config;
+    config.bandits.stronghold.force = config.bandits.levels[0].force.clone();
+    let save = SaveConfigRequest {
+        config: config.clone(),
+        base_version: current.version,
+    };
+    admin.save_config(&save).await.unwrap();
+
+    let state = player.get_state().await.unwrap().state;
+    let attack = Command::AttackStronghold {
+        units: first_units(&state, 8),
+    };
+    assert_api_error(
+        player.send_command(&attack).await,
+        422,
+        "player_level_too_low",
+    );
+    let top = *config.progression.level_xp.last().unwrap();
+    admin.set_xp(info.id, top).await.unwrap();
+
+    let response = player.send_command(&attack).await.unwrap();
+    let battle = response.battle.unwrap();
+    assert!(battle.report.attacker_won);
+    assert_eq!((battle.stronghold, battle.xp), (Some(1), 0));
+    let paid = response.state.resources;
+    assert_eq!((paid.gems, paid.pearls), (10, 10));
+    assert_eq!((paid.gold, response.state.xp), (0, top));
+
+    let player = app.login("alice", PASSWORD).await;
+    let state = player.get_state().await.unwrap().state;
+    assert_eq!((state.stronghold, state.resources), (1, paid));
+    let reports = player.get_reports().await.unwrap();
+    assert_eq!(reports[0].battle, battle);
+    // The next attack is on the next stage.
+    let next = player.send_command(&attack).await.unwrap().battle.unwrap();
+    assert_eq!(next.stronghold, Some(2));
+}
+
+#[tokio::test]
 async fn reports_are_private_and_newest_first() {
     let app = TestApp::spawn().await;
     let (admin, _, alice) = admin_and_player(&app).await;

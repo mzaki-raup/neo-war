@@ -212,6 +212,9 @@ pub struct PlayerState {
     /// The Mint's gold is paid up to this time. `None` without a Mint.
     #[serde(default)]
     pub minted_at: Option<DateTime<Utc>>,
+    /// How many stages of the bandit stronghold this player has beaten.
+    #[serde(default)]
+    pub stronghold: u32,
 }
 
 /// The tiles a new island's start units stand on: a block at the centre of
@@ -270,6 +273,7 @@ impl PlayerState {
             shield_until: None,
             unread_raids: 0,
             minted_at: None,
+            stronghold: 0,
         };
         let kinds = config
             .start

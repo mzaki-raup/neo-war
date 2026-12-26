@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::combat::{self, BattleReport};
-use crate::config::{Branch, BuildingKind, GameConfig, LootTable, Stack, TechEffect};
+use crate::config::{Branch, BuildingKind, GameConfig, LootTable, PerBranch, Stack, TechEffect};
 use crate::rng::Rng;
 use crate::state::{
     Building, BuildingId, Hero, MarchId, PlayerState, Research, Resources, Training, Troop, Unit,
@@ -26,6 +26,8 @@ pub enum Command {
     Move { unit: UnitId, x: u8, y: u8 },
     /// Send units from the grid against the bandit camp at index `camp`.
     AttackBandits { camp: usize, units: Vec<UnitId> },
+    /// Send units from the grid against the next stage of the stronghold.
+    AttackStronghold { units: Vec<UnitId> },
     /// Pay to heal a wounded unit. It is back on its tile when done.
     Heal { unit: UnitId },
     /// Put a unit from the reserve onto a free tile.
@@ -217,6 +219,10 @@ pub struct Battle {
     /// Whether the camp was a pirate camp on the world map.
     #[serde(default)]
     pub pirates: bool,
+    /// The stage fought for, when the fight was against the stronghold;
+    /// `camp_level` is then 0.
+    #[serde(default)]
+    pub stronghold: Option<u32>,
     pub camp_level: u8,
     pub report: BattleReport,
     /// Nothing when the attack failed.
@@ -417,6 +423,9 @@ pub fn apply(
         Command::Move { unit, x, y } => move_unit(state, unit, x, y)?,
         Command::AttackBandits { camp, ref units } => {
             return attack_bandits(state, config, camp, units, now, seed).map(Some);
+        }
+        Command::AttackStronghold { ref units } => {
+            return attack_stronghold(state, config, units, seed).map(Some);
         }
         Command::Heal { unit } => heal(state, config, unit, now)?,
         Command::PlaceFromReserve { unit, x, y } => place_from_reserve(state, unit, x, y)?,
@@ -958,19 +967,9 @@ fn attack_bandits(
         .levels
         .get(usize::from(camp.level).wrapping_sub(1))
         .ok_or(RuleError::CampNotFound)?;
-    if picked.is_empty() {
-        return Err(RuleError::NoUnitsPicked);
-    }
-    if picked.len() > state.force_size(config) {
-        return Err(RuleError::ForceTooLarge);
-    }
-
-    let force = group(state, picked, None)?;
-    let stacks: Vec<Stack> = force.iter().map(|(stack, _)| *stack).collect();
-    let bonuses = (&state.attack_bonuses(config), &combat::Bonuses::default());
-    let report = combat::resolve_with(&stacks, &bandits.force, bonuses, config, seed);
-    let share = config.combat.bandit_wounded_share;
-    let (wounded, dead) = take_losses(state, config, &force, &report.attacker_losses, share);
+    let none = combat::Bonuses::default();
+    let (report, wounded, dead) =
+        fight_bandits(state, config, picked, (&bandits.force, &none), seed)?;
 
     let (mut loot, mut xp) = (Resources::default(), 0);
     if report.attacker_won {
@@ -992,6 +991,7 @@ fn attack_bandits(
     Ok(Battle {
         raid: None,
         pirates: false,
+        stronghold: None,
         camp_level: camp.level,
         report,
         loot,
@@ -999,6 +999,71 @@ fn attack_bandits(
         wounded,
         dead,
     })
+}
+
+/// A fight for the next stage of the stronghold. A stage pays once, in
+/// gems and pearls; there is no XP, so it does not hurry the climb.
+fn attack_stronghold(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    picked: &[UnitId],
+    seed: u64,
+) -> Result<Battle, RuleError> {
+    let stronghold = &config.bandits.stronghold;
+    if state.level(config) < stronghold.player_level {
+        return Err(RuleError::PlayerLevelTooLow);
+    }
+    let bonus = PerBranch::from_fn(|_| stronghold.bonus(state.stronghold));
+    let bonuses = combat::Bonuses {
+        attack: bonus,
+        hp: bonus,
+    };
+    let enemy = (stronghold.force.as_slice(), &bonuses);
+    let (report, wounded, dead) = fight_bandits(state, config, picked, enemy, seed)?;
+
+    let stage = state.stronghold.saturating_add(1);
+    let mut loot = Resources::default();
+    if report.attacker_won {
+        loot.gems = stronghold.gems;
+        loot.pearls = stronghold.pearls;
+        state.resources.add(&loot);
+        state.stronghold = stage;
+    }
+    Ok(Battle {
+        raid: None,
+        pirates: false,
+        stronghold: Some(stage),
+        camp_level: 0,
+        report,
+        loot,
+        xp: 0,
+        wounded,
+        dead,
+    })
+}
+
+/// The picked units against bandits on the island. Returns the report and
+/// how many of the player's units were wounded and how many died.
+fn fight_bandits(
+    state: &mut PlayerState,
+    config: &GameConfig,
+    picked: &[UnitId],
+    (bandits, bandit_bonuses): (&[Stack], &combat::Bonuses),
+    seed: u64,
+) -> Result<(combat::BattleReport, u32, u32), RuleError> {
+    if picked.is_empty() {
+        return Err(RuleError::NoUnitsPicked);
+    }
+    if picked.len() > state.force_size(config) {
+        return Err(RuleError::ForceTooLarge);
+    }
+    let force = group(state, picked, None)?;
+    let stacks: Vec<Stack> = force.iter().map(|(stack, _)| *stack).collect();
+    let bonuses = (&state.attack_bonuses(config), bandit_bonuses);
+    let report = combat::resolve_with(&stacks, bandits, bonuses, config, seed);
+    let share = config.combat.bandit_wounded_share;
+    let (wounded, dead) = take_losses(state, config, &force, &report.attacker_losses, share);
+    Ok((report, wounded, dead))
 }
 
 /// The picked units grouped into stacks, with the units in each. Every unit
@@ -1184,6 +1249,7 @@ pub fn fight_pirates(
     Some(Battle {
         raid: None,
         pirates: true,
+        stronghold: None,
         camp_level: level,
         report,
         loot,
@@ -1291,6 +1357,7 @@ pub fn fight_raid(
             defender_dead,
         }),
         pirates: false,
+        stronghold: None,
         camp_level: 0,
         report,
         loot,
@@ -1597,6 +1664,64 @@ mod tests {
             refusal(&state, &config, attack),
             Some(RuleError::CampDefeated)
         );
+    }
+
+    #[test]
+    fn the_stronghold_is_beaten_stage_by_stage_and_pays_once_for_each() {
+        let (mut state, config) = setup();
+        let attack = Command::AttackStronghold {
+            units: ids(&state, 8),
+        };
+        assert_eq!(
+            refusal(&state, &config, attack.clone()),
+            Some(RuleError::PlayerLevelTooLow)
+        );
+        state.xp = 1_000_000;
+        let none = Command::AttackStronghold { units: vec![] };
+        assert_eq!(
+            refusal(&state, &config, none),
+            Some(RuleError::NoUnitsPicked)
+        );
+        let many = Command::AttackStronghold {
+            units: ids(&state, 9),
+        };
+        assert_eq!(
+            refusal(&state, &config, many),
+            Some(RuleError::ForceTooLarge)
+        );
+
+        // Too weak: the stage stands, nothing is paid, the units are hurt.
+        let mut weak = state.clone();
+        let battle = run(&mut weak, &config, attack.clone()).unwrap().unwrap();
+        assert!(!battle.report.attacker_won);
+        assert_eq!((battle.stronghold, weak.stronghold), (Some(1), 0));
+        assert_eq!(weak.resources, state.resources);
+        assert_eq!(battle.wounded + battle.dead, 8);
+
+        // Strong enough: stage after stage, each paid once, with no XP.
+        for unit in &mut state.units {
+            unit.level = 20;
+        }
+        let xp = state.xp;
+        for stage in 1..=3 {
+            let battle = run(&mut state, &config, attack.clone()).unwrap().unwrap();
+            assert!(battle.report.attacker_won);
+            assert_eq!((battle.stronghold, battle.xp), (Some(stage), 0));
+            assert_eq!(state.stronghold, stage);
+            let paid = u64::from(stage) * 10;
+            assert_eq!((state.resources.gems, state.resources.pearls), (paid, paid));
+            // Each stage is a tenth stronger than the one before.
+            let gained = 1.0 + battle.report.defender_bonus.attack.navy;
+            assert!((gained - 1.1f64.powi(stage as i32 - 1)).abs() < 1e-9);
+            assert_eq!(battle.report.replay(&config), battle.report);
+        }
+        assert_eq!(state.xp, xp);
+
+        // No force wins for ever.
+        state.stronghold = 200;
+        let battle = run(&mut state, &config, attack).unwrap().unwrap();
+        assert!(!battle.report.attacker_won);
+        assert_eq!(state.stronghold, 200);
     }
 
     #[test]

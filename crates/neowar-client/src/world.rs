@@ -329,6 +329,7 @@ fn pointer(
     let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
     if clicked {
         map.show_reports = false;
+        island.show_stronghold = false;
         island.status_shut = true;
         map.target = None;
     }
@@ -646,7 +647,10 @@ impl WorldMap {
                                 (None, _) if battle.pirates => {
                                     format!("Pirate camp (Lv {})", battle.camp_level)
                                 }
-                                (None, _) => format!("Bandit camp (Lv {})", battle.camp_level),
+                                (None, _) => match battle.stronghold {
+                                    Some(stage) => format!("Stronghold stage {stage}"),
+                                    None => format!("Bandit camp (Lv {})", battle.camp_level),
+                                },
                             };
                             let won = battle.report.attacker_won != entry.defended;
                             let outcome = if won { "won" } else { "lost" };

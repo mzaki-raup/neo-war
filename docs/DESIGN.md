@@ -206,6 +206,10 @@ Healing costs a fraction of the unit's training cost and takes time. A wounded u
 - Victory gives player XP and one roll on the loot table for that camp level.
 - By default there are **20 camp levels**. The six camps come back at two below to three above the player's level, so the highest is met at player level 17. Up to level 10 a camp is a handful of low units, there to be beaten; from level 11 its force is a match for a player of that level, and ends at fourteen units of level 12 (ADR-054).
 
+### Stronghold
+
+From player level 20 there is always one more fight: the bandit stronghold, opened from the rail on the left (ADR-058). It is held by 28 units of level 12, and every time it falls it comes back a tenth stronger in attack and hit points, at once and without end. Each stage pays 10 gems and 10 pearls, once, and nothing else: no XP, so it does not hurry the climb. A lost fight costs the units and leaves the stage standing.
+
 ### Loot
 
 A loot table per enemy level defines:

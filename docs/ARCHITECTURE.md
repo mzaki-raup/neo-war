@@ -188,7 +188,7 @@ Every request from a client names its version in the header `x-neowar-client-ver
 | `PUT /api/admin/players/{id}/tech` | Set the level of every research a player has. |
 | `GET /api/admin/metrics` | What the server is doing: accounts, players connected, marches on the map, and counts kept in memory since the start (calls answered, refused and failed, their time, march steps and failures). |
 
-`Command` covers every island action: `Merge`, `Move`, `PlaceFromReserve`, `Build`, `Upgrade`, `Train`, `Research`, `Heal`, `ConvertSpecial`, `HireHero`, `AssignHero`, `AttackBandits`.
+`Command` covers every island action: `Merge`, `Move`, `PlaceFromReserve`, `Build`, `Upgrade`, `Train`, `Research`, `Heal`, `ConvertSpecial`, `HireHero`, `AssignHero`, `AttackStronghold`, `AttackBandits`.
 
 Errors are a JSON body with a stable code (`not_enough_resources`, `level_cap_reached`, `tile_occupied`, …) and an HTTP status.
 

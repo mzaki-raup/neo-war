@@ -27,6 +27,11 @@ const TURNS: usize = 4;
 const DAYS: usize = 90;
 /// A fight is taken when it comes out without a loss under this many seeds.
 const SEEDS: u64 = 32;
+/// A stage of the stronghold is taken when it is won under all of them with
+/// at most this many units lost, for the hospital to mend.
+const LOST_FOR_A_STAGE: u32 = 7;
+/// Days played on after everything is at its highest level.
+const DAYS_AFTER: usize = 7;
 
 fn free_area(state: &PlayerState, size: u8) -> Option<(u8, u8)> {
     (0..state.grid_size)
@@ -121,6 +126,24 @@ async fn island_turn(
             *state = bot.send_command(&command).await.unwrap().state;
             wins += 1;
         }
+    }
+    loop {
+        let size = state.force_size(config);
+        let units: Vec<UnitId> = idle(state).iter().take(size).map(|unit| unit.id).collect();
+        let command = Command::AttackStronghold { units };
+        let sure = (0..SEEDS).all(|seed| {
+            let mut preview = state.clone();
+            let expected = rules::apply(&mut preview, config, &command, app.clock.now(), seed);
+            expected.is_ok_and(|battle| {
+                battle.is_some_and(|battle| {
+                    battle.report.attacker_won && battle.wounded + battle.dead <= LOST_FOR_A_STAGE
+                })
+            })
+        });
+        if !sure {
+            break;
+        }
+        *state = bot.send_command(&command).await.unwrap().state;
     }
     for wounded in state.wounded.clone() {
         let unit = wounded.troop.id;
@@ -333,9 +356,9 @@ async fn a_steady_player_plays_towards_the_top_of_the_game() {
     let mut finished = None;
 
     println!(
-        " day level  hq builds  tech units best       gold       food        oil tools crates  gems pearls heroes bandits pirates trips"
+        " day level  hq builds  tech units best       gold       food        oil tools crates  gems pearls heroes bandits pirates trips stage"
     );
-    'days: for day in 1..=DAYS {
+    for day in 1..=DAYS {
         // A session does not last the whole run.
         bot = app.login("bot", PASSWORD).await;
         for hours in UNTIL_NEXT {
@@ -344,9 +367,8 @@ async fn a_steady_player_plays_towards_the_top_of_the_game() {
                 let (attacked, gathered) = world_turn(&bot, &config, &mut state).await;
                 pirates += attacked;
                 trips += gathered;
-                if at_the_top(&state, &config) {
+                if finished.is_none() && at_the_top(&state, &config) {
                     finished = Some(day);
-                    break 'days;
                 }
                 app.clock.advance(Duration::minutes(5));
                 run_due(&app.state).await.unwrap();
@@ -363,7 +385,7 @@ async fn a_steady_player_plays_towards_the_top_of_the_game() {
         let builds: u32 = state.buildings.iter().map(|b| u32::from(b.level)).sum();
         let tech: u32 = state.tech.values().map(|level| u32::from(*level)).sum();
         println!(
-            "{day:>4} {:>5} {:>3} {builds:>6} {tech:>5} {:>5} {:>4} {:>10} {:>10} {:>10} {:>5} {:>6} {:>5} {:>6} {:>6} {bandits:>7} {pirates:>7} {trips:>5}",
+            "{day:>4} {:>5} {:>3} {builds:>6} {tech:>5} {:>5} {:>4} {:>10} {:>10} {:>10} {:>5} {:>6} {:>5} {:>6} {:>6} {bandits:>7} {pirates:>7} {trips:>5} {:>5}",
             state.level(&config),
             state.hq_level(),
             state.units.len() + state.reserve.len(),
@@ -376,7 +398,11 @@ async fn a_steady_player_plays_towards_the_top_of_the_game() {
             r.gems,
             r.pearls,
             state.heroes.len(),
+            state.stronghold,
         );
+        if finished.is_some_and(|finished| day >= finished + DAYS_AFTER) {
+            break;
+        }
     }
     match finished {
         Some(day) => println!("everything at its highest level on day {day}"),

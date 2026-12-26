@@ -101,7 +101,7 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0032
+Features : FEAT-0033
 Bugs : BUG-0018
 Change Request : CR-0035
 ```
@@ -579,6 +579,18 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### FEAT-0032 · An endless stronghold
+- **State:** Completed · **Spec:** docs/DESIGN.md §7 · **Milestone:** M8 · **Decision:** ADR-058
+- [x] Config: `bandits.stronghold`: the player level it opens at, its force, the growth a stage, gems and pearls; validated, and the default in a stored config without it
+- [x] State and rules: a counter of stages beaten, 0 in a stored island; `AttackStronghold`, refused below the level and for the same reasons as an attack on a camp; shared tests for the refusals, a defeat, three stages in a row, the replay, and a stage no force beats
+- [x] Test: on the server, a stage is paid once, its report kept, and the next attack is on the next stage after a new login
+- [x] Client: a Stronghold strip on the rail with the stage, its force and bonus, the payment and the units to send; the report names the stage
+- [x] Test: the month bot, in Notes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 238 tests, 2026-12-26
+- [x] App: a stage won and one lost in the browser on a throwaway server, and the strip below level 20
+- [x] Docs: DESIGN · ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-26 chose "Endless stronghold" and "Gems and pearls". Level 20, the force, the tenth, the 10 and 10 and the place on the rail are mine and interim (ADR-058). The month bot, two runs, attacking only when sure to lose at most seven units: everything on day 28 and 30; the first stage on day 22, ten or eleven by day 28, eleven and twelve a week after everything is at its highest. A player who accepts more losses gets further. In the browser: below level 20 the panel says when it opens; sixteen units of level 13 beat stage 1 (four wounded, 10 gems and 10 pearls) and the twelve left lost stage 2; the Reports list, which first called both "Bandit camp (Lv 0)", names the stages. **Not tried by hand:** the desktop client, a full force of 28, stages past the second.
 
 ### CR-0034 · The battle report shows the reader's bonuses
 - **State:** Completed · **Spec:** docs/DESIGN.md §6 · **Milestone:** M8

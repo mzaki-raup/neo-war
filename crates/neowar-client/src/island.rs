@@ -121,6 +121,7 @@ pub(crate) struct ViewDrag(pub(crate) bool);
 pub enum Rail {
     Status,
     Research,
+    Stronghold,
     Reports,
 }
 
@@ -182,6 +183,8 @@ pub struct Island {
     train_level: u8,
     /// The research window is open.
     pub show_tech: bool,
+    /// The stronghold window is open.
+    pub show_stronghold: bool,
     /// The camp whose attack panel is open, and the units picked for it.
     target: Option<usize>,
     picked: Vec<UnitId>,
@@ -649,6 +652,7 @@ fn pointer(
         island.selected = None;
         island.target = None;
         island.show_tech = false;
+        island.show_stronghold = false;
         island.status_shut = true;
         island.battle = None;
     }
@@ -1486,6 +1490,9 @@ impl Island {
         if self.shows == Some(Rail::Research) {
             self.tech_window(ctx, &state, &config);
         }
+        if self.shows == Some(Rail::Stronghold) {
+            self.stronghold_window(ctx, &state, &config);
+        }
         if let Some(battle) = self.battle.clone() {
             let mut open = true;
             let defended = self.battle_defended;
@@ -1773,31 +1780,7 @@ impl Island {
                     ui.label(stack_line(config, stack, stack.count));
                 }
                 ui.separator();
-                let limit = state.force_size(config);
-                ui.strong(format!("Your force ({} of {limit})", self.picked.len()));
-                let mut units: Vec<_> = state.units.iter().collect();
-                units.sort_by_key(|unit| (std::cmp::Reverse(unit.level), unit.id));
-                egui::ScrollArea::vertical()
-                    .max_height(220.0)
-                    .show(ui, |ui| {
-                        for unit in units {
-                            let mut picked = self.picked.contains(&unit.id);
-                            let full = !picked && self.picked.len() >= limit;
-                            let label = describe(config, unit.branch, unit.level);
-                            let toggle =
-                                ui.add_enabled(!full, egui::Checkbox::new(&mut picked, label));
-                            if toggle.changed() {
-                                if picked {
-                                    self.picked.push(unit.id);
-                                } else {
-                                    self.picked.retain(|id| *id != unit.id);
-                                }
-                            }
-                        }
-                    });
-                ui.separator();
-                let ready = !self.picked.is_empty() && self.pending.is_none();
-                attack = ui.add_enabled(ready, egui::Button::new("Attack")).clicked();
+                attack = self.force_picker(ui, state, config);
             });
         if attack {
             self.request(Command::AttackBandits {
@@ -1807,6 +1790,94 @@ impl Island {
         }
         if !open {
             self.target = None;
+        }
+    }
+
+    /// The units to send, and the button that sends them. Returns whether
+    /// it was pressed.
+    fn force_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: &PlayerState,
+        config: &GameConfig,
+    ) -> bool {
+        let limit = state.force_size(config);
+        ui.strong(format!("Your force ({} of {limit})", self.picked.len()));
+        let mut units: Vec<_> = state.units.iter().collect();
+        units.sort_by_key(|unit| (std::cmp::Reverse(unit.level), unit.id));
+        egui::ScrollArea::vertical()
+            .max_height(220.0)
+            .show(ui, |ui| {
+                for unit in units {
+                    let mut picked = self.picked.contains(&unit.id);
+                    let full = !picked && self.picked.len() >= limit;
+                    let label = describe(config, unit.branch, unit.level);
+                    let toggle = ui.add_enabled(!full, egui::Checkbox::new(&mut picked, label));
+                    if toggle.changed() {
+                        if picked {
+                            self.picked.push(unit.id);
+                        } else {
+                            self.picked.retain(|id| *id != unit.id);
+                        }
+                    }
+                }
+            });
+        ui.separator();
+        let ready = !self.picked.is_empty() && self.pending.is_none();
+        ui.add_enabled(ready, egui::Button::new("Attack")).clicked()
+    }
+
+    /// The next stage of the stronghold: who holds it, what it pays, and
+    /// the force to send.
+    fn stronghold_window(&mut self, ctx: &egui::Context, state: &PlayerState, config: &GameConfig) {
+        let stronghold = &config.bandits.stronghold;
+        let mut open = true;
+        let mut attack = false;
+        let window = egui::Window::new("Stronghold")
+            .anchor(egui::Align2::LEFT_TOP, self.panel_at)
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label("A bandit stronghold that is stronger after every defeat.");
+                ui.label(format!("Stages beaten: {}", state.stronghold));
+                ui.separator();
+                ui.strong(format!("Stage {}", state.stronghold.saturating_add(1)));
+                for stack in &stronghold.force {
+                    ui.label(stack_line(config, stack, stack.count));
+                }
+                if state.stronghold > 0 {
+                    ui.label(format!(
+                        "Their bonus: +{} attack and hit points",
+                        percent(stronghold.bonus(state.stronghold))
+                    ));
+                }
+                ui.label(format!(
+                    "Pays once: {} gems, {} pearls",
+                    stronghold.gems, stronghold.pearls
+                ));
+                ui.separator();
+                if state.level(config) < stronghold.player_level {
+                    ui.label(format!(
+                        "Opens at player level {}.",
+                        stronghold.player_level
+                    ));
+                } else {
+                    if ui.button("Pick the strongest").clicked() {
+                        self.picked = strongest(state, config);
+                    }
+                    attack = self.force_picker(ui, state, config);
+                }
+            });
+        if attack {
+            self.request(Command::AttackStronghold {
+                units: self.picked.clone(),
+            });
+        }
+        self.panel_rect = window.map(|window| window.response.rect);
+        if !open {
+            self.show_stronghold = false;
+            self.peek = None;
         }
     }
 }
@@ -1984,6 +2055,11 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defend
             ui.label(format!("Your raid on the island of {}.", raid.defender));
             raid.defender.clone()
         }
+        None if battle.stronghold.is_some() => {
+            let stage = battle.stronghold.unwrap_or_default();
+            ui.label(format!("Against stage {stage} of the stronghold."));
+            "Bandits".to_owned()
+        }
         None => {
             let (camp, enemy) = if battle.pirates {
                 ("a pirate camp on the world map", "Pirates")
@@ -2066,8 +2142,11 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defend
             format!("{} food", loot.food),
             format!("{} oil", loot.oil),
         ];
-        // A raid teaches nothing.
-        if battle.raid.is_none() {
+        // The stronghold pays in gems and pearls alone.
+        if battle.stronghold.is_some() {
+            gains.clear();
+        } else if battle.raid.is_none() {
+            // A raid teaches nothing.
             gains.insert(0, format!("{} XP", battle.xp));
         }
         for (amount, name) in [
@@ -2083,6 +2162,8 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defend
         ui.label(format!("Gained: {}.", gains.join(", ")));
     } else if battle.raid.is_some() {
         ui.label("The island held.");
+    } else if battle.stronghold.is_some() {
+        ui.label("The stronghold still stands.");
     } else {
         ui.label("The camp still stands.");
     }

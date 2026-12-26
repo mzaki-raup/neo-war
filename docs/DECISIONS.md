@@ -1156,3 +1156,38 @@ day 29, 30, 30 and 30, two or three days later than before. Once the last
 level is bought they pile up again, to about 600 at the end. The bot does
 not convert units, which costs a real player more. A raider at the top
 hits harder: 1.7 times instead of 1.5 before heroes, which is 13% more.
+
+## ADR-058 · An endless stronghold
+
+**Status:** Implemented M8 · interim · the owner's choice on 2026-12-26
+
+**Context.** At the very top every island camp is safe again (ADR-054): a
+player fields 28 units of level 13 and 14 and the strongest camp is
+fourteen of level 12. The owner chose a stronghold on every island that
+grows a step with every defeat, paying gems and pearls, over a shared
+world boss and over elite camps.
+
+**Decision.** `bandits.stronghold` holds a force, a growth factor, a player
+level and a payment. Each stage is the same force with its attack and hit
+points multiplied by the growth once more, given to the fight as the
+defender's bonus, so there is no list of stages to run out and a report
+replays like any other. By default it opens at player level 20, holds ten
+army, nine navy and nine air units of level 12, grows by a tenth a stage,
+and pays 10 gems and 10 pearls once for each. It gives no XP, no other loot
+and nothing to the hero. A fight is instant, like one with a camp; there is
+no wait between tries, since the units lost are the price of one. Losses
+are wounded or dead as against camps. The player's state keeps only the
+number of stages beaten.
+
+It has no tile. An island stored before this may have none free, so it is
+opened from a strip on the rail. Both the settings and the counter default
+in for what is already stored, so `BALANCE` stays 7.
+
+**Consequences.** Two runs of the month bot, which attacks only when all of
+32 previews win with at most seven units lost: everything on day 28 and 30,
+as before. The stronghold opens on day 22; one to five stages fall at once,
+ten or eleven by day 28, eleven or twelve a week or so after everything is
+at its highest. The growth is compound: a unit level, 2.2 times as strong,
+is worth about eight stages. Units of level 20 set where the ladder ends in
+practice. A whole ladder of twelve stages pays 120 of each, so gems and
+pearls still pile up at the top.

@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.1.7 — 2026-12-26
+
 - Fixed: a lost connection is said by a warning toast at the bottom right, not only by a line in the Status panel (BUG-0015)
 - Fixed: a bandit camp's or a building's window no longer stays open on the world map (BUG-0014)
 - Tests: the toast stack is drawn with no window to check its cap of five, a toast leaving to the right and a warning staying while it is true (CR-0027)

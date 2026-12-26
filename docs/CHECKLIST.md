@@ -183,6 +183,7 @@ Last updated: 2026-12-23
 | God Mode for admins | Completed | FEAT-0029 · 2026-12-25 · server test; button, player list, loaded amounts, a set and a settings save seen in the browser. **Not done:** a number changed by hand, a player's view, the desktop |
 | Dragging the ground moves the view | Completed | CR-0022 · 2026-12-25 · seen on the desktop, island and world map. Not tried with a finger |
 | Level and resources along the top | Completed | CR-0023 · 2026-12-25 · seen on the desktop. Not seen wrapping on a narrow screen |
+| Balance for a month of steady play | Completed | CR-0030 · 2026-12-26 · the month bot, three runs on the new numbers: HQ 10 on day 18–24, everything on day 26–36. **Not checked:** with real players; the late game has little to fight |
 | A recall refused as returning lets go of its march | Completed | BUG-0016 · 2026-12-26 · found by Forgejo's run 61; cause inferred from BUG-0008, not reproduced |
 | A lost connection as a toast | Completed | BUG-0015 · 2026-12-26 · seen on the desktop: shown with the server stopped, gone when it was back; seen again in the released 0.1.7. Not seen in the browser |
 | Island windows close on the world map | Completed | BUG-0014 · 2026-12-26 · a camp's window seen on the desktop, the HQ's window with the released 0.1.7. Not tried: the browser |

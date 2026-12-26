@@ -218,6 +218,8 @@ The default tables follow the level. What a camp gives is a share of what its fo
 
 XP comes from winning fights. Player level gates HQ upgrades and sets the level of respawning bandits.
 
+The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 50,000 XP, and a bot playing that way holds HQ 5 after two or three days, HQ 8 after six to ten, HQ 10 after eighteen to twenty-four, and has everything at its highest level after twenty-six to thirty-six.
+
 ## 8. Special forces
 
 At the Special Force Center, an idle army unit can be converted into a special-force unit of the same level.
@@ -229,7 +231,7 @@ At the Special Force Center, an idle army unit can be converted into a special-f
 
 ## 9. Heroes
 
-Heroes are hired at the Command Center for gold and gems, from a list of hero templates in the configuration.
+Heroes are hired at the Command Center for gold and gems, from a list of hero templates in the configuration; by default 500 gold and 25 gems each.
 
 - A hero belongs to one branch and gives percentage bonuses, for example attack, hit points, march speed or training speed.
 - A hero is either **assigned to a march** (bonuses apply to that branch's units in the force) or **stationed at base** (bonuses apply to island defence and training).

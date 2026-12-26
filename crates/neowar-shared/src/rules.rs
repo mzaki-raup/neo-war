@@ -3045,12 +3045,12 @@ mod tests {
             refusal(&state, &config, hire("nobody")),
             Some(RuleError::HeroNotFound)
         );
-        state.resources.gems = 2;
+        state.resources.gems = 24;
         assert_eq!(
             refusal(&state, &config, hire("sergeant")),
             Some(RuleError::NotEnoughResources)
         );
-        state.resources.gems = 10;
+        state.resources.gems = 32;
         let gold = state.resources.gold;
         run(&mut state, &config, hire("sergeant")).unwrap();
         assert_eq!(

@@ -1010,3 +1010,34 @@ those levels as they are. XP set lower leaves buildings above what the
 level allows; they stay. Setting all of a form is three requests, each
 its own transaction, so a failure part way leaves the earlier ones done.
 
+## ADR-053 · A month of steady play, and heroes at 25 gems
+
+**Status:** Implemented M8 · interim · the owner's choices on 2026-12-26
+
+**Context.** No bot had played past the first hours. One that plays as a
+steady player would (three sittings of twenty minutes a day, island and
+marches, `tests/month.rs`) had everything at its highest level on day 27
+to 29, but player level 20, HQ 10 and a unit at the cap came by day 10;
+the rest was waiting for research. Gems and pearls arrived at about 38 a
+day each while all four heroes together cost 12 gems. The owner chose a
+month for the whole climb, stretched rather than left as it was, and
+prices that follow the level.
+
+**Decision.** Only the XP table changes for the pace: its first three
+levels are as before and level 20 needs 50,000 XP (was 22,000). Building,
+research and training prices, loot and fields are untouched. A hero costs
+25 gems (was 3). A conversion to special forces already cost the unit's
+level in gems and in pearls and stays so. `BALANCE` is 4. A steady player
+is taken to be an hour a day, and the top to be player level 20, the HQ
+and every building it allows at level 10, and every research node at its
+highest level; unit levels are left out, since each doubles the price.
+
+**Consequences.** Three runs: HQ 10 on day 18, 20 and 24, everything on
+day 26, 28 and 36; much of the spread is how many pirate camps are in
+sight. A player who already has XP keeps it, so their level can fall
+under the new table; buildings above what the level allows stay. Left
+open: every island camp is a safe win at every sitting from early on, and
+pirates in sight run out, so the late game has little to fight; gems and
+pearls still pile up (about 1,200 each at the end, against some 400 for a
+whole force converted at level 14 and 100 for the heroes); a server
+taking the new balance drops a config an admin edited (ADR-043).

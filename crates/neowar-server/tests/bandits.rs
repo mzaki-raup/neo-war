@@ -367,7 +367,7 @@ async fn a_grant_appears_in_the_players_state() {
     // XP is set the same way, up and down, and the level follows it.
     let config = GameConfig::default();
     let raised = admin.set_xp(info.id, 9_000).await.unwrap().state;
-    assert_eq!((raised.xp, raised.level(&config)), (9_000, 16));
+    assert_eq!((raised.xp, raised.level(&config)), (9_000, 13));
     assert_eq!(raised.resources, exact);
     let lowered = admin.set_xp(info.id, 0).await.unwrap().state;
     assert_eq!((lowered.xp, lowered.level(&config)), (0, 1));

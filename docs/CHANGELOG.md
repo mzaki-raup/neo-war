@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Changed: the player levels above 4 need more XP, level 20 now 50,000 instead of 22,000, so the climb to HQ 10 takes about three weeks of steady play instead of ten days; a hero costs 25 gems instead of 3 (CR-0030)
 - Fixed: a recall refused because the march is already on its way home no longer holds the march for a moment, which made a server test fail now and then (BUG-0016)
 
 ## 0.1.7 — 2026-12-26

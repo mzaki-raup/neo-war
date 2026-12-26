@@ -90,7 +90,7 @@ pub struct GameConfig {
 
 /// The number of the default balance in this build. Raise it when the
 /// defaults change and every server should take them.
-pub const BALANCE: u32 = 3;
+pub const BALANCE: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -966,7 +966,7 @@ impl Default for HeroConfig {
                         training_speed,
                         march_speed: if id == "admiral" { 0.10 } else { 0.0 },
                         gold: 500,
-                        gems: 3,
+                        gems: 25,
                     },
                 )
                 .collect(),
@@ -1468,9 +1468,11 @@ impl Default for GameConfig {
                 .collect(),
             },
             progression: ProgressionConfig {
+                // The first levels come in a sitting; the last take days,
+                // so the HQ's ten levels spread over about a month of play.
                 level_xp: vec![
-                    30, 80, 160, 280, 450, 700, 1_000, 1_400, 1_900, 2_500, 3_300, 4_300, 5_500,
-                    7_000, 9_000, 11_500, 14_500, 18_000, 22_000,
+                    30, 80, 160, 300, 500, 800, 1_300, 2_000, 3_000, 4_500, 6_500, 9_000, 12_500,
+                    17_000, 22_000, 27_500, 34_000, 41_500, 50_000,
                 ],
             },
             buildings: BuildingsConfig::default(),

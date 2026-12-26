@@ -102,8 +102,8 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0031
-Bugs : BUG-0014
-Change Request : CR-0030
+Bugs : BUG-0017
+Change Request : CR-0031
 ```
 
 ---
@@ -579,6 +579,18 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0030 · Balance for a month of steady play, and what gems and pearls are for
+- **State:** Completed · **Spec:** docs/DESIGN.md §7, §9 · **Milestone:** M8 · **Decision:** ADR-053
+- [x] A bot that plays towards the top of the game as a steady player would: three sittings of twenty minutes a day, island and marches (`tests/month.rs`, ignored in the gate: it measures, it does not assert)
+- [x] Measure the numbers as they are: the day each stage is reached, where it stalls, what piles up — four runs on 2026-12-26, in Notes
+- [x] Propose the changes for the owner to approve — the owner chose "Stretch the climb" and "Price by level" on 2026-12-26
+- [x] Config: the XP table keeps its first three levels and rises to 50,000 for level 20 (was 22,000); a hero costs 25 gems (was 3); `BALANCE` 4, so a stored config takes them
+- [x] Test: every exit bot still passes; two tests that held the old defaults expect the new ones (9,000 XP is level 13; a hero is refused at 24 gems); the month bot, three runs after: HQ 10 on day 18, 20 and 24, everything on day 26, 28 and 36
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 231 tests, 2026-12-26
+- [x] App: none — numbers only
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-26 chose the balance pass, "About a month" for how long a steady player takes to reach the top, and "Gems and pearls" as the other thing to settle. Mine, and interim until the owner says otherwise: a steady player is one hour a day in three sittings (08:00, 13:00, 20:00); the top is player level 20, the HQ and every building it allows at level 10, and every research node at its highest level. Unit levels are not part of the top: each level doubles the price, so they have no end worth timing; the bot reports the best unit it holds. **Measured on the 0.1.7 defaults, four runs:** everything at its highest level on day 27, 28, 29 and 29. But player level 20 and HQ 10 come on about day 10, and a unit at the cap of 14 on day 10 or 11; from then to the end the bot only waits for research (one node at a time, 120 levels) and the last building levels. Every island camp is safe at every sitting (18 wins a day, all four runs); pirates in sight run out (42 to 135 beaten in a run, almost none after day 15). Gold piles up at the end in two runs (to 900,000) while food and oil are short; in the other two oil piled up instead. Gems and pearls arrive at about 38 a day each and reach about 1,100 each; all four heroes together cost 12 gems and a conversion costs 1 gem and 1 pearl at any level, so nearly all of it is never spent. **My mistake in the question put to the owner:** a conversion already cost the unit's level in gems and in pearls; I said it cost 1 of each at any level. So "price by level" changed only the heroes. **Left for the owner:** the late game has little to fight (every island camp is safe from early on, pirates in sight run out); gems and pearls still pile up, about 1,200 each at the end; a player's level can fall under the new table; the live server's config is replaced by the defaults at its next start (ADR-043).
 
 ### BUG-0016 · A recall refused as "already on its way home" kept the march locked for a moment
 - **State:** Completed · **Milestone:** M8

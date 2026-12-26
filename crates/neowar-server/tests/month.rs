@@ -130,7 +130,10 @@ async fn island_turn(
         let template = template.id.clone();
         attempt(app, bot, config, state, Command::HireHero { template }).await;
     }
-    for node in &config.tech.nodes {
+    // What gems and pearls buy first: they buy little else.
+    let mut nodes: Vec<_> = config.tech.nodes.iter().collect();
+    nodes.sort_by_key(|node| node.gems == 0);
+    for node in nodes {
         let node = node.id.clone();
         attempt(app, bot, config, state, Command::Research { node }).await;
     }

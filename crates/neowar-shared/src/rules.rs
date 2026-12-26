@@ -826,11 +826,20 @@ fn research(
     }
     let cost = config.tech.cost(node, level);
     let crates = config.tech.tech_crates(node, level);
-    if !state.resources.can_pay(&cost) || state.resources.tech_crates < crates {
+    let gems = config.tech.gems(node, level);
+    let pearls = config.tech.pearls(node, level);
+    let resources = &mut state.resources;
+    if !resources.can_pay(&cost)
+        || resources.tech_crates < crates
+        || resources.gems < gems
+        || resources.pearls < pearls
+    {
         return Err(RuleError::NotEnoughResources);
     }
-    state.resources.pay(&cost);
-    state.resources.tech_crates -= crates;
+    resources.pay(&cost);
+    resources.tech_crates -= crates;
+    resources.gems -= gems;
+    resources.pearls -= pearls;
     state.research = Some(Research {
         node: id.to_owned(),
         done_at: now + Duration::seconds(config.tech.seconds(node, level)),
@@ -2864,6 +2873,47 @@ mod tests {
         let battle = run(&mut state, &config, attack).unwrap().unwrap();
         assert_eq!(battle.report.attacker_bonus, bonuses);
         assert_eq!(battle.report.replay(&config), battle.report);
+    }
+
+    #[test]
+    fn special_weapons_are_paid_in_gems_and_pearls_and_add_to_weapons() {
+        let (mut state, config) = with_hq(3);
+        let special = || research_of("army_special_weapons");
+        for node in ["army", "medicine", "engineering"] {
+            researched(&mut state, &config, node);
+        }
+        assert_eq!(
+            refusal(&state, &config, special()),
+            Some(RuleError::ResearchRequired)
+        );
+        researched(&mut state, &config, "special_forces");
+        let tile = (0, 6);
+        built(
+            &mut state,
+            &config,
+            BuildingKind::TechCenter,
+            tile,
+            later(9_000),
+        );
+
+        // Either one missing refuses it, and nothing is taken.
+        for (gems, pearls) in [(19, 20), (20, 19)] {
+            (state.resources.gems, state.resources.pearls) = (gems, pearls);
+            assert_eq!(
+                refusal(&state, &config, special()),
+                Some(RuleError::NotEnoughResources)
+            );
+        }
+        (state.resources.gems, state.resources.pearls) = (21, 22);
+        researched(&mut state, &config, "army_special_weapons");
+        assert_eq!((state.resources.gems, state.resources.pearls), (1, 2));
+
+        // It adds to the Weapons research, for its own branch only.
+        state.tech.insert("army_attack".into(), 10);
+        state.tech.insert("army_special_weapons".into(), 5);
+        let attack = state.attack_bonuses(&config).attack;
+        assert!((attack.army - 0.70).abs() < 1e-9);
+        assert_eq!(attack.navy, 0.0);
     }
 
     #[test]

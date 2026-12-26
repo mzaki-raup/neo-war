@@ -1127,3 +1127,32 @@ so every server takes the new defaults at its next start.
 HQ 10 on day 20, 20, 21 and 23; everything on day 26, 26, 27 and 28. A
 player between 22,000 and 70,000 XP can find their level one or two lower
 than it was; nothing they have built is taken away.
+
+## ADR-057 · Special weapons, paid in gems and pearls
+
+**Status:** Implemented M8 · interim · the owner's choice on 2026-12-26
+
+**Context.** The month bot ended with about 1,200 gems and 1,200 pearls and
+nothing to buy. DESIGN §2 always named special weapons as a use for both,
+but they were never built. Of three designs the owner chose this one, and
+"modest" for how strong it may make a player.
+
+**Decision.** Three upgrade nodes at the end of the default tech tree, one
+for each branch: +4% attack a level, five levels, for 20 gems and 20 pearls
+times the level plus gold, food and oil. They need the Special Forces node
+and the branch's own, and follow the Tech Center's level like every
+upgrade. A `TechNode` has a price in gems and in pearls, 0 for every other
+node and for a stored one without them. `BALANCE` is 7, so every server
+takes the new tree at its next start; what players have researched stays.
+
+**Rejected.** Ten levels of 2%, as first built: one research runs at a
+time, so thirty more levels put everything at its highest on day 33.
+Buying hero XP, and finishing timers for gems: the owner's other options.
+
+**Consequences.** All fifteen levels cost 900 gems and 900 pearls. Four
+runs of the month bot, which buys them as soon as it can: under 120 of
+either in hand up to day 18; HQ 10 on day 21, 22, 22 and 23; everything on
+day 29, 30, 30 and 30, two or three days later than before. Once the last
+level is bought they pile up again, to about 600 at the end. The bot does
+not convert units, which costs a real player more. A raider at the top
+hits harder: 1.7 times instead of 1.5 before heroes, which is 13% more.

@@ -101,7 +101,7 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0031
+Features : FEAT-0032
 Bugs : BUG-0017
 Change Request : CR-0034
 ```
@@ -579,6 +579,17 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### FEAT-0031 · Special weapons, paid in gems and pearls
+- **State:** Completed · **Spec:** docs/DESIGN.md §5 · **Milestone:** M8 · **Decision:** ADR-057
+- [x] Config: `gems` and `pearls` on a research node, 0 in a stored one without them; three default nodes, one for each branch, +4% attack a level, five levels, 20 gems and 20 pearls times the level; `BALANCE` 7
+- [x] Rules: research takes the gems and pearls, and is refused when either is short; shared tests for both refusals, the price, the bonus on top of Weapons, and a stored node
+- [x] Client: the research window's price names gems and pearls
+- [x] Test: the month bot buys them first, in Notes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 235 tests, 2026-12-26
+- [x] App: in the browser on a throwaway server: the three nodes listed with their gems and pearls, the army's bought by a click (20 of each gone, five minutes on the timer), the navy's and air force's greyed out without their branch
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-26 chose "Special weapons" and "Modest". The levels, the 4% and the prices are mine and interim (ADR-057). First built as ten levels of 2%, which put everything on day 33. The month bot now, four runs: HQ 10 on day 21, 22, 22, 23; everything on day 29, 30, 30, 30; about 600 gems and 500 pearls left at the end where it was 1,200. **Seen:** in a window 1,024 wide the longer price of level 5 pushes the research window about 7 pixels under the side rail. **Not tried by hand:** the desktop client, a fight with the bonus.
 
 ### CR-0033 · The XP table after pirates near home
 - **State:** Completed · **Spec:** docs/DESIGN.md §7 · **Milestone:** M8 · **Decision:** ADR-056

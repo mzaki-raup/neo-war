@@ -1703,6 +1703,13 @@ impl Island {
                                 if crates > 0 {
                                     label += &format!(", {crates} tech crate(s)");
                                 }
+                                let gems = config.tech.gems(node, next);
+                                let pearls = config.tech.pearls(node, next);
+                                for (amount, name) in [(gems, "gems"), (pearls, "pearls")] {
+                                    if amount > 0 {
+                                        label += &format!(", {amount} {name}");
+                                    }
+                                }
                                 let seconds = config.tech.seconds(node, next);
                                 let time = now + chrono::Duration::seconds(seconds);
                                 label += &format!(", {}", countdown(time, now));

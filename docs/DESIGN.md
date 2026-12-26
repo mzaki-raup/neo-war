@@ -139,6 +139,7 @@ Two kinds of node:
 
 - **Unlock nodes** cost gold, food (half as much as gold) and oil. They make a building or a feature available: Camp and Barracks, Shipyard and Dock, Airfield and Hangar, Hospital, Repair Center, Tech Center, Command Center, Communication Center, Special Force Center.
 - **Upgrade nodes** have several levels and cost tech crates plus gold and food. Each level costs and takes 1.6 times the one before (`tech.level_factor`): a level always adds the same 5%, so its price rises more gently than a building's, which doubles. They need the Tech Center, and their level cannot exceed the Tech Center's level. They raise one stat for one branch: attack, hit points, training speed, or march speed.
+- **Special weapons** are three more upgrade nodes, one for each branch, paid in gems and pearls instead of tech crates: 20 of each times the level. A level adds 4% attack to the branch, added to what its Weapons node gives, and there are five, so +20% at the most. Each needs the Special Forces node and its branch's own (ADR-057).
 
 The tech tree screen shows every node with its state (locked, available, in progress, done), cost, missing requirements and remaining time.
 
@@ -219,7 +220,7 @@ The default tables follow the level. What a camp gives is a share of what its fo
 
 XP comes from winning fights. Player level gates HQ upgrades and sets the level of respawning bandits.
 
-The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 70,000 XP, and a bot playing that way holds HQ 8 after eight or nine days, HQ 10 after twenty to twenty-three, and has everything at its highest level after twenty-six to twenty-eight (ADR-056).
+The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 70,000 XP, and a bot playing that way holds HQ 8 after eight or nine days, HQ 10 after twenty-one to twenty-three, and has everything at its highest level after twenty-nine or thirty (ADR-057).
 
 ## 8. Special forces
 

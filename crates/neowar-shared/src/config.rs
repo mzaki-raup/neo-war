@@ -90,7 +90,7 @@ pub struct GameConfig {
 
 /// The number of the default balance in this build. Raise it when the
 /// defaults change and every server should take them.
-pub const BALANCE: u32 = 6;
+pub const BALANCE: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -621,6 +621,11 @@ pub struct TechNode {
     pub cost: Cost,
     /// Tech crates for one level: this many times the level researched.
     pub tech_crates: u64,
+    /// Gems and pearls for one level: this many times the level researched.
+    #[serde(default)]
+    pub gems: u64,
+    #[serde(default)]
+    pub pearls: u64,
     /// Seconds for the first level.
     pub seconds: u32,
 }
@@ -677,6 +682,14 @@ impl TechConfig {
 
     pub fn tech_crates(&self, node: &TechNode, level: u8) -> u64 {
         node.tech_crates * u64::from(level)
+    }
+
+    pub fn gems(&self, node: &TechNode, level: u8) -> u64 {
+        node.gems * u64::from(level)
+    }
+
+    pub fn pearls(&self, node: &TechNode, level: u8) -> u64 {
+        node.pearls * u64::from(level)
     }
 
     pub fn seconds(&self, node: &TechNode, level: u8) -> i64 {
@@ -789,6 +802,8 @@ impl Default for TechConfig {
                         oil,
                     },
                     tech_crates: 0,
+                    gems: 0,
+                    pearls: 0,
                     seconds,
                 },
             )
@@ -823,9 +838,41 @@ impl Default for TechConfig {
                         oil: 0,
                     },
                     tech_crates: 1,
+                    gems: 0,
+                    pearls: 0,
                     seconds: 60,
                 });
             }
+        }
+        // Special weapons: what gems and pearls are for once the heroes are
+        // hired. A little more attack for each branch, on top of Weapons.
+        // Few levels, as only one research runs at a time.
+        for (branch, key, title) in [
+            (Branch::Army, "army", "Army"),
+            (Branch::Navy, "navy", "Navy"),
+            (Branch::Air, "air", "Air Force"),
+        ] {
+            nodes.push(TechNode {
+                id: format!("{key}_special_weapons"),
+                name: format!("{title} Special Weapons"),
+                requires: names(&["special_forces", key]),
+                hq_level: 1,
+                effect: TechEffect::Upgrade {
+                    branch,
+                    stat: Stat::Attack,
+                    per_level: 0.04,
+                    max_level: 5,
+                },
+                cost: Cost {
+                    gold: 2_000,
+                    food: 1_000,
+                    oil: 1_000,
+                },
+                tech_crates: 0,
+                gems: 20,
+                pearls: 20,
+                seconds: 300,
+            });
         }
         Self {
             // An upgrade level always adds the same share, so its price
@@ -2151,6 +2198,17 @@ mod tests {
     }
 
     #[test]
+    fn research_stored_before_it_could_cost_gems_still_loads() {
+        let config = GameConfig::default();
+        let mut stored = serde_json::to_value(&config.tech.nodes[0]).unwrap();
+        for field in ["gems", "pearls"] {
+            stored.as_object_mut().unwrap().remove(field).unwrap();
+        }
+        let node: TechNode = serde_json::from_value(stored).unwrap();
+        assert_eq!(node, config.tech.nodes[0]);
+    }
+
+    #[test]
     fn a_config_stored_before_the_mint_existed_still_loads() {
         let mut json = serde_json::to_value(GameConfig::default()).unwrap();
         let buildings = json["buildings"].as_object_mut().unwrap();
@@ -2201,7 +2259,7 @@ mod tests {
             let free = matches!(kind, BuildingKind::Hq | BuildingKind::Mint);
             assert_eq!(unlocked_by, usize::from(!free), "{kind:?}");
         }
-        assert_eq!(config.tech.nodes.len(), 21);
+        assert_eq!(config.tech.nodes.len(), 24);
         let weapons = config.tech.node("navy_attack").unwrap();
         assert_eq!(weapons.name, "Navy Weapons");
         assert_eq!(config.tech.cost(weapons, 3).gold, 512);

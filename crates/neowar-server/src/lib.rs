@@ -52,6 +52,10 @@ pub struct AppState {
     /// When the map's resource nodes were last filled up, in seconds since
     /// 1970. Kept in memory: a restart counts the interval from its start.
     pub nodes_refreshed_at: Arc<AtomicI64>,
+    /// When the pirate camps near the islands were last made up, in seconds
+    /// since 1970. Kept in memory, and 0 at the start: the first pass of a
+    /// new server makes them up at once.
+    pub pirates_refreshed_at: Arc<AtomicI64>,
     /// The guest sandbox this server also runs, if it was opened: see
     /// [`AppState::open_sandbox`].
     pub sandbox: Option<Arc<AppState>>,
@@ -80,6 +84,7 @@ impl AppState {
             hub: Arc::default(),
             metrics: Arc::new(metrics),
             nodes_refreshed_at: Arc::new(AtomicI64::new(started)),
+            pirates_refreshed_at: Arc::default(),
             sandbox: None,
             is_sandbox: false,
             guest_starts: Arc::default(),
@@ -119,6 +124,7 @@ impl AppState {
             hub: Arc::default(),
             metrics: Arc::new(metrics),
             nodes_refreshed_at: Arc::new(AtomicI64::new(now.timestamp())),
+            pirates_refreshed_at: Arc::default(),
             sandbox: None,
             is_sandbox: true,
             guest_starts: Arc::default(),

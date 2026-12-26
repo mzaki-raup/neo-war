@@ -246,9 +246,10 @@ async fn the_populator_restocks_to_the_configured_counts_and_no_further() {
     for node in &mut config.world.nodes {
         node.count = 6;
     }
-    // Only the counts here: the fields an island must have in sight are
-    // the next test's.
+    // Only the counts here: the fields and the pirate camps an island must
+    // have in sight have their own tests.
     config.world.fields_near_island = 0;
+    config.world.pirates_near_island = 0;
     let request = SaveConfigRequest {
         base_version: 1,
         config,
@@ -401,8 +402,10 @@ async fn every_island_has_fields_of_each_kind_in_sight() {
     let app = TestApp::spawn().await;
     let admin = app.admin().await;
     let mut config = admin.get_config().await.unwrap().config;
-    // An empty map, so that nothing is in sight by chance.
+    // An empty map, so that nothing is in sight by chance, and no pirate
+    // camps: those are the next test's.
     config.world.pirate_camps = 0;
+    config.world.pirates_near_island = 0;
     for node in &mut config.world.nodes {
         node.count = 0;
     }
@@ -433,6 +436,78 @@ async fn every_island_has_fields_of_each_kind_in_sight() {
     }
     // They are there now: the next pass adds nothing.
     assert_eq!(populate(&app.state).await.unwrap(), 0);
+}
+
+/// A beaten pirate camp is replaced anywhere on the map, so a player's own
+/// corner of it empties. Once an hour the populator gives every island a
+/// camp in sight that its owner can take on: three of them in this test.
+#[tokio::test]
+async fn every_island_has_pirate_camps_in_sight_again_within_the_hour() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let mut config = admin.get_config().await.unwrap().config;
+    // An empty map, so that nothing is in sight by chance.
+    config.world.pirate_camps = 0;
+    config.world.pirates_near_island = 3;
+    config.world.fields_near_island = 0;
+    for node in &mut config.world.nodes {
+        node.count = 0;
+    }
+    let request = SaveConfigRequest {
+        base_version: 1,
+        config: config.clone(),
+    };
+    admin.save_config(&request).await.unwrap();
+    let (id, alice) = player(&app, &admin, "alice", 0).await;
+    let levels = || async {
+        let view = alice.world_view().await.unwrap();
+        let level = |object: &neowar_shared::world::WorldObject| match object.kind {
+            ObjectKind::Pirates { level } => Some(level),
+            _ => None,
+        };
+        let mut levels: Vec<u8> = view.objects.iter().filter_map(level).collect();
+        levels.sort_unstable();
+        levels
+    };
+
+    // A new server makes them up at its first pass; a new player's are of
+    // level 1.
+    assert_eq!(populate(&app.state).await.unwrap(), 3);
+    assert_eq!(levels().await, [1, 1, 1]);
+    assert_eq!(populate(&app.state).await.unwrap(), 0);
+
+    // One is beaten: nothing comes back before the hour is up.
+    let beaten = "DELETE FROM world_objects WHERE id IN
+                  (SELECT id FROM world_objects WHERE kind = 'pirates' LIMIT 1)";
+    sqlx::query(beaten).execute(&app.db).await.unwrap();
+    app.clock.advance(Duration::minutes(59));
+    assert_eq!(populate(&app.state).await.unwrap(), 0);
+    app.clock.advance(Duration::minutes(1));
+    assert_eq!(populate(&app.state).await.unwrap(), 1);
+    assert_eq!(levels().await, [1, 1, 1]);
+
+    // A stronger player's camps go up to a higher level, and the weak ones
+    // still count: they are that player's to clear.
+    let top = neowar_shared::world::pirates_for(&config.world, config.progression.level(9_000));
+    assert!(top > 3, "{top}");
+    sqlx::query("UPDATE players SET state = jsonb_set(state, '{xp}', '9000') WHERE user_id = $1")
+        .bind(id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.clock.advance(Duration::minutes(60));
+    assert_eq!(populate(&app.state).await.unwrap(), 0);
+    sqlx::query("DELETE FROM world_objects WHERE kind = 'pirates'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.clock.advance(Duration::minutes(60));
+    assert_eq!(populate(&app.state).await.unwrap(), 3);
+    let strong = levels().await;
+    assert!(
+        strong.iter().all(|level| (1..=top).contains(level)),
+        "{strong:?}"
+    );
 }
 
 /// A server that starts fills every field and brings every beaten bandit

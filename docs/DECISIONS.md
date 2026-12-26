@@ -1072,3 +1072,40 @@ twenty-eight at 13 and 14. With fourteen pirate levels instead of ten,
 fewer of the camps placed on the map are of the lowest levels. Pirates in
 sight still run out; that is where they are placed, not how strong they
 are, and is left as it was.
+
+## ADR-055 · A pirate camp near every island
+
+**Status:** Implemented M8 · interim · the owner's choice on 2026-12-26
+
+**Context.** A beaten pirate camp is replaced on any free cell of the map,
+so the camps a player can see are used up and what happens after that is
+luck: the month bot beat between 64 and 135 camps in a month, and reached
+everything between day 26 and day 30. Fields had the same fault and are
+kept near each island (ADR-047). The owner chose the same for pirates.
+
+**Decision.** Every `world.pirate_refresh_minutes` (60) the populator sees
+that each island has `world.pirates_near_island` (1) camps within the
+starting sight of 8 cells, and adds what is missing. It is timed, where
+fields are not, because a camp back within the minute would be a fight
+without end. A camp added this way is of a level up to
+`1 + owner's level / 2`, drawn as on the rest of the map with low levels
+the common ones; a camp stronger than that does not count as there, or
+camps too strong to fight would hold the places for good. The owner's
+level is read from the stored XP, inside the populator's transaction. Both
+numbers default in for a stored config, so `BALANCE` stays 5. The total on
+the map can now stand above `world.pirate_camps`, by at most one camp an
+island.
+
+**Rejected.** Three camps of the owner's best level, as first built: the
+bot then won thirteen pirate fights a day, each paying the most XP and
+loot it could, and held level 20 and HQ 10 on day 12. Two or three camps
+of spread levels: HQ 10 on day 15 or 16.
+
+**Consequences.** Six runs of the month bot with one camp: HQ 10 on day
+15, 16, 17, 17, 17 and 19; everything on day 25, 25, 26, 26 and 27 (one
+run stopped when the test machine ran out of sockets); 131 to 187 camps
+beaten by day 24. Every player now plays at what was the lucky end:
+HQ 10 comes about three days sooner than the 19 to 21 of ADR-054, and the
+month holds. A new island waits up to an hour for its camp; chance gives
+about three in sight meanwhile. A player who signs in every hour gets a
+camp each time, twenty-four a day at most.

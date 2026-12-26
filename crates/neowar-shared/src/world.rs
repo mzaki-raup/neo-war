@@ -402,6 +402,69 @@ pub fn fields_near_islands(
     placed
 }
 
+/// The strongest pirate camp placed beside the island of a player of
+/// `player_level`: one that player's best force can be expected to beat.
+pub fn pirates_for(world: &WorldConfig, player_level: u32) -> u8 {
+    (1 + player_level / 2).min(world.pirates.len() as u32) as u8
+}
+
+/// What to add so that every island has `world.pirates_near_island` pirate
+/// camps its owner can take on within its starting sight. Camps are
+/// replaced anywhere on the map when beaten, so without this a player's own
+/// corner of it empties. An island comes with the strongest camp to place
+/// beside it ([`pirates_for`]); a new camp is of any level up to that, low
+/// ones the common ones as everywhere, and only camps no stronger than that
+/// count as there already, or camps too strong to fight would take the
+/// places for good. `pirates`
+/// says where camps are now and of what level; `taken` holds every cell
+/// with anything on it.
+pub fn pirates_near_islands(
+    world: &WorldConfig,
+    islands: &[(Cell, u8)],
+    pirates: &[(Cell, u8)],
+    taken: &HashSet<Cell>,
+    seed: u64,
+) -> Vec<(Cell, Spawn)> {
+    let mut rng = Rng::new(seed);
+    let radius = i64::from(world.vision_radius);
+    let reach = f64::from(world.vision_radius);
+    let size = i64::from(world.size);
+    let mut placed: Vec<(Cell, Spawn)> = Vec::new();
+    for &(island, top) in islands {
+        let near = |cell: Cell| distance(island.point(), cell.point()) <= reach;
+        let have = pirates
+            .iter()
+            .filter(|(cell, level)| near(*cell) && *level <= top);
+        let have = have.count();
+        let fits = |(cell, spawn): &&(Cell, Spawn)| {
+            near(*cell) && matches!(spawn, Spawn::Pirates { level } if *level <= top)
+        };
+        let added = placed.iter().filter(fits).count();
+        for _ in (have + added) as u32..world.pirates_near_island {
+            for _ in 0..64 {
+                let step = |rng: &mut Rng| rng.range(0, 2 * radius as u64) as i64 - radius;
+                let (x, y) = (
+                    i64::from(island.x) + step(&mut rng),
+                    i64::from(island.y) + step(&mut rng),
+                );
+                let cell = Cell {
+                    x: x as i32,
+                    y: y as i32,
+                };
+                let free = !taken.contains(&cell) && placed.iter().all(|(at, _)| *at != cell);
+                if (0..size).contains(&x) && (0..size).contains(&y) && near(cell) && free {
+                    // Low levels are the common ones, as everywhere.
+                    let roll = rng.unit();
+                    let level = 1 + (roll * roll * f64::from(top)) as u8;
+                    placed.push((cell, Spawn::Pirates { level }));
+                    break;
+                }
+            }
+        }
+    }
+    placed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,6 +570,73 @@ mod tests {
         // Every cell left is too close to an island.
         assert!(islands.len() >= 9);
         assert_eq!(place_island(&world, &islands, &taken, 99), None);
+    }
+
+    #[test]
+    fn every_island_gets_its_pirate_camps_in_sight() {
+        let mut world = WorldConfig {
+            pirates_near_island: 3,
+            ..WorldConfig::default()
+        };
+        // A new player's island in a corner. A stronger player's in the
+        // middle, with a camp it can take beside it, one too strong for it,
+        // and one out of sight.
+        let (corner, middle) = (Cell { x: 0, y: 0 }, Cell { x: 100, y: 100 });
+        let islands = [(corner, 1), (middle, 6)];
+        let pirates = [
+            (Cell { x: 103, y: 100 }, 5),
+            (Cell { x: 100, y: 104 }, 9),
+            (Cell { x: 120, y: 100 }, 2),
+        ];
+        let mut taken: HashSet<Cell> = [corner, middle].into_iter().collect();
+        taken.extend(pirates.iter().map(|(cell, _)| *cell));
+        let added = pirates_near_islands(&world, &islands, &pirates, &taken, 7);
+        let again = pirates_near_islands(&world, &islands, &pirates, &taken, 7);
+        assert_eq!(added, again);
+        let near = |island: Cell, cell: Cell| distance(island.point(), cell.point()) <= 8.0;
+        for (island, wanted, levels) in [(corner, 3, 1..=1), (middle, 2, 1..=6)] {
+            let here = added.iter().filter(|(cell, _)| near(island, *cell));
+            assert_eq!(here.clone().count(), wanted, "near {island:?}");
+            for (_, spawn) in here {
+                assert!(matches!(spawn, Spawn::Pirates { level } if levels.contains(level)));
+            }
+        }
+        for (cell, _) in &added {
+            assert!(!taken.contains(cell) && cell.x >= 0 && cell.y >= 0);
+        }
+        // With them on the map nothing more is asked for.
+        let mut pirates = pirates.to_vec();
+        for (cell, spawn) in added {
+            let Spawn::Pirates { level } = spawn else {
+                unreachable!()
+            };
+            pirates.push((cell, level));
+            taken.insert(cell);
+        }
+        let more = pirates_near_islands(&world, &islands, &pirates, &taken, 8);
+        assert_eq!(more, []);
+        // And nothing at all when it is left to chance.
+        let mut chance = world.clone();
+        chance.pirates_near_island = 0;
+        assert_eq!(pirates_near_islands(&chance, &islands, &[], &taken, 9), []);
+
+        // Beside a strong player's island the camps are of many levels,
+        // none above what that player can take on.
+        world.pirates_near_island = 10;
+        let strong = pirates_near_islands(&world, &[(middle, 9)], &[], &taken, 9);
+        let levels: HashSet<u8> = strong
+            .iter()
+            .map(|(_, spawn)| match spawn {
+                Spawn::Pirates { level } => *level,
+                Spawn::Node { .. } => unreachable!(),
+            })
+            .collect();
+        assert_eq!(strong.len(), 10);
+        assert!(levels.len() > 2 && levels.iter().all(|level| (1..=9).contains(level)));
+
+        // The strongest camp beside an island follows its owner's level.
+        let tops = [1, 2, 9, 20, 40].map(|level| pirates_for(&world, level));
+        assert_eq!(tops, [1, 2, 5, 11, 14]);
     }
 
     #[test]

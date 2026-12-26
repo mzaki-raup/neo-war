@@ -1003,6 +1003,43 @@ pub async fn populate(state: &AppState) -> ApiResult<usize> {
         &taken,
         random_seed(),
     ));
+    // And, when their time has come, the pirate camps each island must
+    // have in sight.
+    let now = state.clock.now().timestamp();
+    let every = i64::from(world.pirate_refresh_minutes) * 60;
+    let due = every > 0 && now - state.pirates_refreshed_at.load(Ordering::Relaxed) >= every;
+    if due {
+        // The camps beside an island are ones its owner can take on.
+        let owners: Vec<(i32, i32, i64)> = sqlx::query_as(
+            "SELECT world_x, world_y, COALESCE((state->>'xp')::bigint, 0) FROM players
+             WHERE world_x IS NOT NULL AND world_y IS NOT NULL",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let owners: Vec<(Cell, u8)> = owners
+            .into_iter()
+            .map(|(x, y, xp)| {
+                let level = live.config.progression.level(xp.max(0) as u64);
+                (Cell { x, y }, world::pirates_for(world, level))
+            })
+            .collect();
+        let old: Vec<(i32, i32, i16)> =
+            sqlx::query_as("SELECT x, y, level FROM world_objects WHERE kind = 'pirates'")
+                .fetch_all(&mut *tx)
+                .await?;
+        let mut camps: Vec<(Cell, u8)> = old
+            .into_iter()
+            .map(|(x, y, level)| (Cell { x, y }, level.clamp(0, 255) as u8))
+            .collect();
+        for (cell, spawn) in &spawns {
+            if let Spawn::Pirates { level } = spawn {
+                camps.push((*cell, *level));
+            }
+        }
+        taken.extend(spawns.iter().map(|(cell, _)| *cell));
+        let near = world::pirates_near_islands(world, &owners, &camps, &taken, random_seed());
+        spawns.extend(near);
+    }
     let (mut kinds, mut xs, mut ys) = (Vec::new(), Vec::new(), Vec::new());
     let (mut levels, mut node_kinds, mut amounts) = (Vec::new(), Vec::new(), Vec::new());
     for (cell, spawn) in &spawns {
@@ -1031,6 +1068,9 @@ pub async fn populate(state: &AppState) -> ApiResult<usize> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if due {
+        state.pirates_refreshed_at.store(now, Ordering::Relaxed);
+    }
     Ok(spawns.len())
 }
 

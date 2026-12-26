@@ -144,6 +144,10 @@ then the fix.
   run changes nothing.
 - **Python writes CRLF on Windows** unless the file is opened with
   `newline='\n'`.
+- **`git stash pop` writes the files back with CRLF** (`core.autocrlf`),
+  while the working tree is otherwise LF: a patch script then finds none of
+  its snippets. Strip them again (`sed -i 's/\r$//'`), and count endings
+  with Python on the bytes: `grep -c $'\r'` in Git Bash counts every line.
 
 ## Testing
 

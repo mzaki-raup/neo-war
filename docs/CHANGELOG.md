@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Added: once an hour every island gets a pirate camp in sight that its owner can take on, where none is left, so pirates no longer run out near home (CR-0032)
 ## 0.1.8 — 2026-12-26
 
 - Added: bandit camps of level 11 to 20 and pirate camps of level 11 to 14, a match for a player of their level; their loot rises by a fifth a level; level 20 now needs 58,000 XP (CR-0031)

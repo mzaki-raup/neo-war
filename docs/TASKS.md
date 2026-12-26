@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0031
 Bugs : BUG-0017
-Change Request : CR-0032
+Change Request : CR-0033
 ```
 
 ---
@@ -579,6 +579,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0032 · A pirate camp near every island
+- **State:** Completed · **Spec:** docs/DESIGN.md §10 · **Milestone:** M8 · **Decision:** ADR-055
+- [x] Config: `world.pirates_near_island` (1, at most 10) and `world.pirate_refresh_minutes` (60, at most 10,080; 0 never), both with a default for a stored config and both validated
+- [x] Rules: `world::pirates_near_islands` and `world::pirates_for` in `neowar-shared`, pure, with the seed as an argument; a shared test for what is added, what counts as there, the levels and the off switch
+- [x] Server: the populator makes the camps up when the interval has passed, reading each owner's level inside its transaction; a server test across two hours with a beaten camp and a stronger owner
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 233 tests, 2026-12-26
+- [x] App: a throwaway server with one new player, whose only camp in sight was of level 4: after the server's next start a camp of level 1 stood in sight as well, in the database and in what the player is sent. No screen changed, and none was opened
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** The owner on 2026-12-26 chose "Pirates that do not run out". One camp, the hour and the level rule are mine and interim (ADR-055). **My first build was wrong and measured as such:** three camps of the owner's best level put level 20 and HQ 10 on day 12. The month bot as released, six runs: everything on day 26, 27, 29, 29, 30 (one stopped early), 64 to 135 camps beaten. With one camp of spread levels, six runs: HQ 10 on day 15, 16, 17, 17, 17, 19; everything on day 25, 25, 26, 26, 27; 131 to 187 camps beaten by day 24. Two runs of the bot stopped on Windows error 10048, the test machine out of sockets (GOTCHAS, Testing), not on a rule. Two tests that count what the populator adds now switch the new number off, as they already did for fields. **Left open:** HQ 10 comes about three days sooner than CR-0031 measured; a new island waits up to an hour for its camp.
 
 ### CR-0031 · Bandit and pirate camps above level 10
 - **State:** Completed · **Spec:** docs/DESIGN.md §7 · **Milestone:** M8 · **Decision:** ADR-054

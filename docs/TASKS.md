@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0031
 Bugs : BUG-0017
-Change Request : CR-0031
+Change Request : CR-0032
 ```
 
 ---
@@ -579,6 +579,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0031 · Bandit and pirate camps above level 10
+- **State:** Completed · **Spec:** docs/DESIGN.md §7 · **Milestone:** M8 · **Decision:** ADR-054
+- [x] Config: default bandit levels 11 to 20 (units of level 5 to 12, six to fourteen of them) and pirate levels 11 to 14; loot above level 10 rises by a fifth a level instead of following the force's cost; the top of the XP table raised to 58,000 for level 20; `BALANCE` 5
+- [x] Rules: none — a camp already comes back at a level by the player's, up to as many levels as the config holds
+- [x] Test: the month bot before and after, in Notes; every exit bot still passes; three shared tests that held ten levels as the default expect the new table (a camp slot of level 21 is refused, camps come back at 18 to 20 for a player at the top, pirates are placed at levels 1 to 14)
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 231 tests, 2026-12-26
+- [x] App: none — numbers only
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-26 chose "Stronger camps late on". The forces, the fifth a level and the XP figure are mine and interim (ADR-054). The month bot, three runs each: before, 18 safe wins a day throughout; after, about 13 a day from day 4 to day 16 and 18 again at the very top. With the XP table of CR-0030, level 20 came on day 16 to 20 and everything on day 26 to 27; with the top raised to 58,000, HQ 10 on day 19, 20, 21 and everything on day 26, 27, 27. **Not done:** a fight against a camp above level 10 by hand. **Left open:** pirates in sight still run out; at the very top every island camp is safe again.
 
 ### CR-0030 · Balance for a month of steady play, and what gems and pearls are for
 - **State:** Completed · **Spec:** docs/DESIGN.md §7, §9 · **Milestone:** M8 · **Decision:** ADR-053

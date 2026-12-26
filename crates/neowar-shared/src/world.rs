@@ -579,7 +579,7 @@ mod tests {
         for (cell, spawn) in &first {
             assert!(taken.insert(*cell), "two objects on one cell");
             match *spawn {
-                Spawn::Pirates { level } => assert!((1..=10).contains(&level)),
+                Spawn::Pirates { level } => assert!((1..=14).contains(&level)),
                 Spawn::Node { kind, amount } => {
                     let spec = world.node(kind).unwrap();
                     assert!((spec.amount.min..=spec.amount.max).contains(&amount));

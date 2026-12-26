@@ -90,7 +90,7 @@ pub struct GameConfig {
 
 /// The number of the default balance in this build. Raise it when the
 /// defaults change and every server should take them.
-pub const BALANCE: u32 = 4;
+pub const BALANCE: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -1203,6 +1203,14 @@ impl Default for WorldConfig {
                     // the rare drops of a camp three levels higher.
                     camp_level(force, 40 * u64::from(level), level + 3, 1.5)
                 })
+                .chain((11..=14u8).map(|level| {
+                    let force = vec![
+                        stack(Branch::Navy, level, 2 + u32::from(level)),
+                        stack(Branch::Army, level, 1 + u32::from(level)),
+                    ];
+                    let richness = 1.5 * late_richness(&force, 1_177_600, level);
+                    camp_level(force, 40 * u64::from(level), level + 3, richness)
+                }))
                 .collect(),
             pirate_wounded_share: 0.7,
             nodes: vec![
@@ -1292,6 +1300,23 @@ fn camp_level(force: Vec<Stack>, xp: u64, tier: u8, richness: f64) -> BanditLeve
             pearls: always(few(5)),
         },
     }
+}
+
+/// What a camp above level 10 is worth for its loot, as a share of what
+/// its force costs to train. Forces there double from level to level, and
+/// loot that did the same would pay for the whole game in a few fights:
+/// it grows by a fifth a level instead, from `tenth`, what the camp of
+/// level 10 is worth.
+fn late_richness(force: &[Stack], tenth: u64, level: u8) -> f64 {
+    let training = default_training();
+    let worth: u64 = force
+        .iter()
+        .map(|stack| {
+            let cost = training.cost(stack.branch, stack.level);
+            (cost.gold + cost.food + cost.oil) * u64::from(stack.count)
+        })
+        .sum();
+    tenth as f64 * 1.2f64.powi(i32::from(level) - 10) / worth as f64
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -1454,6 +1479,17 @@ impl Default for GameConfig {
                     (8, 4, 3),
                     (9, 4, 4),
                     (10, 4, 6),
+                    // From here a camp is a match for a player of its level.
+                    (11, 5, 6),
+                    (12, 6, 6),
+                    (13, 7, 6),
+                    (14, 8, 6),
+                    (15, 9, 7),
+                    (16, 10, 8),
+                    (17, 11, 9),
+                    (18, 11, 12),
+                    (19, 12, 11),
+                    (20, 12, 14),
                 ]
                 .into_iter()
                 .map(|(level, unit_level, count): (u8, u8, u32)| {
@@ -1463,7 +1499,11 @@ impl Default for GameConfig {
                         special: false,
                         count,
                     }];
-                    camp_level(force, 10 * u64::from(level), level, 1.0)
+                    let richness = match level {
+                        ..=10 => 1.0,
+                        _ => late_richness(&force, 4_800, level),
+                    };
+                    camp_level(force, 10 * u64::from(level), level, richness)
                 })
                 .collect(),
             },
@@ -1472,7 +1512,7 @@ impl Default for GameConfig {
                 // so the HQ's ten levels spread over about a month of play.
                 level_xp: vec![
                     30, 80, 160, 300, 500, 800, 1_300, 2_000, 3_000, 4_500, 6_500, 9_000, 12_500,
-                    17_000, 22_000, 27_500, 34_000, 41_500, 50_000,
+                    17_000, 22_000, 28_500, 36_500, 46_500, 58_000,
                 ],
             },
             buildings: BuildingsConfig::default(),
@@ -2171,7 +2211,7 @@ mod tests {
             ("camp on a soldier", |c| {
                 (c.bandits.camps[0].x, c.bandits.camps[0].y) = (5, 5)
             }),
-            ("camp level", |c| c.bandits.camps[5].level = 11),
+            ("camp level", |c| c.bandits.camps[5].level = 21),
             ("loot range", |c| c.bandits.levels[0].loot.gold.min = 1_000),
             ("tool range", |c| {
                 c.bandits.levels[0].loot.build_tools.min = 9

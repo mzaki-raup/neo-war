@@ -203,6 +203,7 @@ Healing costs a fraction of the unit's training cost and takes time. A wounded u
 - The player picks units for a force and attacks. The fight is instant; there is no march.
 - A defeated camp stays on its tile, faded, with a countdown, and **respawns after 30 minutes** at a level based on the player's level.
 - Victory gives player XP and one roll on the loot table for that camp level.
+- By default there are **20 camp levels**. The six camps come back at two below to three above the player's level, so the highest is met at player level 17. Up to level 10 a camp is a handful of low units, there to be beaten; from level 11 its force is a match for a player of that level, and ends at fourteen units of level 12 (ADR-054).
 
 ### Loot
 
@@ -212,13 +213,13 @@ A loot table per enemy level defines:
 - a range of build tools and of tech crates (always granted), and a chance of one more of each;
 - a chance for gems and for pearls, with a random amount.
 
-The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 10–15% in oil, so a camp twice as strong pays twice as much. Every victory gives some of everything; rarity is in the amount (ADR-050). A camp of level L gives 1 to 1 + L/2 build tools, 1 to 1 + L/3 tech crates, 1 to 1 + L/4 gems and 1 to 1 + L/5 pearls (divisions rounded down): one of each at level 1, up to 6, 4, 3 and 3 at level 10. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher.
+The default tables follow the level. What a camp gives is a share of what its force would cost to train: 20–30% of it in gold, 20–30% in food and 10–15% in oil, so a camp twice as strong pays twice as much. Every victory gives some of everything; rarity is in the amount (ADR-050). A camp of level L gives 1 to 1 + L/2 build tools, 1 to 1 + L/3 tech crates, 1 to 1 + L/4 gems and 1 to 1 + L/5 pearls (divisions rounded down): one of each at level 1, up to 6, 4, 3 and 3 at level 10. Pirates on the world map, a march away, pay half as much again and drop like a camp three levels higher. Above level 10 (bandits to 20, pirates to 14) forces double from level to level but what they pay in gold, food and oil rises by a fifth a level: loot that doubled would pay for the whole game in a few fights.
 
 ### Player level
 
 XP comes from winning fights. Player level gates HQ upgrades and sets the level of respawning bandits.
 
-The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 50,000 XP, and a bot playing that way holds HQ 5 after two or three days, HQ 8 after six to ten, HQ 10 after eighteen to twenty-four, and has everything at its highest level after twenty-six to thirty-six.
+The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 58,000 XP, and a bot playing that way holds HQ 5 after two days, HQ 8 after eight or nine, HQ 10 after nineteen to twenty-one, and has everything at its highest level after twenty-six or twenty-seven (ADR-054).
 
 ## 8. Special forces
 

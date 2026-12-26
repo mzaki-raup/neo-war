@@ -1773,7 +1773,7 @@ mod tests {
         assert_eq!(levels_after_respawn(&mut state), [2, 3, 4, 5, 6, 7]);
         // The top of the table is the limit.
         state.xp = u64::MAX;
-        assert_eq!(levels_after_respawn(&mut state), [10; 6]);
+        assert_eq!(levels_after_respawn(&mut state), [18, 19, 20, 20, 20, 20]);
     }
 
     // --- Healing and the reserve ---------------------------------------------

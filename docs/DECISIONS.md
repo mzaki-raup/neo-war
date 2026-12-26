@@ -1041,3 +1041,34 @@ pirates in sight run out, so the late game has little to fight; gems and
 pearls still pile up (about 1,200 each at the end, against some 400 for a
 whole force converted at level 14 and 100 for the heroes); a server
 taking the new balance drops a config an admin edited (ADR-043).
+
+## ADR-054 · Camps above level 10
+
+**Status:** Implemented M8 · interim · the owner's choice on 2026-12-26
+
+**Context.** The month bot (ADR-053) won every island camp at every
+sitting from the first days: the strongest camp was six units of level 4,
+met at player level 7, while the player goes on to units of level 14.
+Pirates stopped at level 10. The owner chose stronger camps for the late
+game.
+
+**Decision.** Bandit camps get levels 11 to 20 and pirate camps 11 to 14,
+in the default config only; the rules already place camps by the player's
+level up to however many levels the config holds. Levels 1 to 10 are as
+they were, so the first days are unchanged. From 11 a bandit force is one
+unit level stronger for nearly every camp level, up to fourteen units of
+level 12; pirates keep their pattern. Loot above level 10 does not follow
+the force's training cost, which doubles a level: it rises by a fifth a
+level from what level 10 pays. XP stays ten a camp level (forty for
+pirates), so the late camps pay more of it, and the top of the XP table
+is raised again to hold the month: level 20 at 58,000. `BALANCE` is 5.
+
+**Consequences.** Three runs of the month bot: in the middle of the game
+it wins about thirteen camps a day without a loss instead of all
+eighteen; HQ 10 on day 19, 20 and 21; everything on day 26, 27 and 27, a
+narrower spread than before. At the very top all six camps are safe
+again: the last camp is fourteen units of level 12 against a force of
+twenty-eight at 13 and 14. With fourteen pirate levels instead of ten,
+fewer of the camps placed on the map are of the lowest levels. Pirates in
+sight still run out; that is where they are placed, not how strong they
+are, and is left as it was.

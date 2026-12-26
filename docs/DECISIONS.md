@@ -1109,3 +1109,21 @@ HQ 10 comes about three days sooner than the 19 to 21 of ADR-054, and the
 month holds. A new island waits up to an hour for its camp; chance gives
 about three in sight meanwhile. A player who signs in every hour gets a
 camp each time, twenty-four a day at most.
+
+## ADR-056 · The XP table after pirates near home
+
+**Status:** Implemented M8 · interim · the owner's choice on 2026-12-26
+
+**Context.** With a pirate camp always in sight (ADR-055) the month bot
+held HQ 10 on day 15 to 19, about three days sooner than the 19 to 21 the
+table was set for (ADR-054). The owner chose to slow the climb.
+
+**Decision.** The last five levels of the default XP table are raised:
+levels 16 to 20 need 23,000, 31,000, 41,000, 54,000 and 70,000 XP (they
+were 22,000 to 58,000). Levels 1 to 15 are as they were. `BALANCE` is 6,
+so every server takes the new defaults at its next start.
+
+**Consequences.** Four runs of the month bot: HQ 8 on day 8, 8, 8 and 9;
+HQ 10 on day 20, 20, 21 and 23; everything on day 26, 26, 27 and 28. A
+player between 22,000 and 70,000 XP can find their level one or two lower
+than it was; nothing they have built is taken away.

@@ -90,7 +90,7 @@ pub struct GameConfig {
 
 /// The number of the default balance in this build. Raise it when the
 /// defaults change and every server should take them.
-pub const BALANCE: u32 = 5;
+pub const BALANCE: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GridConfig {
@@ -1531,7 +1531,7 @@ impl Default for GameConfig {
                 // so the HQ's ten levels spread over about a month of play.
                 level_xp: vec![
                     30, 80, 160, 300, 500, 800, 1_300, 2_000, 3_000, 4_500, 6_500, 9_000, 12_500,
-                    17_000, 22_000, 28_500, 36_500, 46_500, 58_000,
+                    17_000, 23_000, 31_000, 41_000, 54_000, 70_000,
                 ],
             },
             buildings: BuildingsConfig::default(),

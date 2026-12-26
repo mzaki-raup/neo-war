@@ -103,7 +103,7 @@ Refs: FEAT-0004
 Version : v0.0.4
 Features : FEAT-0031
 Bugs : BUG-0017
-Change Request : CR-0033
+Change Request : CR-0034
 ```
 
 ---
@@ -579,6 +579,15 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0033 · The XP table after pirates near home
+- **State:** Completed · **Spec:** docs/DESIGN.md §7 · **Milestone:** M8 · **Decision:** ADR-056
+- [x] Config: default XP for levels 16 to 20 raised to 23,000, 31,000, 41,000, 54,000 and 70,000; `BALANCE` 6
+- [x] Test: the month bot, in Notes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 233 tests, 2026-12-26
+- [x] App: none — numbers only
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-26 chose "Slow the climb" after CR-0032 brought HQ 10 to day 15 to 19. The figures are mine and interim (ADR-056). The month bot, four runs: HQ 10 on day 20, 20, 21, 23; everything on day 26, 26, 27, 28. A player's level between 22,000 and 70,000 XP can fall by one or two.
 
 ### CR-0032 · A pirate camp near every island
 - **State:** Completed · **Spec:** docs/DESIGN.md §10 · **Milestone:** M8 · **Decision:** ADR-055

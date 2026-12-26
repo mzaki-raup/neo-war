@@ -219,7 +219,7 @@ The default tables follow the level. What a camp gives is a share of what its fo
 
 XP comes from winning fights. Player level gates HQ upgrades and sets the level of respawning bandits.
 
-The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 58,000 XP, and a bot playing that way holds HQ 5 after two days, HQ 8 after eight or nine, HQ 10 after nineteen to twenty-one, and has everything at its highest level after twenty-six or twenty-seven (ADR-054).
+The default table is paced for a month of steady play, an hour a day in three sittings (ADR-053): the first levels come within a sitting, level 20 needs 70,000 XP, and a bot playing that way holds HQ 8 after eight or nine days, HQ 10 after twenty to twenty-three, and has everything at its highest level after twenty-six to twenty-eight (ADR-056).
 
 ## 8. Special forces
 

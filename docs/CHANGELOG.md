@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Changed: the player levels 16 to 20 need more XP, level 20 now 70,000 instead of 58,000, so HQ 10 again comes after about three weeks (CR-0033)
 - Added: once an hour every island gets a pirate camp in sight that its owner can take on, where none is left, so pirates no longer run out near home (CR-0032)
 ## 0.1.8 — 2026-12-26
 

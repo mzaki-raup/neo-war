@@ -12,6 +12,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use chrono::{DateTime, Utc};
 use neowar_net::Error;
+use neowar_shared::combat::Bonuses;
 use neowar_shared::config::{Branch, BuildingKind, Cost, GameConfig, Stack, TechEffect, TechNode};
 use neowar_shared::protocol::{ConfigResponse, StateResponse};
 use neowar_shared::rules::{self, Battle, Command, RuleError};
@@ -1155,10 +1156,10 @@ fn tech_effect(node: &TechNode) -> String {
             per_level,
             ..
         } => format!(
-            "+{} {} for the {} per level",
+            "+{} {} {} per level",
             percent(*per_level),
-            stat.name(),
-            branch_name(*branch)
+            branch_name(*branch),
+            stat.name()
         ),
     }
 }
@@ -1946,6 +1947,29 @@ fn hero_list(
     command
 }
 
+/// What research and a hero added to the branches of `stacks` in a fight, if
+/// anything.
+fn bonus_line(stacks: &[Stack], bonuses: &Bonuses) -> Option<String> {
+    let fought = |branch: &Branch| stacks.iter().any(|stack| stack.branch == *branch);
+    let branches: Vec<_> = Branch::ALL
+        .into_iter()
+        .filter(fought)
+        .filter_map(|branch| {
+            let shares = [
+                (*bonuses.attack.get(branch), "attack"),
+                (*bonuses.hp.get(branch), "hit points"),
+            ];
+            let shares: Vec<_> = shares
+                .iter()
+                .filter(|(share, _)| *share > 0.0)
+                .map(|(share, name)| format!("+{} {name}", percent(*share)))
+                .collect();
+            (!shares.is_empty()).then(|| format!("{} {}", branch_name(branch), shares.join(", ")))
+        })
+        .collect();
+    (!branches.is_empty()).then(|| format!("Your bonuses: {}.", branches.join("; ")))
+}
+
 /// The fight, round by round, and what it left behind.
 /// A fight as the reader lived it. `defended`: it was a raid on the
 /// reader's island, and the stored battle is told from the raider's side.
@@ -1970,6 +1994,14 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defend
             enemy.to_owned()
         }
     };
+    // Only the reader's own: an enemy's would give their research away.
+    let own = match defended {
+        true => bonus_line(&report.defender, &report.defender_bonus),
+        false => bonus_line(&report.attacker, &report.attacker_bonus),
+    };
+    if let Some(own) = own {
+        ui.label(own);
+    }
     egui::ScrollArea::vertical()
         .max_height(260.0)
         .show(ui, |ui| {
@@ -2053,5 +2085,31 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defend
         ui.label("The island held.");
     } else {
         ui.label("The camp still stands.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_names_the_bonuses_of_the_branches_that_fought() {
+        let army = [Stack {
+            branch: Branch::Army,
+            level: 1,
+            special: false,
+            count: 3,
+        }];
+        let mut bonuses = Bonuses::default();
+        assert_eq!(bonus_line(&army, &bonuses), None);
+        // The navy was not there.
+        bonuses.attack.navy = 0.5;
+        assert_eq!(bonus_line(&army, &bonuses), None);
+        bonuses.attack.army = 0.04;
+        bonuses.hp.army = 0.1;
+        assert_eq!(
+            bonus_line(&army, &bonuses).unwrap(),
+            "Your bonuses: army +4% attack, +10% hit points."
+        );
     }
 }

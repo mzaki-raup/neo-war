@@ -102,8 +102,8 @@ Refs: FEAT-0004
 ```
 Version : v0.0.4
 Features : FEAT-0032
-Bugs : BUG-0017
-Change Request : CR-0034
+Bugs : BUG-0018
+Change Request : CR-0035
 ```
 
 ---
@@ -579,6 +579,24 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### CR-0034 · The battle report shows the reader's bonuses
+- **State:** Completed · **Spec:** docs/DESIGN.md §6 · **Milestone:** M8
+- [x] Client: under the first line of a report, what research and the hero added to the attack and hit points of the branches that fought; nothing when nothing was added
+- [x] Test: a client test for no bonus, a branch that was not there, and both figures
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: a fight with a bonus in the browser on a throwaway server
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-26 chose "Two small client fixes". Only the reader's own bonuses are named: an enemy's would give their research away. Mine and interim. In the browser a player with research for both read "Your bonuses: army +26% attack, +15% hit points." **Not tried by hand:** a hero's bonus, a raid seen from the defender's side, the desktop client.
+
+### BUG-0017 · The Research window goes under the side rail in a narrow window
+- **State:** Completed · **Severity:** minor · **Milestone:** M8
+- [x] Cause: the window is as wide as its longest row. In a window 1,024 wide the price of Special Weapons at level 5 left too little room, and the window was pushed left to stay on the screen
+- [x] Fix: the effect's words are shorter ("+4% army attack per level"), so the longest row fits
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [x] App: the window at 1,024 wide in the browser with that price in it
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** Found while trying FEAT-0031. At 1,024 wide the window ends about 28 pixels short of the edge with the level 5 price in it. A list bounded to the room beside the rail was tried first and dropped: it hid the prices behind sideways scrolling. **Left open:** a window narrower than about 1,000 would still push it under the rail.
 
 ### FEAT-0031 · Special weapons, paid in gems and pearls
 - **State:** Completed · **Spec:** docs/DESIGN.md §5 · **Milestone:** M8 · **Decision:** ADR-057

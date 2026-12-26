@@ -13,6 +13,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Added: a battle report names what your research and hero added to the attack and hit points of the units that fought (CR-0034)
+- Fixed: the Research window no longer slides under the side rail in a window 1,024 wide (BUG-0017)
+
 ## 0.1.9 — 2026-12-26
 
 - Added: Special Weapons for the army, navy and air force, three researches paid in gems and pearls that add up to 20% attack (FEAT-0031)

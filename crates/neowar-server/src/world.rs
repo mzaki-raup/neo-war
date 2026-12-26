@@ -492,6 +492,8 @@ pub async fn recall(
             stop_gathering(&mut tx, &march, &player, &live.config, home, now).await?;
         }
         MarchState::Returning => {
+            // As above: the lock is given up before the answer goes out.
+            tx.rollback().await?;
             return Err(ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "march_returning",

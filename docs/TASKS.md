@@ -580,6 +580,14 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
+### BUG-0016 · A recall refused as "already on its way home" kept the march locked for a moment
+- **State:** Completed · **Milestone:** M8
+- [x] Cause: as BUG-0008, in the branch beside it: `recall` answered `march_returning` while its transaction still held the march's row lock, which a dropped SQLx transaction gives up a moment later; the march loop skips a locked march
+- [x] Fix (server): `recall` gives up its transaction before that answer too (`world.rs`)
+- [x] Test (server): `a_recalled_march_turns_around_where_it_is` is the test that failed; it passes, and could not be made to fail here
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 231 tests, 2026-12-26
+- **Notes:** Found by Forgejo's run 61 for `083f463` (the raise to 0.1.7) on 2026-12-26: the loop resolved 0 marches where the test expected 1, right after the refused recall. The same commit passed on Forgejo's run 62 (the tag) and on GitHub. Because run 61 failed, that commit was not deployed: the live server stayed on `7c68090`, which differs only in the version number. In the game the loop would take the march on its next pass.
+
 ### BUG-0015 · A lost connection was not said by a toast
 - **State:** Completed · **Milestone:** M8
 - [x] Cause: CR-0027 promised a warning toast for a lost connection, but the notice was only a line inside the Status panel, which is shut after the first click on the ground

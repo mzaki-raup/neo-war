@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: a recall refused because the march is already on its way home no longer holds the march for a moment, which made a server test fail now and then (BUG-0016)
+
 ## 0.1.7 — 2026-12-26
 
 - Fixed: a lost connection is said by a warning toast at the bottom right, not only by a line in the Status panel (BUG-0015)

@@ -580,6 +580,24 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
+### BUG-0015 · A lost connection was not said by a toast
+- **State:** Completed · **Milestone:** M8
+- [x] Cause: CR-0027 promised a warning toast for a lost connection, but the notice was only a line inside the Status panel, which is shut after the first click on the ground
+- [x] Fix (client): while the server cannot be reached, "No connection to the server. Trying again…" is the warning toast at the bottom right; it leaves when the server answers again. The line in the Status panel stays
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 231 tests, 2026-12-26
+- [x] App: the desktop on a throwaway server, 2026-12-26 — the server stopped: the toast appeared within ten seconds, in the warning colour; the server started again: the toast was gone
+- [ ] App: the browser
+- **Notes:** Found on 2026-12-26 while trying CR-0027's warning toast by hand; the owner chose to fix it. No new test: that a warning stays while it is true and leaves after is CR-0027's test, and this change only feeds it. While there is no connection the toast says that instead of an earlier error.
+
+### BUG-0014 · An island window stayed open on the world map
+- **State:** Completed · **Milestone:** M8
+- [x] Cause: the bandit-camp window and a building's window are drawn whenever one is chosen, whichever view is shown
+- [x] Fix (client): switching to the world map closes both
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 231 tests, 2026-12-26
+- [x] App: the desktop on a throwaway server, 2026-12-26 — a camp's window opened on the island, gone on the world map, and still gone back on the island
+- [ ] App: a building's window; the browser
+- **Notes:** Found on 2026-12-26 during the by-hand checks; the owner chose to fix it. The building window was not tried: the test account had no building.
+
 ### CR-0029 · Icons on the rail's strips
 - **State:** Completed · **Milestone:** M8
 - [x] Client: a house on Status, a microscope on Research, an envelope on Reports, each before the word; the strips are 132 wide instead of 112

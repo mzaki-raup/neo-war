@@ -398,7 +398,10 @@ fn session_ui(
     }
     if matches!(session.screen, Screen::Home) {
         // With the Status panel shut, what went wrong is still said.
-        island.trouble = session.error.clone();
+        island.trouble = match session.offline {
+            true => Some(NO_CONNECTION.to_owned()),
+            false => session.error.clone(),
+        };
         island.windows(ctx);
         map.windows(ctx, &mut island);
     }
@@ -679,6 +682,8 @@ fn change_password_screen(ui: &mut egui::Ui, session: &mut Session) {
     });
 }
 
+const NO_CONNECTION: &str = "No connection to the server. Trying again…";
+
 fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island, map: &mut WorldMap) {
     if let Some(left) = session.guest_left {
         let left = left.ceil() as u32;
@@ -695,8 +700,7 @@ fn home_screen(ui: &mut egui::Ui, session: &mut Session, island: &mut Island, ma
         ));
     }
     if session.offline {
-        let text = "No connection to the server. Trying again…";
-        ui.colored_label(ui.visuals().warn_fg_color, text);
+        ui.colored_label(ui.visuals().warn_fg_color, NO_CONNECTION);
     }
     map.switch(ui, island);
     island.summary(ui);

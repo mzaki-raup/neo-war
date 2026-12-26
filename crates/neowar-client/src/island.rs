@@ -1463,6 +1463,11 @@ impl Island {
         };
         self.hud(ctx, &state, &config);
         self.toasts(ctx);
+        if self.show_world {
+            // The island's windows have nothing to point at on the world map.
+            self.selected = None;
+            self.target = None;
+        }
         // What is under the pointer, said next to it.
         let dragging = self.drag.is_some() || self.drag_building.is_some();
         if let Some(text) = self.hover.as_deref()

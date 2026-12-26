@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: a lost connection is said by a warning toast at the bottom right, not only by a line in the Status panel (BUG-0015)
+- Fixed: a bandit camp's or a building's window no longer stays open on the world map (BUG-0014)
 - Tests: the toast stack is drawn with no window to check its cap of five, a toast leaving to the right and a warning staying while it is true (CR-0027)
 - Added: icons on the rail: a house for Status, a microscope for Research, an envelope for Reports (CR-0029)
 - Fixed: the M5 bot test no longer fails by chance; the bot checks a fight under many seeds before taking it (BUG-0013)

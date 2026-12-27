@@ -41,6 +41,26 @@ async fn main() -> Result<()> {
         world::spawn_loops(AppState::clone(guests));
         sandbox::spawn_loop(AppState::clone(guests));
     }
-    serve(listener, state).await?;
+    serve(listener, state, told_to_stop()).await?;
+    tracing::info!("stopped");
     Ok(())
+}
+
+/// Done when Docker, or whoever runs the server, asks it to stop. In a
+/// container the server is process 1, which the system does not end for a
+/// signal it does not handle.
+async fn told_to_stop() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+                tracing::info!("told to stop");
+                return;
+            }
+            Err(error) => tracing::error!("cannot listen for the stop signal: {error}"),
+        }
+    }
+    std::future::pending().await
 }

@@ -328,6 +328,15 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
 - **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. The GitHub workflow installs the version 18 tools for the test. The drill, 2026-12-27, in Docker under WSL on the development machine: the production compose file with its `backup` profile, only the network names, a port and the server image changed (the registry's needs a sign-in, so it was built from the committed source). A game was made and backed up; the database's container and volume were removed; the dump was restored into the new empty one, and a dump of the data before and after was the same. The accounts signed in and a merge was accepted. `replace` put the same data back over a game that had gone on; a restore over a game without that word, of a missing file and of an incomplete dump were refused with nothing changed; cron wrote a dump by itself. It turned up BUG-0020 and CR-0035. **Not checked:** the live server on the Mac: whether its `backup` profile is running, and its own dumps.
 
+### CR-0035 · The server stops at once when told to
+- **State:** Completed · **Milestone:** M8 · **Source:** the drill of FEAT-0015, 2026-12-27
+- [x] In its container the server ignored the request to stop, and Docker killed it (exit 137) after up to ten seconds, at every deploy. It now listens for SIGTERM, takes no new requests, answers those it has, and ends. In the server and not `init: true` in the compose file, so it arrives with the image and a command in progress is finished
+- [x] Test: a server told to stop while a player is connected and a command is waiting for its row answers the command, refuses new callers and ends
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 244 tests, 2026-12-27
+- [x] App: `docker compose stop nw-server` with the production compose file under WSL, a player's push connection open, 2026-12-27: 0.5 s and exit 0
+- [x] Docs: ARCHITECTURE §12 · CHANGELOG · CHECKLIST
+- **Notes:** A stop during the start, before the server answers, still waits for Docker. **Not checked:** a deploy of the live server; the first one with this image still replaces a server that does not listen.
+
 ### BUG-0020 · A failed backup counts as a good one
 - **State:** Completed · **Severity:** major · **Milestone:** M8
 - [x] Cause and fix: in `backup.sh` the exit of `pg_dump | gzip` was gzip's, so when the database could not be read an empty dump was kept, "done" was logged, and dumps older than seven days were still deleted: a week of failures would have left no backup. With `pipefail` it now stops before deleting
@@ -1055,15 +1064,6 @@ small group plays for a week without data loss or a blocking bug.
 ## Backlog
 
 Not scheduled: work that would otherwise be forgotten.
-
-### CR-0035 · The server stops at once when told to
-- **State:** Pending · **Milestone:** M8 · **Source:** the drill of FEAT-0015, 2026-12-27
-- [ ] In its container the server ignores the request to stop, and Docker kills it after ten seconds (exit 137): every deploy waits for that. `init: true` in the compose file, or a shutdown signal handled in the server
-- [ ] Test: none automatic for the compose file; one for the signal if it is handled in the server
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: `docker compose stop nw-server` returns at once
-- [ ] Docs: CHANGELOG · CHECKLIST
-- **Notes:** Nothing is lost today: a command is one transaction.
 
 ### BUG-0003 · The M5 exit bot passed or failed by luck
 - **State:** Completed · **Milestone:** M5 · **Source:** the first GitHub CI run to reach the tests, 2026-12-23

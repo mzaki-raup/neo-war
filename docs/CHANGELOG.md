@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- The server stops at once when told to, after answering the requests it has, so a deploy no longer waits for Docker to kill it (CR-0035)
 - Fixed: a daily backup that fails says so, keeps no empty dump and deletes no older one; a restore refuses a dump that is not complete before it touches the game (BUG-0020)
 - Fixed: a Heal button with a long price is no longer cut at the edge of the Status panel; it goes under the unit's name (BUG-0019)
 

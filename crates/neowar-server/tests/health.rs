@@ -5,8 +5,10 @@ use axum::http::Request;
 use tower::ServiceExt;
 
 use chrono::Duration;
-use common::{TestApp, start_time};
-use neowar_shared::protocol::HealthResponse;
+use common::{PASSWORD, TestApp, start_time};
+use neowar_net::Client;
+use neowar_shared::protocol::{HealthResponse, Role};
+use neowar_shared::rules::Command;
 
 #[tokio::test]
 async fn health_reports_database_and_time() {
@@ -43,6 +45,64 @@ async fn each_app_has_its_own_database() {
         .await
         .unwrap();
     assert_eq!(in_b, None);
+}
+
+/// CR-0035: Docker kills a server that has not stopped after ten seconds. A
+/// player who is connected must not keep it open, and a command it already
+/// has is still answered.
+#[tokio::test]
+async fn a_server_told_to_stop_answers_what_it_has_and_ends() {
+    const SHORT: std::time::Duration = std::time::Duration::from_millis(20);
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    app.user(&admin, "alice", Role::Player).await;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::new(format!("http://{}", listener.local_addr().unwrap()));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(neowar_server::serve(listener, app.state.clone(), async {
+        stopped.await.unwrap();
+    }));
+    let alice = client.login("alice", PASSWORD).await.unwrap();
+    let alice = client.with_token(alice.token);
+    alice.get_state().await.unwrap();
+    let mut events = alice.events().unwrap();
+    while app.state.hub.users().is_empty() {
+        events.poll();
+        tokio::time::sleep(SHORT).await;
+    }
+
+    // The command waits for the player's row, which this holds.
+    let mut row = app.db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM players FOR UPDATE")
+        .execute(&mut *row)
+        .await
+        .unwrap();
+    let command =
+        tokio::spawn(async move { alice.send_command(&Command::Merge { from: 1, to: 2 }).await });
+    let waiting = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock')";
+    while !sqlx::query_scalar::<_, bool>(waiting)
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+    {
+        tokio::time::sleep(SHORT).await;
+    }
+
+    stop.send(()).unwrap();
+    // New callers are turned away while the command is still being answered.
+    while client.health().await.is_ok() {
+        tokio::time::sleep(SHORT).await;
+    }
+    assert!(!server.is_finished());
+    row.commit().await.unwrap();
+    assert_eq!(command.await.unwrap().unwrap().state.units.len(), 15);
+    tokio::time::timeout(std::time::Duration::from_secs(5), server)
+        .await
+        .expect("the server is still running")
+        .unwrap()
+        .unwrap();
 }
 
 /// BUG-0006: a browser that kept the script of an older build next to the

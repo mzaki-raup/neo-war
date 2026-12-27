@@ -4,6 +4,7 @@
 // Each test file uses a different part of this module.
 #![allow(dead_code)]
 
+use std::future::pending;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -139,7 +140,8 @@ impl TestApp {
         state.open_sandbox().await.unwrap();
         let sandbox = AppState::clone(state.sandbox.as_ref().unwrap());
         let serving = state.clone();
-        self.server = tokio::spawn(async move { serve(listener, serving).await.unwrap() });
+        self.server =
+            tokio::spawn(async move { serve(listener, serving, pending()).await.unwrap() });
         self.client = Client::new(&address);
         self.state = state;
         (Client::new(format!("{address}/sandbox")), sandbox)
@@ -238,7 +240,7 @@ async fn start(
     let mut state = AppState::load(db.clone(), clock.clone()).await.unwrap();
     state.trusted_proxy = trusted_proxy;
     let serving = state.clone();
-    let server = tokio::spawn(async move { serve(listener, serving).await.unwrap() });
+    let server = tokio::spawn(async move { serve(listener, serving, pending()).await.unwrap() });
     (client, state, server)
 }
 

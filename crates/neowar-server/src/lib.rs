@@ -287,13 +287,19 @@ async fn log_request(State(state): State<AppState>, request: Request, next: Next
     response
 }
 
-/// Serves the API until the task is dropped. Handlers need the client address
-/// (for the login rate limit), which is why this is not a bare `axum::serve`.
-pub async fn serve(listener: TcpListener, state: AppState) -> std::io::Result<()> {
+/// Serves the API until `stop` is done, then answers the requests it already
+/// has and returns. Handlers need the client address (for the login rate
+/// limit), which is why this is not a bare `axum::serve`.
+pub async fn serve(
+    listener: TcpListener,
+    state: AppState,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
     axum::serve(
         listener,
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(stop)
     .await
 }
 

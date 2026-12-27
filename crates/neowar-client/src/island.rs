@@ -38,6 +38,7 @@ impl Plugin for IslandPlugin {
                     move_camera,
                     pointer,
                     redraw,
+                    play_effects,
                     count_down,
                     walk,
                     glide,
@@ -86,6 +87,11 @@ struct Glide {
     /// The server's answer, kept until the unit is there.
     held: Option<Box<StateResponse>>,
 }
+
+/// How long the flash of a merge and the smoke of a fallen camp last, in
+/// seconds.
+const FLASH_SECONDS: f64 = 0.5;
+const SMOKE_SECONDS: f64 = 1.1;
 
 /// Something waiting for the player to click the tile it goes on.
 #[derive(Clone, Copy, PartialEq)]
@@ -202,6 +208,8 @@ pub struct Island {
     pub message: Option<String>,
     /// What is under the cursor.
     hover: Option<String>,
+    /// What just happened on which tile, to be shown there for a moment.
+    effects: Vec<(Picture, (u8, u8))>,
     /// Set before each frame: the pointer is busy with a window, not the island.
     pub pointer_over_ui: bool,
 }
@@ -234,6 +242,9 @@ impl Island {
         // Forget picks that no longer exist.
         let state = response.state;
         self.tell_what_finished(&state, response.server_time);
+        if let Some(old) = &self.state {
+            self.effects.extend(effects(old, &state));
+        }
         self.picked.retain(|id| state.unit(*id).is_some());
         self.state = Some(state);
         self.stale = true;
@@ -310,6 +321,27 @@ struct BuildingSprite(BuildingId);
 /// Anything drawn for the island; rebuilt when the state changes.
 #[derive(Component)]
 struct IslandSprite;
+
+/// A flash or smoke, and this program's clock when it began.
+#[derive(Component)]
+struct Effect(f64);
+
+/// What is worth showing of the change from one state to the next: a flash
+/// where a unit gained a level by a merge, smoke where a camp fell.
+fn effects(old: &PlayerState, new: &PlayerState) -> Vec<(Picture, (u8, u8))> {
+    let merged = new.units.iter().filter(|unit| {
+        let before = old.unit(unit.id);
+        before.is_some_and(|before| before.level < unit.level)
+    });
+    let fallen = new.camps.iter().filter(|camp| {
+        let before = old.camp_at(camp.x, camp.y);
+        camp.respawn_at.is_some() && before.is_some_and(|(_, camp)| camp.respawn_at.is_none())
+    });
+    merged
+        .map(|unit| (Picture::Flash, (unit.x, unit.y)))
+        .chain(fallen.map(|camp| (Picture::Smoke, (camp.x, camp.y))))
+        .collect()
+}
 
 /// Loads the island when the player reaches the signed-in screen, keeps it
 /// current, sends queued commands, and drops it all when they leave.
@@ -474,7 +506,10 @@ fn glide(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Trans
 
 /// Every frame: moves the units sent against a bandit camp towards it, shows
 /// the fight when they arrive, and walks the survivors back to their tiles.
-fn walk(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transform)>) {
+fn walk(
+    mut island: ResMut<Island>,
+    mut sprites: Query<(&UnitSprite, &mut Transform, &Picture, &mut Sprite)>,
+) {
     let island = &mut *island;
     let Some(walk) = &mut island.walk else { return };
     let Some(state) = &island.state else { return };
@@ -485,7 +520,7 @@ fn walk(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transf
     };
     let size = state.grid_size;
     let camp = iso::tile_center(walk.camp.0, walk.camp.1, size);
-    for (sprite, mut transform) in &mut sprites {
+    for (sprite, mut transform, picture, mut look) in &mut sprites {
         let Some(place) = walk.units.iter().position(|id| *id == sprite.0) else {
             continue;
         };
@@ -502,6 +537,7 @@ fn walk(mut island: ResMut<Island>, mut sprites: Query<(&UnitSprite, &mut Transf
             (home, there)
         };
         transform.translation = from.lerp(to, done).extend(90.0 + place as f32 * 0.01);
+        picture.face(&mut look, to - from);
     }
     if done < 1.0 {
         return;
@@ -601,7 +637,10 @@ fn pointer(
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
-    mut sprites: Query<(&UnitSprite, &mut Transform), Without<BuildingSprite>>,
+    mut sprites: Query<
+        (&UnitSprite, &mut Transform, &Picture, &mut Sprite),
+        Without<BuildingSprite>,
+    >,
     mut building_sprites: Query<(&BuildingSprite, &mut Transform)>,
 ) {
     let island = &mut *island;
@@ -727,10 +766,15 @@ fn pointer(
     let Some(dragged) = island.drag else { return };
     if buttons.pressed(MouseButton::Left) {
         // The dragged unit follows the cursor, drawn above everything else.
-        if let Some(cursor) = cursor {
-            for (sprite, mut transform) in &mut sprites {
+        // It looks away from the tile it was taken from.
+        if let (Some(cursor), Some(unit)) = (cursor, state.unit(dragged)) {
+            let away = cursor - iso::tile_center(unit.x, unit.y, state.grid_size);
+            for (sprite, mut transform, picture, mut look) in &mut sprites {
                 if sprite.0 == dragged {
                     transform.translation = cursor.extend(100.0);
+                    if away.length() > iso::TILE_HEIGHT / 2.0 {
+                        picture.face(&mut look, away);
+                    }
                 }
             }
         }
@@ -893,13 +937,18 @@ fn redraw(
             true => format!("{}*", unit.level),
             false => unit.level.to_string(),
         };
-        commands.spawn((
+        let mut sprite = commands.spawn((
             IslandSprite,
             UnitSprite(unit.id),
             art.sprite(Picture::unit(unit.branch, unit.level), tint),
             place(unit.x, unit.y),
             children![art.plate(text.len(), DOWN, plate), label(text, DOWN)],
         ));
+        // Without it nothing on the picture moves: so it is for whatever is
+        // away, wounded, in training or beaten.
+        if unit.march.is_some() {
+            sprite.remove::<Picture>();
+        }
     }
     // A wounded unit keeps its tile, dark red, and cannot be picked up.
     for wounded in &state.wounded {
@@ -908,18 +957,20 @@ fn redraw(
         };
         let troop = &wounded.troop;
         let text = format!("{}+", troop.level);
-        commands.spawn((
-            IslandSprite,
-            art.sprite(
-                Picture::unit(troop.branch, troop.level),
-                Color::srgb(1.0, 0.5, 0.45),
-            ),
-            place(x, y),
-            children![
-                art.plate(text.len(), DOWN, Color::srgb(0.45, 0.1, 0.1)),
-                label(text, DOWN)
-            ],
-        ));
+        commands
+            .spawn((
+                IslandSprite,
+                art.sprite(
+                    Picture::unit(troop.branch, troop.level),
+                    Color::srgb(1.0, 0.5, 0.45),
+                ),
+                place(x, y),
+                children![
+                    art.plate(text.len(), DOWN, Color::srgb(0.45, 0.1, 0.1)),
+                    label(text, DOWN)
+                ],
+            ))
+            .remove::<Picture>();
     }
     // A unit in training keeps its tile, faded, with the time it still needs.
     for job in &state.training {
@@ -927,18 +978,20 @@ fn redraw(
             continue;
         };
         let text = countdown(job.done_at, island.now());
-        commands.spawn((
-            IslandSprite,
-            art.sprite(
-                Picture::unit(job.troop.branch, job.troop.level),
-                Color::srgba(1.0, 1.0, 1.0, 0.45),
-            ),
-            place(x, y),
-            children![
-                art.plate(text.len(), DOWN, plate_color(job.troop.branch)),
-                (label(text, DOWN), CampReturn(job.done_at))
-            ],
-        ));
+        commands
+            .spawn((
+                IslandSprite,
+                art.sprite(
+                    Picture::unit(job.troop.branch, job.troop.level),
+                    Color::srgba(1.0, 1.0, 1.0, 0.45),
+                ),
+                place(x, y),
+                children![
+                    art.plate(text.len(), DOWN, plate_color(job.troop.branch)),
+                    (label(text, DOWN), CampReturn(job.done_at))
+                ],
+            ))
+            .remove::<Picture>();
     }
     for camp in &state.camps {
         let plate = Color::srgb(0.4, 0.1, 0.08);
@@ -955,15 +1008,17 @@ fn redraw(
             // A beaten camp is a faded one that counts down to its return.
             Some(back) => {
                 let text = countdown(back, island.now());
-                commands.spawn((
-                    IslandSprite,
-                    art.sprite(Picture::Bandits, Color::srgba(1.0, 1.0, 1.0, 0.3)),
-                    place(camp.x, camp.y),
-                    children![
-                        art.plate(text.len(), DOWN, plate.with_alpha(0.6)),
-                        (label(text, DOWN), CampReturn(back))
-                    ],
-                ));
+                commands
+                    .spawn((
+                        IslandSprite,
+                        art.sprite(Picture::Bandits, Color::srgba(1.0, 1.0, 1.0, 0.3)),
+                        place(camp.x, camp.y),
+                        children![
+                            art.plate(text.len(), DOWN, plate.with_alpha(0.6)),
+                            (label(text, DOWN), CampReturn(back))
+                        ],
+                    ))
+                    .remove::<Picture>();
             }
         }
     }
@@ -990,6 +1045,42 @@ fn redraw(
                 label(text, down)
             ],
         ));
+    }
+}
+
+/// Every frame: starts the effects that are due, moves the running ones on,
+/// and removes those that are over.
+fn play_effects(
+    mut commands: Commands,
+    mut island: ResMut<Island>,
+    art: Res<Art>,
+    mut running: Query<(Entity, &Effect, &Picture, &mut Sprite, &mut Transform)>,
+) {
+    let due = std::mem::take(&mut island.effects);
+    let clock = island.clock;
+    if let (Some(state), false) = (&island.state, island.show_world) {
+        for (picture, (x, y)) in due {
+            // Above the units, below their numbers.
+            let at = iso::tile_center(x, y, state.grid_size).extend(55.0);
+            commands.spawn((
+                Effect(clock),
+                art.sprite(picture, Color::NONE),
+                Transform::from_translation(at),
+            ));
+        }
+    }
+    for (entity, effect, picture, mut sprite, mut transform) in &mut running {
+        let (lasts, from, to) = match picture {
+            Picture::Flash => (FLASH_SECONDS, 0.4, 1.2),
+            _ => (SMOKE_SECONDS, 0.6, 1.5),
+        };
+        let done = ((clock - effect.0) / lasts) as f32;
+        if done >= 1.0 || island.show_world {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        transform.scale = Vec3::splat(from + (to - from) * done);
+        sprite.color = Color::WHITE.with_alpha(1.0 - done * done);
     }
 }
 
@@ -2248,5 +2339,31 @@ mod tests {
             bonus_line(&army, &bonuses).unwrap(),
             "Your bonuses: army +4% attack, +10% hit points."
         );
+    }
+
+    #[test]
+    fn a_merge_flashes_and_a_fallen_camp_smokes() {
+        let config = GameConfig::default();
+        let old = PlayerState::new(&config);
+        assert_eq!(effects(&old, &old), []);
+        let mut new = old.clone();
+        // Two pairs merged at once: the first of each is gone.
+        let (a, b) = (new.units[1], new.units[3]);
+        new.units[1].level += 1;
+        new.units[3].level += 1;
+        new.units.remove(2);
+        new.units.remove(0);
+        let camp = new.camps[0];
+        new.camps[0].respawn_at = Some(DateTime::UNIX_EPOCH);
+        assert_eq!(
+            effects(&old, &new),
+            [
+                (Picture::Flash, (a.x, a.y)),
+                (Picture::Flash, (b.x, b.y)),
+                (Picture::Smoke, (camp.x, camp.y)),
+            ]
+        );
+        // A camp that is still down does not smoke again.
+        assert_eq!(effects(&new, &new), []);
     }
 }

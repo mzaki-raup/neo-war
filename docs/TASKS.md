@@ -101,7 +101,7 @@ Refs: FEAT-0004
 
 ```
 Version : v0.0.4
-Features : FEAT-0033
+Features : FEAT-0035
 Bugs : BUG-0019
 Change Request : CR-0035
 ```
@@ -579,6 +579,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+
+### FEAT-0034 · Art that moves
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §10 · **Milestone:** M8 · **Depends on:** FEAT-0033 · **Decision:** ADR-060
+- [x] Script: every unit from behind, and three frames for rotors, flags, waves, fire and lights
+- [x] Client: a unit faces the way it is dragged, walks or marches; pictures move; a flash where units merged, smoke where a camp fell
+- [x] Test: every picture is on every sheet, from both sides; the four directions; what flashes and what smokes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 242 tests, 2026-12-27
+- [x] App: in the browser on a throwaway server, in Notes
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
+- **Notes:** The owner on 2026-12-27 chose "Bring the art to life": units that face the way they move, small movements, and an effect for a merge and a fallen camp. In the browser on a throwaway server, 2026-12-27, recorded frame by frame: a tank and a carrier dragged in the four directions; three pairs merged at once, each with its flash; the walk to a bandit camp from behind, the smoke, and the walk back from the front; rotors, flags and waves; three marches gathering and coming home, each facing its way. **Not tried by hand:** the desktop client; how it feels at a full 60 frames a second.
 
 ### FEAT-0033 · Art for units, buildings and the maps
 - **State:** Completed · **Spec:** docs/ARCHITECTURE.md §10 · **Milestone:** M8 · **Decision:** ADR-059

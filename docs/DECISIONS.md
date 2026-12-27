@@ -1214,4 +1214,33 @@ picture.
 running the script (Python with Pillow) and committing the result; adding
 one means a line in both lists, and a test fails when their lengths differ.
 An artist's pictures can replace the sheet cell by cell. There are no
-animations and every unit faces one way, also on a march.
+animations and every unit faces one way, also on a march. (Both changed by
+ADR-060.)
+
+## ADR-060 · Movement by showing three sheets in turn
+
+**Status:** Implemented M8 · interim · the owner chose "Bring the art to life"
+on 2026-12-27; the way it is done is mine
+
+**Context.** Every unit looked to the lower right and nothing moved
+(ADR-059). A sheet with every direction and every step would be larger than
+the 2048 pixels each way that every browser can show.
+
+**Decision.** The script draws three sheets with the same layout, one for
+each step of a movement. A picture is moved by taking it from the next
+sheet: every 0.07 seconds for the three aircraft with rotors, every 0.35 for
+all else. Units are drawn from the front and from behind; the script draws the
+back view from the same shapes, with the nearer one covering the farther.
+Mirroring them gives the four directions of the grid. A unit turns while it
+is dragged, walks to a camp and back, or marches on the world map, and looks
+to the front again at rest: nothing about it is stored. What is wounded,
+away, in training or beaten stands still.
+
+A flash marks a unit that gained a level by merging, and smoke a bandit camp
+that fell. The client finds both by comparing the state it had with the one
+the server sent, so they show what happened and not what was asked for.
+
+**Consequences.** The three sheets are about 1.3 MB in the program instead of
+0.3. On a mirrored picture the light comes from the other side. A new picture
+that moves needs no code. Pirates beaten on the world map do not smoke, and
+another player's march is still a "?": what it is made of is not known.

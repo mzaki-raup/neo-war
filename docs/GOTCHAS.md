@@ -120,6 +120,9 @@ then the fix.
 - **The browser takes Tab unless the page stops it.** The window lets the
   browser handle key presses (so Ctrl+V pastes); `web/index.html` cancels
   Tab alone, or the keyboard leaves the canvas.
+- **A screenshot is too slow to show a movement.** Copy the canvas in the page
+  instead: `drawImage` it to a second canvas inside `requestAnimationFrame`,
+  a few dozen times, then lay the copies side by side over the page.
 - **A single wait is capped at 10 seconds.** Chain several for a longer one.
 - **With the browser pane hidden, typed text never arrives.** Send it as key
   presses, one character at a time, and use test passwords made of lower-case

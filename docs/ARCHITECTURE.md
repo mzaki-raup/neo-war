@@ -36,7 +36,7 @@ neo-war/
 │   ├── neowar-client/      binary (Bevy)
 │   └── neowar-admin/       binary (eframe)
 ├── migrations/             SQLx migrations
-├── assets/                 client art: one sheet, drawn by scripts/draw-art.py
+├── assets/                 client art: three sheets, drawn by scripts/draw-art.py
 ├── db/                     local database environment (already present)
 └── docs/
 ```
@@ -244,7 +244,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 - **Network:** `neowar-net` calls run off the main thread and deliver results through channels into Bevy events. No system blocks on the network.
 - **Resources:** `PlayerState`, `GameConfig`, `WorldView`, `ServerTimeOffset`. Rendering systems rebuild sprites from these when they change.
 - **Isometric projection:** grid `(x, y)` ↔ screen via the standard 2:1 diamond transform. Picking inverts the transform on the cursor position; it never tests sprite bounds. Draw order is by `x + y`.
-- **Art:** one sheet, `assets/atlas.png`, drawn by `scripts/draw-art.py` (Python with Pillow) and built into the program, so neither a build nor a player needs anything else. `art.rs` lists its pictures in the sheet's order: six or seven looks for each branch, one for each building kind, and what stands on the world map. The exact level is a number on a plate, always above every picture. A tint shows a state: wounded, away, in training, under a shield. The land is one mesh, so no gaps show between its tiles (ADR-059).
+- **Art:** three sheets, `assets/atlas-0.png` to `-2.png`, drawn by `scripts/draw-art.py` (Python with Pillow and numpy) and built into the program, so neither a build nor a player needs anything else. They have the same pictures in the same places and differ in what moves: showing one after the other turns the rotors and waves the flags (ADR-060). `art.rs` lists the pictures in the sheets' order: six or seven looks for each branch, one for each building kind, and what stands on the world map. A unit has a front and a back; mirrored, they make the four directions it can face. A sheet stays under 2048 pixels each way, the most every browser can show. The exact level is a number on a plate, always above every picture. A tint shows a state: wounded, away, in training, under a shield. The land is one mesh, so no gaps show between its tiles (ADR-059).
 
 ## 11. Testing
 

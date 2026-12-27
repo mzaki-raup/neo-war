@@ -1,5 +1,6 @@
-//! The pictures of units, buildings and the world map: one sheet, drawn by
-//! `scripts/draw-art.py` and built into the program.
+//! The pictures of units, buildings and the world map: three sheets, drawn
+//! by `scripts/draw-art.py` and built into the program. The sheets are alike
+//! but for what moves, and are shown one after the other.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
@@ -7,22 +8,33 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use neowar_shared::config::{Branch, BuildingKind, NodeKind};
 
-const SHEET: &[u8] = include_bytes!("../../../assets/atlas.png");
+const SHEETS: [&[u8]; 3] = [
+    include_bytes!("../../../assets/atlas-0.png"),
+    include_bytes!("../../../assets/atlas-1.png"),
+    include_bytes!("../../../assets/atlas-2.png"),
+];
 // The numbers `draw-art.py` draws with: a picture's size at normal zoom, how
 // far below its top it touches the ground, pictures in a row, and pixels of
 // the sheet to one of the game.
 const CELL: Vec2 = Vec2::new(132.0, 116.0);
-const GROUND: f32 = 80.0;
+const GROUND: f32 = 82.0;
 const COLUMNS: usize = 7;
 const DETAIL: f32 = 2.0;
+/// Units come first on a sheet, in half cells: two rows of them seen from the
+/// front, then two from behind.
+const UNITS: usize = Picture::Hq as usize;
+/// How long a rotor, and how long a flag or a wave, stays as it is, in seconds.
+const ROTOR_SECONDS: f64 = 0.07;
+const FLAG_SECONDS: f64 = 0.35;
 /// The size of the plate in the middle of its cell.
 const PLATE: Vec2 = Vec2::new(28.0, 16.0);
 /// How far a number is drawn above its picture: above every other picture
 /// too, or a unit would hide the level of the one behind it.
 const ABOVE: f32 = 60.0;
 
-/// The pictures of the sheet, in its order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The pictures of a sheet, in its order. On a sprite: what it shows, so that
+/// [`animate`] keeps it moving.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picture {
     Soldiers,
     GunTeam,
@@ -68,6 +80,10 @@ pub enum Picture {
     PearlsNode,
     /// The white plate under a number, tinted and stretched.
     Plate,
+    /// Where units merged.
+    Flash,
+    /// Where a camp fell.
+    Smoke,
 }
 
 impl Picture {
@@ -126,56 +142,102 @@ impl Picture {
         }
     }
 
-    /// Where it is on the sheet, in pixels of the sheet.
-    fn cell(self) -> Rect {
-        let index = self as usize;
-        let corner = Vec2::new((index % COLUMNS) as f32, (index / COLUMNS) as f32) * CELL * DETAIL;
-        Rect::from_corners(corner, corner + CELL * DETAIL)
+    /// Its size on the screen at normal zoom.
+    fn size(self) -> Vec2 {
+        match (self as usize) < UNITS {
+            true => CELL / 2.0,
+            false => CELL,
+        }
+    }
+
+    /// Where it is on a sheet, in pixels of the sheet. Only units have a
+    /// picture from behind.
+    fn cell(self, behind: bool) -> Rect {
+        let (size, index) = (self.size() * DETAIL, self as usize);
+        let (column, row) = match index.checked_sub(UNITS) {
+            None => (
+                index % (COLUMNS * 2),
+                index / (COLUMNS * 2) + if behind { 2 } else { 0 },
+            ),
+            Some(index) => (index % COLUMNS, index / COLUMNS + 2),
+        };
+        let corner = Vec2::new(column as f32, row as f32) * size;
+        Rect::from_corners(corner, corner + size)
+    }
+
+    /// Turns the picture of a unit the way it moves on the screen. Front and
+    /// back are drawn looking right and left; mirrored, they look the other
+    /// way, which makes the four directions of the grid.
+    pub fn face(self, sprite: &mut Sprite, toward: Vec2) {
+        let behind = toward.y > 0.0;
+        sprite.rect = Some(self.cell(behind));
+        sprite.flip_x = (toward.x < 0.0) != behind && toward.x != 0.0;
+    }
+
+    /// Which sheet shows it at this moment.
+    fn frame(self, seconds: f64) -> usize {
+        let each = match self {
+            Self::Drone | Self::Helicopter | Self::Propeller => ROTOR_SECONDS,
+            _ => FLAG_SECONDS,
+        };
+        (seconds / each) as usize % SHEETS.len()
     }
 }
 
 #[derive(Resource)]
-pub struct Art(Handle<Image>);
+pub struct Art([Handle<Image>; SHEETS.len()]);
 
-fn sheet() -> Image {
+fn sheet(png: &[u8]) -> Image {
     Image::from_buffer(
-        SHEET,
+        png,
         ImageType::Extension("png"),
         CompressedImageFormats::NONE,
         true,
         ImageSampler::linear(),
         RenderAssetUsages::default(),
     )
-    .expect("the built-in sheet is a PNG")
+    .expect("a built-in sheet is a PNG")
 }
 
 impl FromWorld for Art {
     fn from_world(world: &mut World) -> Self {
-        Self(world.resource_mut::<Assets<Image>>().add(sheet()))
+        let mut images = world.resource_mut::<Assets<Image>>();
+        Self(SHEETS.map(|png| images.add(sheet(png))))
+    }
+}
+
+/// Every frame: shows each picture as it is at this moment.
+pub fn animate(art: Res<Art>, time: Res<Time<Real>>, mut sprites: Query<(&Picture, &mut Sprite)>) {
+    for (picture, mut sprite) in &mut sprites {
+        let sheet = &art.0[picture.frame(time.elapsed_secs_f64())];
+        if sprite.image != *sheet {
+            sprite.image = sheet.clone();
+        }
     }
 }
 
 impl Art {
     /// A picture whose footprint has its middle where the sprite is put.
-    pub fn sprite(&self, picture: Picture, tint: Color) -> (Sprite, Anchor) {
+    pub fn sprite(&self, picture: Picture, tint: Color) -> (Sprite, Anchor, Picture) {
         (
             Sprite {
-                image: self.0.clone(),
+                image: self.0[0].clone(),
                 color: tint,
-                rect: Some(picture.cell()),
-                custom_size: Some(CELL),
+                rect: Some(picture.cell(false)),
+                custom_size: Some(picture.size()),
                 ..default()
             },
             Anchor(Vec2::new(0.0, 0.5 - GROUND / CELL.y)),
+            picture,
         )
     }
 
     /// The plate under a label of `letters` letters, `down` below the middle.
     pub fn plate(&self, letters: usize, down: f32, color: Color) -> (Sprite, Transform) {
-        let middle = Picture::Plate.cell().min + Vec2::new(CELL.x / 2.0, GROUND) * DETAIL;
+        let middle = Picture::Plate.cell(false).min + Vec2::new(CELL.x / 2.0, GROUND) * DETAIL;
         (
             Sprite {
-                image: self.0.clone(),
+                image: self.0[0].clone(),
                 color,
                 rect: Some(Rect::from_center_size(middle, PLATE * DETAIL)),
                 custom_size: Some(Vec2::new(9.0 + 7.0 * letters as f32, 14.0)),
@@ -201,30 +263,55 @@ mod tests {
     use neowar_shared::config::GameConfig;
 
     #[test]
-    fn every_picture_is_on_the_sheet() {
-        let sheet = sheet();
-        let drawn = |index: usize| {
-            let (width, height) = ((CELL.x * DETAIL) as u32, (CELL.y * DETAIL) as u32);
-            let (left, top) = (
-                (index % COLUMNS) as u32 * width,
-                (index / COLUMNS) as u32 * height,
-            );
-            (0..width).any(|x| {
-                (0..height).any(|y| {
-                    let color = sheet.get_color_at(left + x, top + y);
-                    color.is_ok_and(|color| color.alpha() > 0.5)
+    fn every_picture_is_on_every_sheet() {
+        for png in SHEETS {
+            let sheet = sheet(png);
+            let drawn = |cell: Rect| {
+                (cell.min.x as u32..cell.max.x as u32).any(|x| {
+                    (cell.min.y as u32..cell.max.y as u32).any(|y| {
+                        let color = sheet.get_color_at(x, y);
+                        color.is_ok_and(|color| color.alpha() > 0.5)
+                    })
                 })
-            })
-        };
-        let last = Picture::Plate as usize;
-        for index in 0..=last {
-            assert!(drawn(index), "nothing is drawn at {index}");
+            };
+            let config = GameConfig::default();
+            for branch in Branch::ALL {
+                for level in 1..=config.units.max_level {
+                    let unit = Picture::unit(branch, level);
+                    assert!(
+                        drawn(unit.cell(false)) && drawn(unit.cell(true)),
+                        "{unit:?}"
+                    );
+                }
+            }
+            for kind in BuildingKind::ALL {
+                assert!(drawn(Picture::building(kind).cell(false)), "{kind:?}");
+            }
+            let last = Picture::Smoke.cell(false);
+            assert!(drawn(last));
+            // One more in the script than here would put the rest out of step.
+            let next = Vec2::new(last.width(), 0.0);
+            let after = Rect::from_corners(last.min + next, last.max + next);
+            assert!(!drawn(after), "a sheet has more pictures than the list");
         }
-        // One more in the script than here would put the rest out of step.
-        assert!(
-            !drawn(last + 1),
-            "the sheet has more pictures than the list"
-        );
+    }
+
+    #[test]
+    fn a_unit_faces_the_way_it_moves() {
+        // The four directions of the grid, as they are on the screen.
+        for (toward, behind, mirrored) in [
+            (Vec2::new(2.0, -1.0), false, false),
+            (Vec2::new(-2.0, -1.0), false, true),
+            (Vec2::new(-2.0, 1.0), true, false),
+            (Vec2::new(2.0, 1.0), true, true),
+            // Standing still.
+            (Vec2::ZERO, false, false),
+        ] {
+            let mut sprite = Sprite::default();
+            Picture::Tank.face(&mut sprite, toward);
+            assert_eq!(sprite.rect, Some(Picture::Tank.cell(behind)), "{toward}");
+            assert_eq!(sprite.flip_x, mirrored, "{toward}");
+        }
     }
 
     #[test]

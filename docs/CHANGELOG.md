@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Added: the art moves. Units face the way they are dragged, walk or march; rotors turn, flags wave, ships rise and fall, the camp fire flickers; units that merge flash and a fallen bandit camp goes up in smoke (FEAT-0034)
+
 ## 0.1.11 — 2026-12-27
 
 - Added: art. Units, buildings, bandit camps and everything on the world map are small models instead of coloured squares, on a green island in the sea; a unit's look changes six or seven times on its way to level 20 (FEAT-0033)

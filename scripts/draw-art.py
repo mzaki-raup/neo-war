@@ -1,25 +1,30 @@
-"""Draws the game client's art and writes it to assets/atlas.png.
+"""Draws the game client's art and writes it to assets/atlas-0.png to -2.png.
 
-    python scripts/draw-art.py            (needs Pillow)
+    python scripts/draw-art.py            (needs Pillow and numpy)
 
-The sheet is a grid of equal cells, one picture each, in the order of
-PICTURES at the end; `Picture` in crates/neowar-client/src/art.rs lists them
-in the same order. Every picture stands with the middle of its footprint on
-the same point of its cell. The result is committed, so a build does not
-need Python.
+The three sheets are alike but for what moves: rotors, flags, waves, fire.
+The game shows one after the other. A sheet holds the units from the front,
+the units from behind, then everything else in cells twice as wide and high,
+each in the order of UNITS and OTHERS at the end; `Picture` in
+crates/neowar-client/src/art.rs lists them in the same order. Every picture
+stands with the middle of its footprint on the same point of its cell. The
+result is committed, so a build does not need Python.
 
 Coordinates are those of the island: x to the lower right and y to the lower
 left, in tiles from the middle of the footprint, and z upwards in pixels.
 """
 
 import math
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 # In pixels of the game at its normal zoom. art.rs holds the same numbers.
-CELL_WIDTH, CELL_HEIGHT, GROUND = 132, 116, 80
+CELL_WIDTH, CELL_HEIGHT, GROUND = 132, 116, 82
 COLUMNS = 7
+FRAMES = 3
 # Sheet pixels to a game pixel, and how much larger it is first drawn.
 DETAIL, SMOOTH = 2, 4
 
@@ -35,29 +40,69 @@ def shade(color, factor):
 
 
 class Pen:
-    def __init__(self):
+    """Draws one picture, `scale` of a whole cell large.
+
+    From the front a later shape covers an earlier one. `turn` is -1 for a
+    picture seen from behind; the order would be wrong there, so then the
+    nearer shape covers the farther one, pixel by pixel.
+    """
+
+    def __init__(self, scale=1, frame=0, phase=0, turn=1):
         self.k = DETAIL * SMOOTH
-        self.image = Image.new("RGBA", (CELL_WIDTH * self.k, CELL_HEIGHT * self.k))
+        self.scale, self.frame, self.turn = scale, frame, turn
+        # From -1 to 1 and back over the frames, for what moves slowly.
+        self.sway = math.sin(math.tau * frame / FRAMES + phase)
+        # Raises everything drawn from here on.
+        self.lift = 0
+        self.wide, self.high = int(CELL_WIDTH * scale), int(CELL_HEIGHT * scale)
+        self.image = Image.new("RGBA", (self.wide * self.k, self.high * self.k))
         self.draw = ImageDraw.Draw(self.image)
+        self.near = np.full((self.high * self.k, self.wide * self.k), -np.inf)
 
     def at(self, x, y, z=0):
+        x, y = x * self.turn, y * self.turn
         return (
-            (CELL_WIDTH / 2 + (x - y) * 32) * self.k,
-            (GROUND + (x + y) * 16 - z) * self.k,
+            (self.wide / 2 + (x - y) * 32) * self.k,
+            (GROUND * self.scale + (x + y) * 16 - z - self.lift) * self.k,
         )
 
+    def paint(self, shape, color, points, bias=0.0):
+        """Draws `shape(draw, fill)`, which lies in the plane of `points`."""
+        if self.turn == 1:
+            shape(self.draw, color)
+            return
+        mask = Image.new("L", self.image.size)
+        shape(ImageDraw.Draw(mask), 255)
+        # How near a point is, along the line of sight, is x + y.
+        spots = np.array([self.at(*point) for point in points])
+        depths = np.array([(x + y) * self.turn for x, y, *_ in points])
+        middle, depth = spots.mean(axis=0), depths.mean()
+        slope = np.linalg.lstsq(spots - middle, depths - depth, rcond=1e-6)[0]
+        rows, columns = np.indices(self.near.shape)
+        near = depth + bias + (columns - middle[0]) * slope[0] + (rows - middle[1]) * slope[1]
+        shown = (np.array(mask) > 0) & (near >= self.near - 0.004)
+        self.near[shown] = near[shown]
+        pixels = np.array(self.image)
+        pixels[shown] = (*color, 255)[:4]
+        self.image = Image.fromarray(pixels)
+        self.draw = ImageDraw.Draw(self.image)
+
     def face(self, points, color):
-        self.draw.polygon([self.at(*point) for point in points], fill=color)
+        spots = [self.at(*point) for point in points]
+        self.paint(lambda draw, fill: draw.polygon(spots, fill=fill), color, points)
 
     def line(self, start, end, width, color):
-        a, b = self.at(*start), self.at(*end)
-        self.draw.line([a, b], fill=color, width=max(1, round(width * self.k)))
+        spots, width = [self.at(*start), self.at(*end)], max(1, round(width * self.k))
+        self.paint(lambda draw, fill: draw.line(spots, fill=fill, width=width), color, [start, end], 0.03)
 
     def oval(self, place, wide, high, color):
-        """An upright ellipse; radii in pixels."""
+        """An upright ellipse; radii in pixels. On the ground it lies flat."""
         x, y = self.at(*place)
         wide, high = wide * self.k, high * self.k
-        self.draw.ellipse([x - wide, y - high, x + wide, y + high], fill=color)
+        box = [x - wide, y - high, x + wide, y + high]
+        flat = place[2] == 0
+        points = [(place[0] + a, place[1] + b, 0) for a, b in ((0, 0), (1, 0), (0, 1))] if flat else [place]
+        self.paint(lambda draw, fill: draw.ellipse(box, fill=fill), color, points, 0 if flat else 0.15)
 
     def ball(self, place, radius, color):
         self.oval(place, radius, radius, shade(color, 0.72))
@@ -78,8 +123,9 @@ class Pen:
         )
 
     def box(self, x0, y0, z0, x1, y1, z1, color, top=1.15):
-        self.face([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], shade(color, 0.82))
-        self.face([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], shade(color, 0.6))
+        x, y = (x1, y1) if self.turn == 1 else (x0, y0)
+        self.face([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], shade(color, 0.82))
+        self.face([(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)], shade(color, 0.6))
         self.face([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], shade(color, top))
 
     def drum(self, x, y, z0, z1, radius, color, top=1.15):
@@ -89,11 +135,11 @@ class Pen:
         qy = self.at(x, y, z1)[1]
         k = self.k
         self.oval((x, y, z0), wide, high, shade(color, 0.6))
-        self.draw.rectangle([px - wide * k, qy, px, py], fill=shade(color, 0.82))
-        self.draw.rectangle([px, qy, px + wide * k, py], fill=shade(color, 0.6))
-        self.draw.pieslice(
-            [px - wide * k, py - high * k, px + wide * k, py + high * k], 90, 180, fill=shade(color, 0.82)
-        )
+        for a, b, light in ((px - wide * k, px, 0.82), (px, px + wide * k, 0.6)):
+            wall = [a, qy, b, py]
+            self.paint(lambda draw, fill: draw.rectangle(wall, fill=fill), shade(color, light), [(x, y, z0)], radius)
+        foot = [px - wide * k, py - high * k, px + wide * k, py + high * k]
+        self.paint(lambda draw, fill: draw.pieslice(foot, 90, 180, fill=fill), shade(color, 0.82), [(x, y, z0)], 0.15)
         self.oval((x, y, z1), wide, high, shade(color, top))
 
     def gable(self, x0, y0, z0, x1, y1, z1, roof, wall):
@@ -125,10 +171,10 @@ class Pen:
 
     def flag(self, x, y, z0, z1, color):
         self.line((x, y, z0), (x, y, z1), 1.4, (66, 66, 66))
-        self.face([(x, y, z1), (x + 0.3, y, z1 - 3), (x, y, z1 - 8)], color)
+        self.face([(x, y, z1), (x + 0.28 + 0.03 * self.sway, y, z1 - 3 + 2 * self.sway), (x, y, z1 - 8)], color)
 
     def finish(self):
-        return self.image.resize((CELL_WIDTH * DETAIL, CELL_HEIGHT * DETAIL), Image.LANCZOS)
+        return self.image.resize((self.wide * DETAIL, self.high * DETAIL), Image.LANCZOS)
 
 
 # ---- Army, facing the lower right ----
@@ -159,6 +205,7 @@ def gun_team(p):
 
 
 def wheels(p, spots, y, radius=4.2):
+    y *= p.turn
     for x in spots:
         p.oval((x, y, radius - 0.4), radius, radius, (34, 34, 34))
         p.oval((x, y, radius - 0.4), radius * 0.45, radius * 0.45, (120, 120, 112))
@@ -222,7 +269,7 @@ def mech(p):
         p.box(-0.06, y - 0.06, 4, 0.08, y + 0.06, 17, shade(steel, 0.85))
     p.box(-0.18, -0.24, 16, 0.18, 0.24, 31, steel)
     p.right(0.18, -0.12, 22, 0.12, 27, GOLD)
-    p.box(-0.1, -0.1, 31, 0.1, 0.1, 37, shade(steel, 1.1))
+    p.box(-0.1, -0.1, 31, 0.1, 0.1, 36, shade(steel, 1.1))
     p.right(0.1, -0.07, 33, 0.07, 35.5, RED)
     for y in (-0.32, 0.32):
         p.box(-0.1, y - 0.07, 20, 0.1, y + 0.07, 30, shade(steel, 0.95))
@@ -234,15 +281,20 @@ def mech(p):
 
 def water(p):
     p.face([(-0.47, -0.47), (0.47, -0.47), (0.47, 0.47), (-0.47, 0.47)], WATER)
-    p.line((-0.34, 0.38), (0.1, 0.38), 1.1, (164, 208, 222))
-    p.line((-0.1, -0.38), (0.24, -0.38), 1.1, (150, 198, 214))
+    move = 0.07 * p.sway
+    p.line((-0.34 + move, 0.38), (0.1 + move, 0.38), 1.1, (164, 208, 222))
+    p.line((-0.1 - move, -0.38), (0.24 - move, -0.38), 1.1, (150, 198, 214))
+    # The ship on it rises and falls.
+    p.lift = 0.7 * p.sway
 
 
 def hull(p, back, front, wide, high, color):
     """A hull with a pointed bow; `front` is where the sides end."""
-    bow = front + 0.24
-    p.face([(back, wide, 0), (front, wide, 0), (front, wide, high), (back, wide, high)], shade(color, 0.8))
-    p.face([(front, wide, 0), (bow - 0.05, 0, 0), (bow, 0, high + 1), (front, wide, high)], shade(color, 0.6))
+    bow, side = front + 0.24, wide * p.turn
+    p.face([(back, side, 0), (front, side, 0), (front, side, high), (back, side, high)], shade(color, 0.8))
+    p.face([(front, side, 0), (bow - 0.05, 0, 0), (bow, 0, high + 1), (front, side, high)], shade(color, 0.6))
+    if p.turn == -1:
+        p.face([(back, -wide, 0), (back, wide, 0), (back, wide, high), (back, -wide, high)], shade(color, 0.6))
     deck = [(back, -wide), (front, -wide), (bow, 0), (front, wide), (back, wide)]
     p.face([(x, y, high + (1 if y == 0 else 0)) for x, y in deck], shade(color, 1.22))
 
@@ -332,11 +384,18 @@ def air_shadow(p, points):
     p.face(points, (0, 0, 0, 70))
 
 
+def rotor(p, x, y, z, reach, width, turn, color):
+    """One blade through (x, y), turned by `turn` degrees."""
+    a, b = reach * math.cos(math.radians(turn)), reach * math.sin(math.radians(turn))
+    p.line((x - a, y - b, z), (x + a, y + b, z), width, color)
+
+
 def drone(p):
     air_shadow(p, [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)])
     for x, y in ((-0.26, -0.26), (0.26, -0.26), (-0.26, 0.26), (0.26, 0.26)):
         p.line((0, 0, 12), (x, y, 13), 1.8, shade(GREY, 0.6))
         p.oval((x, y, 14), 7, 3.2, (200, 206, 220, 190))
+        rotor(p, x, y, 14, 0.14, 1, 60 * p.frame + 90 * x, shade(GREY, 0.75))
         p.oval((x, y, 14), 1.4, 1, DARK)
     p.box(-0.1, -0.09, 8, 0.12, 0.09, 14, GREY)
     p.oval((0.14, 0.05, 9), 2, 2, RED)
@@ -347,17 +406,21 @@ def helicopter(p):
     body = (124, 134, 120)
     p.line((-0.1, 0, 13), (-0.52, 0, 16), 3.2, shade(body, 0.8))
     p.face([(-0.46, 0, 15), (-0.54, 0, 15), (-0.58, 0, 24), (-0.52, 0, 24)], shade(body, 0.9))
-    p.line((-0.12, 0.16, 4), (0.24, 0.16, 4), 1.4, DARK)
-    p.line((0.06, 0.16, 4), (0.06, 0.1, 9), 1.2, DARK)
+    skid = 0.16 * p.turn
+    p.line((-0.12, skid, 4), (0.24, skid, 4), 1.4, DARK)
+    p.line((0.06, skid, 4), (0.06, skid * 0.6, 9), 1.2, DARK)
     p.box(-0.18, -0.11, 7, 0.14, 0.11, 18, body)
     p.face([(0.14, -0.11, 7), (0.34, 0, 8), (0.14, 0.11, 7), (0.14, 0.11, 18)], shade(GLASS, 0.8))
     p.face([(0.14, -0.11, 18), (0.34, 0, 8), (0.14, 0.11, 18)], shade(GLASS, 1.35))
     p.line((0, 0, 18), (0, 0, 23), 1.8, DARK)
-    p.line((-0.46, 0.2, 23), (0.46, -0.2, 23), 1.8, (70, 74, 84))
-    p.line((-0.3, -0.34, 23), (0.3, 0.34, 23), 1.8, (70, 74, 84))
+    for turn in (0, 90):
+        rotor(p, 0, 0, 23, 0.48, 1.8, turn + 30 * p.frame - 24, (70, 74, 84))
 
 
 def fuselage(p, back, front, wide, z, color):
+    if p.turn == -1:
+        p.face([(back, -wide, z - 2), (back, wide, z - 2), (back, wide, z + 4), (back, -wide, z + 2.5)], shade(color, 0.55))
+    wide *= p.turn
     p.face([(front, 0, z), (front - 0.3, wide, z - 2), (back, wide, z - 2), (back, wide, z + 2.5)], shade(color, 0.68))
     p.face(
         [(front, 0, z), (front - 0.3, wide, z + 1), (back, wide, z + 2), (back, -wide, z + 4), (front - 0.3, -wide, z + 4)],
@@ -382,23 +445,28 @@ def propeller(p):
     p.face([(0.12, 0, z + 4), (-0.08, 0.05, z + 3), (-0.08, -0.05, z + 6)], GLASS)
     fin(p, -0.42, 0, z + 3, 8, paint)
     p.oval((0.42, 0, z), 2, 9, (210, 214, 224, 150))
+    turn = math.radians(60 * p.frame + 20)
+    a, b = 0.06 * math.cos(turn), 9 * math.sin(turn)
+    p.line((0.42, -a, z - b), (0.42, a, z + b), 1.3, (120, 124, 134))
     p.oval((0.42, 0, z), 1.8, 1.8, RED)
 
 
 def jet(p):
     air_shadow(p, [(0.42, 0), (-0.2, 0.4), (-0.36, 0), (-0.2, -0.4)])
+    p.lift = 0.8 * p.sway
     z = 8
     flat(p, [(0.12, 0), (-0.2, -0.46), (-0.4, -0.46), (-0.3, 0)], z, shade(GREY, 1.2))
     fuselage(p, -0.44, 0.54, 0.08, z, GREY)
     flat(p, [(0.12, 0.05), (-0.2, 0.46), (-0.4, 0.46), (-0.3, 0.05)], z, shade(GREY, 1.04))
     p.face([(0.3, 0, z + 3), (0.06, 0.05, z + 2), (0.06, -0.05, z + 5)], GLASS)
     fin(p, -0.44, 0, z + 3, 10, GREY)
-    p.oval((-0.45, 0.03, z), 2.6, 2.6, (238, 150, 60))
+    p.oval((-0.45, 0.03, z), 2.6 + 0.5 * p.sway, 2.6 + 0.5 * p.sway, (238, 150, 60))
 
 
 def bomber(p):
     paint = (112, 124, 112)
     air_shadow(p, [(0.46, 0), (0.0, 0.5), (-0.2, 0.5), (-0.46, 0), (-0.2, -0.5), (0.0, -0.5)])
+    p.lift = 0.8 * p.sway
     z = 10
     flat(p, [(0.16, 0), (-0.02, -0.56), (-0.16, -0.56), (-0.12, 0)], z, shade(paint, 1.2))
     flat(p, [(-0.36, 0), (-0.42, -0.24), (-0.52, -0.24), (-0.52, 0)], z + 2, shade(paint, 1.15))
@@ -418,6 +486,7 @@ def stealth(p):
     wing = [(0.42, 0), (0.06, 0.58), (-0.1, 0.56), (-0.06, 0.32), (-0.26, 0.16), (-0.14, 0)]
     whole = wing + [(x, -y) for x, y in reversed(wing[1:-1])]
     air_shadow(p, [(x, y) for x, y in whole])
+    p.lift = 0.8 * p.sway
     z = 9
     flat(p, whole, z - 2, shade(black, 0.6))
     flat(p, [(x, -y) for x, y in wing], z, shade(black, 1.35))
@@ -461,8 +530,8 @@ def camp(p):
         p.gable(x - 0.36, y - 0.3, 5, x + 0.36, y + 0.3, 20, GREEN, shade(GREEN, 0.9))
         p.right(x + 0.36, y - 0.05, 5, y + 0.05, 13, (40, 44, 34))
     p.drum(0.42, 0.44, 3, 5, 0.16, (110, 100, 90))
-    p.oval((0.42, 0.44, 9), 3.5, 5.5, (232, 130, 50))
-    p.oval((0.42, 0.44, 8), 1.9, 3.3, (250, 206, 96))
+    p.oval((0.42, 0.44, 9 + p.sway), 3.5 - 0.3 * p.sway, 5.5 + p.sway, (232, 130, 50))
+    p.oval((0.42, 0.44, 8), 1.9, 3.3 - 0.6 * p.sway, (250, 206, 96))
     p.flag(0.82, -0.8, 3, 28, GREEN)
 
 
@@ -570,7 +639,7 @@ def tech_center(p):
     p.oval((-0.2, -0.26, 21), 18, 9, (84, 150, 176))
     p.draw.pieslice([x - 13 * k, y - 16 * k, x + 4 * k, y + 8 * k], 180, 290, fill=(150, 206, 220))
     p.line((0.56, -0.5, 17), (0.56, -0.5, 42), 1.6, DARK)
-    p.ball((0.56, -0.5, 43), 3, RED)
+    p.ball((0.56, -0.5, 43), 3, shade(RED, 1 + 0.35 * p.sway))
     for x in (-0.5, 0.1, 0.62):
         p.ball((x, 0.62, 8), 5, GRASS)
 
@@ -605,7 +674,7 @@ def communication_center(p):
     pen.ellipse([x - 14 * k, y - 8 * k, x + 14 * k, y + 8 * k], fill=shade(WHITE, 0.72))
     pen.ellipse([x - 13 * k, y - 8 * k, x + 13 * k, y + 5 * k], fill=WHITE)
     pen.line([(x, y - k), (x, y - 13 * k)], fill=DARK, width=round(1.4 * k))
-    pen.ellipse([x - 2 * k, y - 15 * k, x + 2 * k, y - 11 * k], fill=RED)
+    pen.ellipse([x - 2 * k, y - 15 * k, x + 2 * k, y - 11 * k], fill=shade(RED, 1 + 0.35 * p.sway))
     p.image.alpha_composite(dish.rotate(-28, Image.BICUBIC, center=(x, y)))
 
 
@@ -668,7 +737,8 @@ def islet(p, size=0.44):
 
 def pirates(p):
     # A ship under black sails.
-    p.oval((0, 0, -1), 22, 9, (98, 150, 176))
+    p.oval((0, 0, -1), 22 + 0.6 * p.sway, 9 + 0.3 * p.sway, (98, 150, 176))
+    p.lift = 0.7 * p.sway
     p.face([(-0.36, 0.12, 0), (0.24, 0.12, 0), (0.28, 0.12, 9), (-0.42, 0.12, 13)], shade(WOOD, 0.75))
     p.face([(0.24, 0.12, 0), (0.4, 0, 0), (0.52, 0, 12), (0.28, 0.12, 9)], shade(WOOD, 0.55))
     p.face([(-0.42, 0.12, 13), (0.28, 0.12, 9), (0.52, 0, 12), (0.28, -0.12, 9), (-0.42, -0.12, 13)], shade(WOOD, 1.15))
@@ -768,29 +838,69 @@ def plate(p):
     p.draw.rounded_rectangle([x - 14 * k, y - 8 * k, x + 14 * k, y + 8 * k], radius=8 * k, fill=(255, 255, 255))
 
 
-PICTURES = [
+def flash(p):
+    """Where units merged; the game grows and fades it."""
+    x, y = p.at(0, 0)
+    for reach, width, color in ((34, 7, (255, 206, 92, 230)), (24, 4, (255, 250, 224, 255))):
+        points = []
+        for i in range(24):
+            far = (reach if i % 6 == 0 else reach * 0.72) if i % 3 == 0 else width
+            turn = math.tau * i / 24
+            points.append((x + far * math.sin(turn) * p.k, y - far * math.cos(turn) * p.k))
+        p.draw.polygon(points, fill=color)
+
+
+def smoke(p):
+    """Where a camp fell; the game raises, grows and fades it."""
+    for x, y, radius, light in ((-15, 1, 10, 0.72), (14, 2, 11, 0.7), (-6, 10, 12, 0.84), (9, 13, 10, 0.88), (0, -1, 12, 0.8), (1, 21, 8, 0.95)):
+        a, b = p.at(0, 0, y)
+        k = p.k
+        p.draw.ellipse(
+            [a + (x - radius) * k, b - radius * k, a + (x + radius) * k, b + radius * k],
+            fill=(*shade((222, 214, 204), light), 235),
+        )
+
+
+UNITS = [
     soldiers, gun_team, armored_car, tank, launcher, heavy_tank, mech,
     patrol_boat, frigate, cruiser, battleship, submarine, carrier,
     drone, helicopter, propeller, jet, bomber, stealth,
+]  # fmt: skip
+OTHERS = [
     hq, camp, barracks, shipyard, dock, airfield, hangar, hospital, repair_center,
     tech_center, command_center, communication_center, special_force_center, mint,
     bandits, pirates, own_island, other_island,
     gold_node, food_node, oil_node, gems_node, pearls_node,
-    plate,
+    plate, flash, smoke,
 ]  # fmt: skip
 
 
-def main():
-    rows = -(-len(PICTURES) // COLUMNS)
+def draw_sheet(frame):
+    """Units in half cells: two rows from the front, two from behind."""
     wide, high = CELL_WIDTH * DETAIL, CELL_HEIGHT * DETAIL
+    rows = 2 + -(-len(OTHERS) // COLUMNS)
     sheet = Image.new("RGBA", (COLUMNS * wide, rows * high))
-    for index, picture in enumerate(PICTURES):
-        pen = Pen()
+    for index, picture in enumerate(UNITS):
+        for turn, down in ((1, 0), (-1, 2)):
+            pen = Pen(0.5, frame, index, turn)
+            picture(pen)
+            drawn = pen.finish()
+            left, top, right, bottom = drawn.getbbox()
+            fits = left > 0 and top > 0 and right < drawn.width and bottom < drawn.height
+            assert fits, f"{picture.__name__} does not fit its half cell"
+            row, column = divmod(index, COLUMNS * 2)
+            sheet.paste(drawn, (column * wide // 2, (row + down) * high // 2))
+    for index, picture in enumerate(OTHERS):
+        pen = Pen(1, frame, index)
         picture(pen)
-        sheet.paste(pen.finish(), (index % COLUMNS * wide, index // COLUMNS * high))
-    path = Path(__file__).parent.parent / "assets" / "atlas.png"
+        row, column = divmod(index, COLUMNS)
+        sheet.paste(pen.finish(), (column * wide, (row + 2) * high))
+    path = Path(__file__).parent.parent / "assets" / f"atlas-{frame}.png"
     sheet.save(path, optimize=True)
-    print(f"{path}: {len(PICTURES)} pictures, {sheet.width}x{sheet.height}, {path.stat().st_size // 1024} KB")
+    return f"{path}: {sheet.width}x{sheet.height}, {path.stat().st_size // 1024} KB"
 
 
-main()
+if __name__ == "__main__":
+    with ProcessPoolExecutor(FRAMES) as pool:
+        for line in pool.map(draw_sheet, range(FRAMES)):
+            print(line)

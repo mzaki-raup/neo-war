@@ -477,7 +477,9 @@ fn redraw(
             ],
         ));
         if let Some(unit) = strongest {
-            sprite.insert(art.sprite(Picture::unit(unit.branch, unit.level), Color::WHITE));
+            let mut look = art.sprite(Picture::unit(unit.branch, unit.level), Color::WHITE);
+            look.2.face(&mut look.0, ahead);
+            sprite.insert(look);
         }
     }
 }

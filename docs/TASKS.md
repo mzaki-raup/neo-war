@@ -580,6 +580,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
+### FEAT-0035 · Pictures in the windows
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §10 · **Milestone:** M8 · **Depends on:** FEAT-0033
+- [x] Script: a small sheet of every unit, building and camp, trimmed, for use beside text
+- [x] Client: the picture beside the name in Status (build, training, reserve, wounded), the building window, the bandit camp, the stronghold, the march window, the list of reports and a battle report
+- [x] Test: every picture is on the small sheet, and no more
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 243 tests, 2026-12-27
+- [x] App: in the browser on a throwaway server, in Notes
+- [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-27 chose "Pictures in the windows". In the browser on a throwaway server, 2026-12-27: Status with units in training, buildings to build and wounded; the Camp, Barracks and Special Force Center windows; a bandit camp, the stronghold and a pirate camp with the units to send; the list of reports and a battle report with its hints. **Not tried by hand:** units in reserve, a building under construction, a raid in the list of reports, the desktop client. Trying it brought two changes: with 21 kinds of unit a round of a battle report filled the window, so a round now gives picture, count and level, and the name is the hint; and the taller rows of the march window came within a line of pushing its button off a screen 768 high, so they scroll.
+
 ### FEAT-0034 · Art that moves
 - **State:** Completed · **Spec:** docs/ARCHITECTURE.md §10 · **Milestone:** M8 · **Depends on:** FEAT-0033 · **Decision:** ADR-060
 - [x] Script: every unit from behind, and three frames for rotors, flags, waves, fire and lights

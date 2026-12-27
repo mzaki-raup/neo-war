@@ -20,9 +20,9 @@ use neowar_shared::world::{
     distance, travel_seconds,
 };
 
-use crate::art::{Art, Picture, label};
+use crate::art::{Art, Picture, label, named};
 use crate::island::{
-    self, Island, branch_color, countdown, cursor_world, describe, plate_color, span, stack_line,
+    self, Island, branch_color, countdown, cursor_world, describe, force_lines, plate_color, span,
 };
 use crate::iso;
 use crate::{Screen, Session};
@@ -665,7 +665,12 @@ impl WorldMap {
                                     island.battle = Some(battle.clone());
                                     island.battle_defended = entry.defended;
                                 }
-                                ui.label(format!("{when} UTC · {what}: {outcome}"));
+                                let picture = match (&battle.raid, battle.pirates) {
+                                    (Some(_), _) => Picture::OtherIsland,
+                                    (None, true) => Picture::Pirates,
+                                    (None, false) => Picture::Bandits,
+                                };
+                                named(ui, picture, format!("{when} UTC · {what}: {outcome}"));
                             });
                         }
                     });
@@ -780,12 +785,8 @@ impl WorldMap {
                 if let ObjectKind::Pirates { level } = target.kind
                     && let Some(pirates) = config.world.pirate_level(level)
                 {
-                    let force: Vec<String> = pirates
-                        .force
-                        .iter()
-                        .map(|stack| stack_line(config, stack, stack.count))
-                        .collect();
-                    ui.label(format!("Defended by {}.", force.join(", ")));
+                    ui.strong("Pirates");
+                    force_lines(ui, config, &pirates.force);
                     ui.separator();
                 }
 
@@ -808,26 +809,40 @@ impl WorldMap {
                     self.picked.len(),
                     state.force_size(config)
                 ));
-                for group in groups(state) {
-                    let picked = group.units.iter().filter(|id| self.picked.contains(id));
-                    let picked = picked.count();
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(picked > 0, egui::Button::new("−")).clicked() {
-                            let last = group.units.iter().rev().find(|id| self.picked.contains(id));
-                            self.picked.retain(|id| Some(id) != last);
+                // The rows scroll, so that the button below stays on the screen.
+                let room = (ctx.content_rect().height() - 340.0).max(120.0);
+                egui::ScrollArea::vertical()
+                    .max_height(room)
+                    .show(ui, |ui| {
+                        for group in groups(state) {
+                            let picked = group.units.iter().filter(|id| self.picked.contains(id));
+                            let picked = picked.count();
+                            ui.horizontal(|ui| {
+                                if ui.add_enabled(picked > 0, egui::Button::new("−")).clicked() {
+                                    let last = group
+                                        .units
+                                        .iter()
+                                        .rev()
+                                        .find(|id| self.picked.contains(id));
+                                    self.picked.retain(|id| Some(id) != last);
+                                }
+                                let more = picked < group.units.len();
+                                if ui.add_enabled(more, egui::Button::new("+")).clicked() {
+                                    let next =
+                                        group.units.iter().find(|id| !self.picked.contains(id));
+                                    self.picked.extend(next);
+                                }
+                                let sample = group.sample;
+                                let elite = if sample.special { "Elite " } else { "" };
+                                let name = describe(config, sample.branch, sample.level);
+                                let text =
+                                    format!("{picked} of {} {elite}{name}", group.units.len());
+                                let text = egui::RichText::new(text);
+                                let text = text.color(egui_color(branch_color(sample.branch)));
+                                named(ui, Picture::unit(sample.branch, sample.level), text);
+                            });
                         }
-                        let more = picked < group.units.len();
-                        if ui.add_enabled(more, egui::Button::new("+")).clicked() {
-                            let next = group.units.iter().find(|id| !self.picked.contains(id));
-                            self.picked.extend(next);
-                        }
-                        let sample = group.sample;
-                        let elite = if sample.special { "Elite " } else { "" };
-                        let name = describe(config, sample.branch, sample.level);
-                        let text = format!("{picked} of {} {elite}{name}", group.units.len());
-                        ui.colored_label(egui_color(branch_color(sample.branch)), text);
                     });
-                }
 
                 let at_base: Vec<&str> = state
                     .heroes

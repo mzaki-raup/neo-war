@@ -1,4 +1,4 @@
-"""Draws the game client's art and writes it to assets/atlas-0.png to -2.png.
+"""Draws the game client's art: assets/atlas-0.png to -2.png and icons.png.
 
     python scripts/draw-art.py            (needs Pillow and numpy)
 
@@ -6,7 +6,8 @@ The three sheets are alike but for what moves: rotors, flags, waves, fire.
 The game shows one after the other. A sheet holds the units from the front,
 the units from behind, then everything else in cells twice as wide and high,
 each in the order of UNITS and OTHERS at the end; `Picture` in
-crates/neowar-client/src/art.rs lists them in the same order. Every picture
+crates/neowar-client/src/art.rs lists them in the same order. icons.png holds
+the units, buildings and camps small, for the game's windows. Every picture
 stands with the middle of its footprint on the same point of its cell. The
 result is committed, so a build does not need Python.
 
@@ -27,6 +28,8 @@ COLUMNS = 7
 FRAMES = 3
 # Sheet pixels to a game pixel, and how much larger it is first drawn.
 DETAIL, SMOOTH = 2, 4
+# A picture on the sheet for the windows is this wide and high.
+ICON = 64
 
 GREEN, BLUE, GREY = (92, 140, 74), (62, 112, 180), (146, 152, 170)
 GOLD, RED, SAND = (214, 166, 72), (190, 64, 50), (214, 194, 140)
@@ -900,7 +903,30 @@ def draw_sheet(frame):
     return f"{path}: {sheet.width}x{sheet.height}, {path.stat().st_size // 1024} KB"
 
 
+def draw_icons():
+    """Units, then the others up to the islands, trimmed and all as large."""
+    pictures = [(picture, 0.5) for picture in UNITS]
+    pictures += [(picture, 1) for picture in OTHERS[: OTHERS.index(other_island) + 1]]
+    sheet = Image.new("RGBA", (COLUMNS * ICON, -(-len(pictures) // COLUMNS) * ICON))
+    for index, (picture, scale) in enumerate(pictures):
+        pen = Pen(scale, 0, index)
+        picture(pen)
+        drawn = pen.finish()
+        drawn = drawn.crop(drawn.getbbox())
+        # A pixel is left free all round, so that neighbours never show.
+        by = (ICON - 2) / max(drawn.size)
+        size = [max(1, round(side * by)) for side in drawn.size]
+        drawn = drawn.resize(size, Image.Resampling.LANCZOS)
+        row, column = divmod(index, COLUMNS)
+        corner = (column * ICON + (ICON - size[0]) // 2, row * ICON + (ICON - size[1]) // 2)
+        sheet.paste(drawn, corner)
+    path = Path(__file__).parent.parent / "assets" / "icons.png"
+    sheet.save(path, optimize=True)
+    return f"{path}: {sheet.width}x{sheet.height}, {path.stat().st_size // 1024} KB"
+
+
 if __name__ == "__main__":
+    print(draw_icons())
     with ProcessPoolExecutor(FRAMES) as pool:
         for line in pool.map(draw_sheet, range(FRAMES)):
             print(line)

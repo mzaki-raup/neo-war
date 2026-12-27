@@ -51,7 +51,10 @@ fn main() {
     .add_systems(Startup, spawn_camera)
     .add_systems(PreUpdate, pointer_over_ui)
     .add_systems(PostUpdate, art::animate)
-    .add_systems(EguiPrimaryContextPass, session_ui);
+    .add_systems(
+        EguiPrimaryContextPass,
+        (art::share_icons, session_ui).chain(),
+    );
     #[cfg(target_arch = "wasm32")]
     app.add_systems(EguiPrimaryContextPass, browser_bar);
     app.run();

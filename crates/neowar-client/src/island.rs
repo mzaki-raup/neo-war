@@ -20,7 +20,7 @@ use neowar_shared::protocol::{ConfigResponse, StateResponse};
 use neowar_shared::rules::{self, Battle, Command, RuleError};
 use neowar_shared::state::{Building, BuildingId, PlayerState, UnitId};
 
-use crate::art::{Art, Picture, label};
+use crate::art::{Art, ICON, Picture, label, named};
 use crate::iso;
 use crate::{Screen, Session};
 
@@ -1201,7 +1201,15 @@ fn draw_grid(
 
 // --- Panels (drawn by the egui pass in `main.rs`) ------------------------------
 
-pub(crate) fn stack_line(config: &GameConfig, stack: &Stack, alive: u32) -> String {
+/// A line of a window for every stack of a force that is not there yet.
+pub(crate) fn force_lines(ui: &mut egui::Ui, config: &GameConfig, force: &[Stack]) {
+    for stack in force {
+        let picture = Picture::unit(stack.branch, stack.level);
+        named(ui, picture, stack_line(config, stack, stack.count));
+    }
+}
+
+fn stack_line(config: &GameConfig, stack: &Stack, alive: u32) -> String {
     format!(
         "{} × {}{}",
         alive,
@@ -1389,13 +1397,14 @@ impl Island {
             ui.strong("Training");
             for job in &state.training {
                 let name = describe(&config, job.troop.branch, job.troop.level);
-                ui.label(match job.starts_at > now {
+                let text = match job.starts_at > now {
                     true => format!(
                         "{name}: waiting, starts in {}",
                         countdown(job.starts_at, now)
                     ),
                     false => format!("{name}: {}", countdown(job.done_at, now)),
-                });
+                };
+                named(ui, Picture::unit(job.troop.branch, job.troop.level), text);
             }
         }
         self.build_menu(ui, &state, &config, now);
@@ -1404,7 +1413,8 @@ impl Island {
             ui.strong("Reserve");
             for troop in &state.reserve {
                 ui.horizontal(|ui| {
-                    ui.label(describe(&config, troop.branch, troop.level));
+                    let picture = Picture::unit(troop.branch, troop.level);
+                    named(ui, picture, describe(&config, troop.branch, troop.level));
                     let waiting = self.placing == Some(Placing::Reserve(troop.id));
                     let label = if waiting {
                         "Click a free tile…"
@@ -1423,7 +1433,8 @@ impl Island {
             for wounded in &state.wounded {
                 let troop = wounded.troop;
                 ui.horizontal(|ui| {
-                    ui.label(describe(&config, troop.branch, troop.level));
+                    let picture = Picture::unit(troop.branch, troop.level);
+                    named(ui, picture, describe(&config, troop.branch, troop.level));
                     if let Some(until) = wounded.healing_until {
                         ui.label(format!("healing, {}", countdown(until, now)));
                         return;
@@ -1494,12 +1505,13 @@ impl Island {
         ui.separator();
         ui.strong("Build");
         if let Some((building, done)) = construction.and_then(|b| Some((b, b.busy_until?))) {
-            ui.label(format!(
+            let text = format!(
                 "{} to level {}: {}",
                 building.kind.name(),
                 building.level + building.rising.max(1),
                 countdown(done, now)
-            ));
+            );
+            named(ui, Picture::building(building.kind), text);
         }
         for (kind, refusal) in offers {
             let waiting = self.placing == Some(Placing::Build(kind));
@@ -1509,8 +1521,9 @@ impl Island {
                 let cost = config.buildings.cost(kind, 1);
                 format!("{}: {}", kind.name(), price(&cost, 0))
             };
-            let button =
-                ui.add_enabled(refusal.is_none(), egui::Button::selectable(waiting, label));
+            let picture = Picture::building(kind).icon(ui, ICON);
+            let button = egui::Button::selectable(waiting, (picture, label));
+            let button = ui.add_enabled(refusal.is_none(), button);
             if button.clicked() {
                 self.placing = (!waiting).then_some(Placing::Build(kind));
             }
@@ -1676,7 +1689,11 @@ impl Island {
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.label(building_effect(state, config, &building));
+                let picture = Picture::building(kind).icon(ui, 56.0);
+                let effect = building_effect(state, config, &building);
+                ui.add(
+                    egui::AtomLayout::new((picture, effect)).wrap_mode(egui::TextWrapMode::Wrap),
+                );
                 ui.separator();
                 if let Some(done) = building.busy_until {
                     let work = if building.level == 0 {
@@ -1754,6 +1771,7 @@ impl Island {
                     ui.horizontal(|ui| {
                         ui.label("Level");
                         ui.add(egui::DragValue::new(&mut self.train_level).range(1..=highest));
+                        ui.add(Picture::unit(branch, self.train_level).icon(ui, 40.0));
                         ui.label(config.units.name(branch, self.train_level));
                     });
                     let level = self.train_level;
@@ -1923,9 +1941,7 @@ impl Island {
                     ui.separator();
                 }
                 ui.strong("Bandits");
-                for stack in &bandits.force {
-                    ui.label(stack_line(config, stack, stack.count));
-                }
+                force_lines(ui, config, &bandits.force);
                 ui.separator();
                 attack = self.force_picker(ui, state, config);
             });
@@ -1959,7 +1975,9 @@ impl Island {
                     let mut picked = self.picked.contains(&unit.id);
                     let full = !picked && self.picked.len() >= limit;
                     let label = describe(config, unit.branch, unit.level);
-                    let toggle = ui.add_enabled(!full, egui::Checkbox::new(&mut picked, label));
+                    let picture = Picture::unit(unit.branch, unit.level).icon(ui, ICON);
+                    let toggle = egui::Checkbox::new(&mut picked, (picture, label));
+                    let toggle = ui.add_enabled(!full, toggle);
                     if toggle.changed() {
                         if picked {
                             self.picked.push(unit.id);
@@ -1990,9 +2008,7 @@ impl Island {
                 ui.label(format!("Stages beaten: {}", state.stronghold));
                 ui.separator();
                 ui.strong(format!("Stage {}", state.stronghold.saturating_add(1)));
-                for stack in &stronghold.force {
-                    ui.label(stack_line(config, stack, stack.count));
-                }
+                force_lines(ui, config, &stronghold.force);
                 if state.stronghold > 0 {
                     ui.label(format!(
                         "Their bonus: +{} attack and hit points",
@@ -2086,7 +2102,8 @@ fn convert_list(
         );
         let convert = Command::ConvertSpecial { unit: unit.id };
         let refusal = rules::check(state, config, &convert, now).err();
-        let button = ui.add_enabled(refusal.is_none(), egui::Button::new(label));
+        let picture = Picture::unit(unit.branch, unit.level).icon(ui, ICON);
+        let button = ui.add_enabled(refusal.is_none(), egui::Button::new((picture, label)));
         if button.clicked() {
             command = Some(convert);
         }
@@ -2235,22 +2252,26 @@ fn battle_report(ui: &mut egui::Ui, config: &GameConfig, battle: &Battle, defend
                     false => (round.attacker_damage, round.defender_damage),
                 };
                 ui.label(format!("You dealt {dealt:.0} damage and took {taken:.0}."));
-                let standing = |stacks: &[Stack], alive: &[u32]| {
-                    let lines: Vec<_> = stacks
-                        .iter()
-                        .zip(alive)
-                        .map(|(stack, alive)| stack_line(config, stack, *alive))
-                        .collect();
-                    lines.join(", ")
-                };
-                let attackers = standing(&report.attacker, &round.attacker_alive);
-                let defenders = standing(&report.defender, &round.defender_alive);
+                let attackers = (&report.attacker, &round.attacker_alive);
+                let defenders = (&report.defender, &round.defender_alive);
                 let (yours, theirs) = match defended {
                     true => (defenders, attackers),
                     false => (attackers, defenders),
                 };
-                ui.label(format!("Yours: {yours}"));
-                ui.label(format!("{enemy}: {theirs}"));
+                for (whose, (stacks, alive)) in [("Yours", yours), (&enemy, theirs)] {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{whose}:"));
+                        for (stack, alive) in stacks.iter().zip(alive) {
+                            let picture = Picture::unit(stack.branch, stack.level);
+                            // The name would make a round of a large army
+                            // longer than the window: it is in the hint.
+                            let elite = if stack.special { "Elite " } else { "" };
+                            let short = format!("{alive} × {elite}Lv {}", stack.level);
+                            named(ui, picture, short)
+                                .on_hover_text(stack_line(config, stack, *alive));
+                        }
+                    });
+                }
             }
             if report.rounds.is_empty() {
                 ui.label("Nobody was there to defend.");

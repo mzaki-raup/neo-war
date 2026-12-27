@@ -1,11 +1,13 @@
 //! The pictures of units, buildings and the world map: three sheets, drawn
 //! by `scripts/draw-art.py` and built into the program. The sheets are alike
-//! but for what moves, and are shown one after the other.
+//! but for what moves, and are shown one after the other. A fourth, small one
+//! is for the windows.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
+use bevy_egui::{EguiContexts, EguiTextureHandle, egui};
 use neowar_shared::config::{Branch, BuildingKind, NodeKind};
 
 const SHEETS: [&[u8]; 3] = [
@@ -13,6 +15,10 @@ const SHEETS: [&[u8]; 3] = [
     include_bytes!("../../../assets/atlas-1.png"),
     include_bytes!("../../../assets/atlas-2.png"),
 ];
+/// The pictures up to the islands, trimmed, in rows of [`COLUMNS`].
+const ICONS: &[u8] = include_bytes!("../../../assets/icons.png");
+/// How large a picture stands in a line of text.
+pub const ICON: f32 = 24.0;
 // The numbers `draw-art.py` draws with: a picture's size at normal zoom, how
 // far below its top it touches the ground, pictures in a row, and pixels of
 // the sheet to one of the game.
@@ -142,6 +148,24 @@ impl Picture {
         }
     }
 
+    /// Where it is on the sheet for the windows, from 0 to 1.
+    fn icon_cell(self) -> egui::Rect {
+        let index = self as usize;
+        let rows = (Self::OtherIsland as usize + 1).div_ceil(COLUMNS);
+        let share = egui::vec2(1.0 / COLUMNS as f32, 1.0 / rows as f32);
+        let corner = egui::vec2((index % COLUMNS) as f32, (index / COLUMNS) as f32);
+        egui::Rect::from_min_size((corner * share).to_pos2(), share)
+    }
+
+    /// The picture for a window, `size` wide and high.
+    pub fn icon(self, ui: &egui::Ui, size: f32) -> egui::Image<'static> {
+        let texture: Option<egui::TextureId> = ui.data(|data| data.get_temp(icons_id()));
+        let size = egui::Vec2::splat(size);
+        egui::Image::new((texture.unwrap_or_default(), size))
+            .fit_to_exact_size(size)
+            .uv(self.icon_cell())
+    }
+
     /// Its size on the screen at normal zoom.
     fn size(self) -> Vec2 {
         match (self as usize) < UNITS {
@@ -185,7 +209,10 @@ impl Picture {
 }
 
 #[derive(Resource)]
-pub struct Art([Handle<Image>; SHEETS.len()]);
+pub struct Art {
+    sheets: [Handle<Image>; SHEETS.len()],
+    icons: Handle<Image>,
+}
 
 fn sheet(png: &[u8]) -> Image {
     Image::from_buffer(
@@ -202,14 +229,40 @@ fn sheet(png: &[u8]) -> Image {
 impl FromWorld for Art {
     fn from_world(world: &mut World) -> Self {
         let mut images = world.resource_mut::<Assets<Image>>();
-        Self(SHEETS.map(|png| images.add(sheet(png))))
+        Self {
+            sheets: SHEETS.map(|png| images.add(sheet(png))),
+            icons: images.add(sheet(ICONS)),
+        }
     }
+}
+
+fn icons_id() -> egui::Id {
+    egui::Id::new("icons")
+}
+
+/// Hands the small sheet to the windows, where [`Picture::icon`] finds it.
+pub fn share_icons(art: Res<Art>, mut contexts: EguiContexts) -> Result {
+    let icons = contexts.add_image(EguiTextureHandle::Strong(art.icons.clone()));
+    contexts
+        .ctx_mut()?
+        .data_mut(|data| data.insert_temp(icons_id(), icons));
+    Ok(())
+}
+
+/// A line of a window: a picture and what it is. It is never broken in two.
+pub fn named(
+    ui: &mut egui::Ui,
+    picture: Picture,
+    text: impl Into<egui::RichText>,
+) -> egui::Response {
+    let line = egui::AtomLayout::new((picture.icon(ui, ICON), text.into()));
+    ui.add(line.wrap_mode(egui::TextWrapMode::Extend))
 }
 
 /// Every frame: shows each picture as it is at this moment.
 pub fn animate(art: Res<Art>, time: Res<Time<Real>>, mut sprites: Query<(&Picture, &mut Sprite)>) {
     for (picture, mut sprite) in &mut sprites {
-        let sheet = &art.0[picture.frame(time.elapsed_secs_f64())];
+        let sheet = &art.sheets[picture.frame(time.elapsed_secs_f64())];
         if sprite.image != *sheet {
             sprite.image = sheet.clone();
         }
@@ -221,7 +274,7 @@ impl Art {
     pub fn sprite(&self, picture: Picture, tint: Color) -> (Sprite, Anchor, Picture) {
         (
             Sprite {
-                image: self.0[0].clone(),
+                image: self.sheets[0].clone(),
                 color: tint,
                 rect: Some(picture.cell(false)),
                 custom_size: Some(picture.size()),
@@ -237,7 +290,7 @@ impl Art {
         let middle = Picture::Plate.cell(false).min + Vec2::new(CELL.x / 2.0, GROUND) * DETAIL;
         (
             Sprite {
-                image: self.0[0].clone(),
+                image: self.sheets[0].clone(),
                 color,
                 rect: Some(Rect::from_center_size(middle, PLATE * DETAIL)),
                 custom_size: Some(Vec2::new(9.0 + 7.0 * letters as f32, 14.0)),
@@ -294,6 +347,30 @@ mod tests {
             let after = Rect::from_corners(last.min + next, last.max + next);
             assert!(!drawn(after), "a sheet has more pictures than the list");
         }
+    }
+
+    #[test]
+    fn every_window_picture_is_on_the_small_sheet() {
+        let sheet = sheet(ICONS);
+        let size = sheet.size_f32();
+        let drawn = |index: usize| {
+            let rows = size.y as usize / 64;
+            assert_eq!(size.x as usize, COLUMNS * 64);
+            assert_eq!(rows, (Picture::OtherIsland as usize + 1).div_ceil(COLUMNS));
+            let (left, top) = (index % COLUMNS * 64, index / COLUMNS * 64);
+            (left..left + 64).any(|x| {
+                (top..top + 64).any(|y| {
+                    let color = sheet.get_color_at(x as u32, y as u32);
+                    color.is_ok_and(|color| color.alpha() > 0.5)
+                })
+            })
+        };
+        let last = Picture::OtherIsland as usize;
+        assert!((0..=last).all(drawn));
+        assert!(!drawn(last + 1), "the small sheet has more than the list");
+        let cell = Picture::OtherIsland.icon_cell();
+        assert_eq!((cell.min.x * size.x).round() as usize, last % COLUMNS * 64);
+        assert_eq!((cell.max.y * size.y).round(), size.y);
     }
 
     #[test]

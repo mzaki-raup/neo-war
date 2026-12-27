@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Added: units, buildings and camps are shown with their picture in the windows: building, training, reserve and wounded, the units to send, conversion, the enemy's force and the reports (FEAT-0035)
+- Changed: a round in a battle report gives picture, count and level of each unit; the name is shown when the pointer is on it (FEAT-0035)
+- Changed: the units to send on a march scroll, so that the button below them stays on the screen (FEAT-0035)
+
 ## 0.1.12 — 2026-12-27
 
 - Added: the art moves. Units face the way they are dragged, walk or march; rotors turn, flags wave, ships rise and fall, the camp fire flickers; units that merge flash and a fallen bandit camp goes up in smoke (FEAT-0034)

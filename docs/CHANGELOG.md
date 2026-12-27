@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: a click on the ground of the world map closes a battle report and the Research window too, as on the island (BUG-0018)
+
 ## 0.1.10 — 2026-12-26
 
 - Added: a bandit stronghold from player level 20 that is a tenth stronger after every defeat, without end, and pays 10 gems and 10 pearls for each stage (FEAT-0032)

@@ -329,8 +329,10 @@ fn pointer(
     let clicked = buttons.just_pressed(MouseButton::Left) && !island.pointer_over_ui;
     if clicked {
         map.show_reports = false;
+        island.show_tech = false;
         island.show_stronghold = false;
         island.status_shut = true;
+        island.battle = None;
         map.target = None;
     }
     let (Some(view), true) = (&map.view, map.open) else {

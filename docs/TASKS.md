@@ -328,6 +328,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
 - **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. The GitHub workflow installs the version 18 tools for the test. The drill, 2026-12-27, in Docker under WSL on the development machine: the production compose file with its `backup` profile, only the network names, a port and the server image changed (the registry's needs a sign-in, so it was built from the committed source). A game was made and backed up; the database's container and volume were removed; the dump was restored into the new empty one, and a dump of the data before and after was the same. The accounts signed in and a merge was accepted. `replace` put the same data back over a game that had gone on; a restore over a game without that word, of a missing file and of an incomplete dump were refused with nothing changed; cron wrote a dump by itself. It turned up BUG-0020 and CR-0035. **Not checked:** the live server on the Mac: whether its `backup` profile is running, and its own dumps.
 
+### CR-0036 · Smoke where it is seen, and for pirates too
+- **State:** Completed · **Milestone:** M8 · **Depends on:** FEAT-0034 · **Decision:** ADR-060
+- [x] Client: the smoke of a fallen bandit camp is drawn above the army standing on it, which hid its start
+- [x] Client: a pirate camp beaten on the world map goes up in smoke: it was in the last view and is gone from a place still in sight. One back in the fog does not smoke, nor one that went while the map was closed
+- [x] Test: a beaten pirate camp, one lost in the fog, and a view from a minute ago
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 2026-12-27: 244 of 245 tests; the other, `a_bot_reaches_every_building_and_researches_every_node`, missed its day by luck and passed in 11 of 12 further runs (BUG-0021). Nothing it runs was changed
+- [x] App: in the browser on a throwaway server, 2026-12-27, frame by frame: 27 units on a bandit camp with the smoke in front of them from its first moment; a level 2 pirate camp beaten, its smoke, and the army on its way home
+- [x] Docs: CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** A camp beaten by another player in sight smokes as well. **Not tried by hand:** that, and the desktop.
+
 ### CR-0035 · The server stops at once when told to
 - **State:** Completed · **Milestone:** M8 · **Source:** the drill of FEAT-0015, 2026-12-27
 - [x] In its container the server ignored the request to stop, and Docker killed it (exit 137) after up to ten seconds, at every deploy. It now listens for SIGTERM, takes no new requests, answers those it has, and ends. In the server and not `init: true` in the compose file, so it arrives with the image and a command in progress is finished
@@ -1064,6 +1074,16 @@ small group plays for a week without data loss or a blocking bug.
 ## Backlog
 
 Not scheduled: work that would otherwise be forgotten.
+
+### BUG-0021 · The bot that builds everything sometimes misses its day
+- **State:** Pending · **Severity:** minor · **Milestone:** M8 · **Source:** the gate of CR-0036, 2026-12-27
+- [ ] Find why: `a_bot_reaches_every_building_and_researches_every_node` failed 2 of 13 runs. The others are done after about 4 hours; these had every building after 24 and never got the rest, with gold always spent (41 at the end) and food and oil piled up
+- [ ] Fix the bot or, if a player can be stuck the same way, the game. Not the day it is given
+- [ ] Test: twenty runs without a miss, with pauses (GOTCHAS)
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: none, unless the game changes
+- [ ] Docs: CHANGELOG if the game changes · GOTCHAS
+- **Notes:** Until then a CI run may fail on it by luck; run it again.
 
 ### BUG-0003 · The M5 exit bot passed or failed by luck
 - **State:** Completed · **Milestone:** M5 · **Source:** the first GitHub CI run to reach the tests, 2026-12-23

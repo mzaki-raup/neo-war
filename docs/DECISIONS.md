@@ -1242,5 +1242,6 @@ the server sent, so they show what happened and not what was asked for.
 
 **Consequences.** The three sheets are about 1.3 MB in the program instead of
 0.3. On a mirrored picture the light comes from the other side. A new picture
-that moves needs no code. Pirates beaten on the world map do not smoke, and
-another player's march is still a "?": what it is made of is not known.
+that moves needs no code. Pirates beaten on the world map do not smoke
+(they do since CR-0036, found by comparing two views), and another player's
+march is still a "?": what it is made of is not known.

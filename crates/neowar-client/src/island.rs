@@ -210,6 +210,8 @@ pub struct Island {
     hover: Option<String>,
     /// What just happened on which tile, to be shown there for a moment.
     effects: Vec<(Picture, (u8, u8))>,
+    /// Where on the world map a pirate camp was just beaten.
+    pub(crate) map_smoke: Vec<Vec2>,
     /// Set before each frame: the pointer is busy with a window, not the island.
     pub pointer_over_ui: bool,
 }
@@ -322,9 +324,14 @@ struct BuildingSprite(BuildingId);
 #[derive(Component)]
 struct IslandSprite;
 
-/// A flash or smoke, and this program's clock when it began.
+/// A flash or smoke.
 #[derive(Component)]
-struct Effect(f64);
+struct Effect {
+    /// This program's clock when it began.
+    started: f64,
+    /// It is on the world map, not on the island.
+    on_map: bool,
+}
 
 /// What is worth showing of the change from one state to the next: a flash
 /// where a unit gained a level by a merge, smoke where a camp fell.
@@ -1056,26 +1063,41 @@ fn play_effects(
     art: Res<Art>,
     mut running: Query<(Entity, &Effect, &Picture, &mut Sprite, &mut Transform)>,
 ) {
-    let due = std::mem::take(&mut island.effects);
+    let on_tiles = std::mem::take(&mut island.effects);
+    let on_map = std::mem::take(&mut island.map_smoke);
     let clock = island.clock;
-    if let (Some(state), false) = (&island.state, island.show_world) {
-        for (picture, (x, y)) in due {
-            // Above the units, below their numbers.
-            let at = iso::tile_center(x, y, state.grid_size).extend(55.0);
-            commands.spawn((
-                Effect(clock),
-                art.sprite(picture, Color::NONE),
-                Transform::from_translation(at),
-            ));
-        }
+    let due: Vec<_> = match (&island.state, island.show_world) {
+        (Some(_), true) => on_map.iter().map(|at| (Picture::Smoke, *at)).collect(),
+        (Some(state), false) => on_tiles
+            .iter()
+            .map(|(picture, (x, y))| (*picture, iso::tile_center(*x, *y, state.grid_size)))
+            .collect(),
+        (None, _) => Vec::new(),
+    };
+    for (picture, at) in due {
+        // A flash is above the units and below their numbers; smoke is also
+        // above the units that walked to the camp.
+        let height = if picture == Picture::Flash {
+            55.0
+        } else {
+            95.0
+        };
+        commands.spawn((
+            Effect {
+                started: clock,
+                on_map: island.show_world,
+            },
+            art.sprite(picture, Color::NONE),
+            Transform::from_translation(at.extend(height)),
+        ));
     }
     for (entity, effect, picture, mut sprite, mut transform) in &mut running {
         let (lasts, from, to) = match picture {
             Picture::Flash => (FLASH_SECONDS, 0.4, 1.2),
             _ => (SMOKE_SECONDS, 0.6, 1.5),
         };
-        let done = ((clock - effect.0) / lasts) as f32;
-        if done >= 1.0 || island.show_world {
+        let done = ((clock - effect.started) / lasts) as f32;
+        if done >= 1.0 || effect.on_map != island.show_world {
             commands.entity(entity).despawn();
             continue;
         }

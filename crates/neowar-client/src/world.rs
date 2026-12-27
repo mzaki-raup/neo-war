@@ -162,6 +162,23 @@ fn mission_name(mission: Mission) -> &'static str {
     }
 }
 
+/// The pirate camps beaten between two views: gone from a place that is
+/// still in sight. One that went back into the fog may well be there. Nothing
+/// when the first view is old, from before the map was last closed.
+fn beaten(old: &WorldView, new: &WorldView) -> Vec<Cell> {
+    let apart = (new.server_time - old.server_time).as_seconds_f64();
+    if apart > 3.0 * POLL_SECONDS {
+        return Vec::new();
+    }
+    let sight = new.sight(new.server_time);
+    let camp = |object: &&WorldObject| matches!(object.kind, ObjectKind::Pirates { .. });
+    let there = |cell: Cell| new.objects.iter().any(|object| object.cell == cell);
+    let camps = old.objects.iter().filter(camp).map(|object| object.cell);
+    camps
+        .filter(|cell| !there(*cell) && sight.sees(cell.point()))
+        .collect()
+}
+
 /// Keeps the push connection and the view current, and sends what the
 /// panels asked for.
 fn sync(
@@ -253,6 +270,11 @@ fn receive(mut island: ResMut<Island>, mut map: ResMut<WorldMap>) {
             let still = |target: &WorldObject| view.objects.iter().any(|object| object == target);
             if !map.target.as_ref().is_some_and(still) {
                 map.target = None;
+            }
+            if let Some(old) = &map.view {
+                let camps = beaten(old, &view);
+                let places = camps.iter().map(|cell| project(cell.point(), view.home));
+                island.map_smoke.extend(places);
             }
             map.view = Some(*view);
             map.stale = true;
@@ -915,4 +937,35 @@ fn egui_color(color: Color) -> egui::Color32 {
     let rgb = color.to_srgba();
     let light = |channel: f32| ((0.4 + 0.6 * channel).clamp(0.0, 1.0) * 255.0) as u8;
     egui::Color32::from_rgb(light(rgb.red), light(rgb.green), light(rgb.blue))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_beaten_pirate_camp_smokes_and_one_lost_in_the_fog_does_not() {
+        let camp = |x: i32| WorldObject {
+            id: i64::from(x),
+            cell: Cell { x, y: 0 },
+            kind: ObjectKind::Pirates { level: 1 },
+        };
+        let old = WorldView {
+            server_time: DateTime::UNIX_EPOCH,
+            home: Cell { x: 0, y: 0 },
+            radius: 10.0,
+            march_radius: 3.0,
+            // The last was seen by a march that is home now.
+            objects: vec![camp(4), camp(5), camp(30)],
+            marches: Vec::new(),
+        };
+        assert_eq!(beaten(&old, &old), []);
+        let mut new = old.clone();
+        new.objects = vec![camp(5)];
+        new.server_time += chrono::Duration::seconds(5);
+        assert_eq!(beaten(&old, &new), [Cell { x: 4, y: 0 }]);
+        // The map was closed for a minute.
+        new.server_time += chrono::Duration::seconds(60);
+        assert_eq!(beaten(&old, &new), []);
+    }
 }

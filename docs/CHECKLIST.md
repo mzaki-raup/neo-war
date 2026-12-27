@@ -144,8 +144,9 @@ Last updated: 2026-12-23
 |---|---|---|
 | Islands from an older build are migrated | Completed | CR-0002 · rule and server tests |
 | Login limit behind a reverse proxy | Completed | CR-0001 · tests; not tried behind a real proxy |
-| Deployment: Docker Compose, TLS, the image | Completed | FEAT-0010 · live at `neowar.zacx.net` since 2026-12-23: Forgejo builds, publishes and deploys each push to `main`. **Not tried by hand:** the login limit behind Caddy, and the `backup` profile |
-| Backup and restore drill | In-Progress | FEAT-0015 · a test backs a game up, restores it into a clean server and plays on. **Not tried by hand:** `restore.sh` and the drill against the composed server |
+| Deployment: Docker Compose, TLS, the image | Completed | FEAT-0010 · live at `neowar.zacx.net` since 2026-12-23: Forgejo builds, publishes and deploys each push to `main`. **Not tried by hand:** the login limit behind Caddy, and the `backup` profile on the live server |
+| Backup and restore drill | Completed | FEAT-0015 · a test backs a game up, restores it into a clean server and plays on. The drill with the production compose file, 2026-12-27: backed up, the database volume removed, restored with the same data, played on; also over a game with `replace`, and from cron. **Not checked:** the backups of the live server |
+| A failed backup is never taken for a good one | Completed | BUG-0020 · 2026-12-27 · seen in the drill with a wrong password; an incomplete dump is refused by `restore.sh` |
 | Client errors and reconnect | Completed | FEAT-0016 · server test; tried in the browser across a server restart; the desktop build not tried |
 | Logging and metrics | Completed | FEAT-0017 · request and march log lines; server numbers on the admin client's Server tab. **Not tried by hand: the Server tab.** Not read: the production log |
 | Balance pass with bots | Completed | FEAT-0018 · one change, measured and approved (buildings and research also cost food, ADR-031). The live server's stored config is not changed by it; the luck in drops, late oil and the cost of a lost defence are left for real play |

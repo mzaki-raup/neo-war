@@ -142,7 +142,8 @@ docker compose -p neowar --profile backup up -d    # daily dumps, kept 7 days
 
 To restore a dump, stop the server, restore, and start it again. The script
 only writes into an empty database; add the word `replace` after the file
-name to put the backup in place of the game that is there.
+name to put the backup in place of the game that is there. `docker exec
+nw-backup ls -l /backups` lists the dumps; one of a few bytes is a failed one.
 
 ```bash
 docker compose -p neowar stop nw-server

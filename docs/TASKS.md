@@ -319,14 +319,24 @@ small group plays for a week without data loss or a blocking bug.
 - **Notes:** 2026-12-23: the layout follows my-keep-pad, homepage, my-election and my-money-flow, read on the owner's Forgejo: a project name, `nw-` container names, `env_file: .env`, memory limits, health checks, the external `docker_app_net` for the proxy and an own `nw_data` network, named volumes, a `backup` profile, and CI that tags the image with the commit and `latest`, skips when the secrets are absent, and restarts only the server. Not copied: a development compose file (development here uses a local PostgreSQL), and my-money-flow's push to Forgejo's container address. Open risks, none tested: the image has not been built, so the Dockerfile may fail; the first build compiles the server and the browser client and may take half an hour on the runner; the layer holding the browser client is about 62 MB, under Cloudflare's 100 MB limit; the two new jobs need a runner with the label `ubuntu-latest` that this repository may use, and if there is none the run waits instead of failing. Earlier notes: The `infra/` layout and the Forgejo registry were asked for by the owner on 2026-12-23, to be done later (after M6 was started). For the compose layout (its own network and so on), follow the owner's other Forgejo projects that use Docker Compose. Docker is not installed on the development machine. The first CI run (2026-12-23, `bc66728`) failed on both forges. GitHub: `libudev-sys` could not find `libudev`; the workflow now installs Bevy's Linux packages, and that fix has not run yet. Forgejo: failed in 27 s and its log was not read; the sibling project's runner is a Windows machine without Node, published actions or containers, so the GitHub workflow (`ubuntu-latest`, `actions/checkout`, a PostgreSQL service) is unlikely to work there. Its own workflow (written 2026-12-23, not run yet) follows zenith-desklet's and assumes the same runner; the tests use the runner's PostgreSQL through two repository secrets. It builds into `C:\nw-ci`, which a Bevy debug build will fill with several gigabytes.
 
 ### FEAT-0015 · Backup and restore drill
-- **State:** In-Progress · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §12 · **Milestone:** M8
 - **Depends on:** FEAT-0010
 - [x] A way to back up the database and to restore it into an empty one, in the form the deployment uses — `infra/scripts/backup.sh` and `restore.sh`, both run in `nw-backup`
 - [x] Test: a game is backed up, restored into a clean server, and played on (the key check of `docs/PLAN.md` for M8) — `a_game_backed_up_and_restored_into_a_clean_server_is_played_on`, 2026-12-24
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: the drill run once against the composed server
-- [ ] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
-- **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. `restore.sh` has **never run**; the drill against the composed server is the owner's, on the Mac. The GitHub workflow installs the version 18 tools for the test.
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 243 tests, 2026-12-27
+- [x] App: the drill run once against the composed server — 2026-12-27, in Notes
+- [x] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
+- **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. The GitHub workflow installs the version 18 tools for the test. The drill, 2026-12-27, in Docker under WSL on the development machine: the production compose file with its `backup` profile, only the network names, a port and the server image changed (the registry's needs a sign-in, so it was built from the committed source). A game was made and backed up; the database's container and volume were removed; the dump was restored into the new empty one, and a dump of the data before and after was the same. The accounts signed in and a merge was accepted. `replace` put the same data back over a game that had gone on; a restore over a game without that word, of a missing file and of an incomplete dump were refused with nothing changed; cron wrote a dump by itself. It turned up BUG-0020 and CR-0035. **Not checked:** the live server on the Mac: whether its `backup` profile is running, and its own dumps.
+
+### BUG-0020 · A failed backup counts as a good one
+- **State:** Completed · **Severity:** major · **Milestone:** M8
+- [x] Cause and fix: in `backup.sh` the exit of `pg_dump | gzip` was gzip's, so when the database could not be read an empty dump was kept, "done" was logged, and dumps older than seven days were still deleted: a week of failures would have left no backup. With `pipefail` it now stops before deleting
+- [x] `restore.sh` looks for the last line `pg_dump` writes before it drops or writes anything; `replace` with an empty dump would have dropped the game and restored nothing
+- [x] Test: none automatic, the scripts need the container; before and after in the drill of FEAT-0015 with a wrong password, a dump from the first of the month, and the empty dump the old script had kept
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 243 tests, 2026-12-27
+- [x] App: the drill
+- [x] Docs: ARCHITECTURE §12 · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Found on 2026-12-27 by the drill. The scripts are mounted from the checkout the stack was started from, so the Mac has the fix only once that checkout is updated.
 
 ### FEAT-0016 · Client errors and reconnecting
 - **State:** Completed · **Spec:** docs/ROADMAP.md → M8 · **Milestone:** M8
@@ -1045,6 +1055,15 @@ small group plays for a week without data loss or a blocking bug.
 ## Backlog
 
 Not scheduled: work that would otherwise be forgotten.
+
+### CR-0035 · The server stops at once when told to
+- **State:** Pending · **Milestone:** M8 · **Source:** the drill of FEAT-0015, 2026-12-27
+- [ ] In its container the server ignores the request to stop, and Docker kills it after ten seconds (exit 137): every deploy waits for that. `init: true` in the compose file, or a shutdown signal handled in the server
+- [ ] Test: none automatic for the compose file; one for the signal if it is handled in the server
+- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
+- [ ] App: `docker compose stop nw-server` returns at once
+- [ ] Docs: CHANGELOG · CHECKLIST
+- **Notes:** Nothing is lost today: a command is one transaction.
 
 ### BUG-0003 · The M5 exit bot passed or failed by luck
 - **State:** Completed · **Milestone:** M5 · **Source:** the first GitHub CI run to reach the tests, 2026-12-23

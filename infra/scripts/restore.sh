@@ -11,11 +11,14 @@
 # write over a game. To put a backup in place of the game that is there,
 # add the word `replace` after the file name: the database is then dropped
 # and created again first.
-set -eu
+set -euo pipefail
 
 FILE="/backups/${1:?usage: restore.sh <dump file in /backups> [replace]}"
 [ -f "$FILE" ] || { echo "[restore] no such dump: $FILE"; ls /backups; exit 1; }
 gzip -t "$FILE"
+# pg_dump writes this as its last words. Checked before anything is dropped.
+gunzip -c "$FILE" | tail -n 20 | grep -q "PostgreSQL database dump complete" \
+  || { echo "[restore] not a complete dump: $FILE; nothing was changed."; exit 1; }
 
 export PGPASSWORD="$POSTGRES_PASSWORD"
 sql() { psql -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -v ON_ERROR_STOP=1 -q "$@"; }

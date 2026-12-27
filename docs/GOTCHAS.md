@@ -208,6 +208,9 @@ then the fix.
 - **`pg_dump` must be as new as the server.** The backup container uses the
   PostgreSQL image of the same major version, not a small image with whatever
   client its package manager has.
+- **In a shell pipe only the last command's failure counts.** `pg_dump | gzip`
+  succeeds when `pg_dump` does not, `set -e` or not; it takes
+  `set -o pipefail`, which the Alpine shell has.
 - **From PostgreSQL 18 the image's data folder moved.** The volume is mounted
   at `/var/lib/postgresql`, not `/var/lib/postgresql/data`.
 - **Behind Cloudflare tunnel and Caddy, `X-Forwarded-For` is the tunnel's

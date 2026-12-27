@@ -1432,7 +1432,8 @@ impl Island {
             ui.strong("Wounded");
             for wounded in &state.wounded {
                 let troop = wounded.troop;
-                ui.horizontal(|ui| {
+                // A price too long for the line goes under the name.
+                ui.horizontal_wrapped(|ui| {
                     let picture = Picture::unit(troop.branch, troop.level);
                     named(ui, picture, describe(&config, troop.branch, troop.level));
                     if let Some(until) = wounded.healing_until {
@@ -1449,10 +1450,8 @@ impl Island {
                         }
                     }
                     let affordable = state.resources.can_pay(&cost);
-                    if ui
-                        .add_enabled(affordable, egui::Button::new(price))
-                        .clicked()
-                    {
+                    let heal = egui::Button::new(price).wrap_mode(egui::TextWrapMode::Extend);
+                    if ui.add_enabled(affordable, heal).clicked() {
                         self.request(Command::Heal { unit: troop.id });
                     }
                 });

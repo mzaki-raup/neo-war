@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: a Heal button with a long price is no longer cut at the edge of the Status panel; it goes under the unit's name (BUG-0019)
+
 ## 0.1.13 — 2026-12-27
 
 - Added: units, buildings and camps are shown with their picture in the windows: building, training, reserve and wounded, the units to send, conversion, the enemy's force and the reports (FEAT-0035)

@@ -39,7 +39,7 @@ Everything is written in Rust: one server, one game client, one admin client, sh
 - Alliances, chat, mail, leaderboards, events.
 - Mobile builds. (Desktop and browser; see decision Q1.)
 - Horizontal scaling. One server process and one database are the target.
-- Final art and audio. Version 1 ships with placeholder art.
+- Final art and audio. Version 1 ships with simple art drawn by a script (ADR-059), and no sound.
 
 ## 3. Assumptions
 
@@ -122,4 +122,4 @@ These were open in the first draft. The defaults below were confirmed on 2026-12
 | Q4 | Which way does the counter triangle run? | Army beats air force, air force beats navy, navy beats army (+25% damage). Configurable. |
 | Q5 | How harsh is PvP? | Raids steal a share of gold, food and oil only. Buildings are never destroyed. Losers get a shield. |
 | Q6 | Can players change their own password? | Yes. The admin can also reset it. |
-| Q7 | Who produces art and sound? | Nobody yet; placeholders until the core loop is fun. |
+| Q7 | Who produces art and sound? | Art: a script in the repository, since 2026-12-27 (ADR-059). Sound: nobody yet. |

@@ -36,7 +36,7 @@ neo-war/
 │   ├── neowar-client/      binary (Bevy)
 │   └── neowar-admin/       binary (eframe)
 ├── migrations/             SQLx migrations
-├── assets/                 client art (placeholders first)
+├── assets/                 client art: one sheet, drawn by scripts/draw-art.py
 ├── db/                     local database environment (already present)
 └── docs/
 ```
@@ -244,7 +244,7 @@ Events are hints. The client can always recover the truth with `GET /api/me/stat
 - **Network:** `neowar-net` calls run off the main thread and deliver results through channels into Bevy events. No system blocks on the network.
 - **Resources:** `PlayerState`, `GameConfig`, `WorldView`, `ServerTimeOffset`. Rendering systems rebuild sprites from these when they change.
 - **Isometric projection:** grid `(x, y)` ↔ screen via the standard 2:1 diamond transform. Picking inverts the transform on the cursor position; it never tests sprite bounds. Draw order is by `x + y`.
-- **Art:** one sprite per unit branch with a level badge and tint, one sprite per building kind. Texture atlases from the start so real art can replace placeholders without code changes.
+- **Art:** one sheet, `assets/atlas.png`, drawn by `scripts/draw-art.py` (Python with Pillow) and built into the program, so neither a build nor a player needs anything else. `art.rs` lists its pictures in the sheet's order: six or seven looks for each branch, one for each building kind, and what stands on the world map. The exact level is a number on a plate, always above every picture. A tint shows a state: wounded, away, in training, under a shield. The land is one mesh, so no gaps show between its tiles (ADR-059).
 
 ## 11. Testing
 

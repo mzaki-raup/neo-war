@@ -580,6 +580,16 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
 
+### FEAT-0033 · Art for units, buildings and the maps
+- **State:** Completed · **Spec:** docs/ARCHITECTURE.md §10 · **Milestone:** M8 · **Decision:** ADR-059
+- [x] A script that draws the sheet: 19 unit looks, 14 buildings, bandits, pirates, two islands, five fields and the plate under a number
+- [x] Client: the island and the world map drawn from it, on one mesh of land in the sea; numbers above every picture
+- [x] Test: every picture in the list is on the sheet and no more; units called Submarine, Carrier, Mech, Helicopter or Stealth look like it
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 240 tests, 2026-12-27
+- [x] App: in the browser on a throwaway server, in Notes
+- [x] Docs: ARCHITECTURE · PROPOSAL · README · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** The owner on 2026-12-27 chose "Toy models" over round tokens and pixel art, and "A few looks per branch". Six or seven each and not five, so that a look fits the names of its levels. Seen in the browser: an island with every building and every look, wounded, in training, away on a march, a beaten camp; a drag and merge; zoomed in and out; the world map with a march. In a packed army a unit first hid the number of the one behind it, so numbers are now drawn above every picture. **Not tried by hand:** the desktop client, another player's island or march, gem and pearl fields, an emptied field.
+
 ### BUG-0018 · A click on the world map leaves two windows open
 - **State:** Completed · **Severity:** minor · **Milestone:** M8
 - [x] Cause and fix: on the island a click on the ground closes every window; on the world map it leaves a battle report and the Research window open

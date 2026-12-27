@@ -6,7 +6,9 @@
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
+use bevy::asset::RenderAssetUsages;
 use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
@@ -18,6 +20,7 @@ use neowar_shared::protocol::{ConfigResponse, StateResponse};
 use neowar_shared::rules::{self, Battle, Command, RuleError};
 use neowar_shared::state::{Building, BuildingId, PlayerState, UnitId};
 
+use crate::art::{Art, Picture, label};
 use crate::iso;
 use crate::{Screen, Session};
 
@@ -772,10 +775,63 @@ pub(crate) fn branch_color(branch: Branch) -> Color {
     }
 }
 
+/// The colour of the plate under a unit's level.
+pub(crate) fn plate_color(branch: Branch) -> Color {
+    branch_color(branch).mix(&Color::BLACK, 0.45)
+}
+
+/// The land: a green square of tiles on a beach, seen from above, with the
+/// two edges that face the viewer. One mesh, so no gaps show between tiles.
+fn land(size: u8) -> Mesh {
+    let (mut points, mut colors) = (Vec::new(), Vec::new());
+    let mut quad = |corners: [Vec2; 4], color: Color| {
+        for index in [0, 1, 2, 0, 2, 3] {
+            points.push(corners[index].extend(0.0).to_array());
+            colors.push(color.to_linear().to_f32_array());
+        }
+    };
+    let at = |x: f32, y: f32| iso::to_world(Vec2::new(x, y), size);
+    let (near, far) = (-0.6, f32::from(size) + 0.6);
+    let down = Vec2::new(0.0, -10.0);
+    let (left, front, right) = (at(near, far), at(far, far), at(far, near));
+    quad(
+        [left, front, front + down, left + down],
+        Color::srgb(0.6, 0.5, 0.34),
+    );
+    quad(
+        [front, right, right + down, front + down],
+        Color::srgb(0.46, 0.38, 0.26),
+    );
+    quad(
+        [at(near, near), right, front, left],
+        Color::srgb(0.84, 0.76, 0.55),
+    );
+    for x in 0..size {
+        for y in 0..size {
+            let (x0, y0) = (f32::from(x), f32::from(y));
+            let color = match (x + y) % 2 {
+                0 => Color::srgb(0.478, 0.627, 0.361),
+                _ => Color::srgb(0.502, 0.655, 0.38),
+            };
+            let (x1, y1) = (x0 + 1.0, y0 + 1.0);
+            quad([at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)], color);
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+}
+
 /// Rebuilds the sprites from the state whenever it changed.
 fn redraw(
     mut commands: Commands,
     mut island: ResMut<Island>,
+    art: Res<Art>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
     sprites: Query<Entity, With<IslandSprite>>,
 ) {
     if !island.stale {
@@ -790,7 +846,13 @@ fn redraw(
     }
     let Some(state) = &island.state else { return };
     let size = state.grid_size;
-    // The grid lines lie under everything that stands on the island.
+    // The land and its grid lines lie under everything that stands on it.
+    commands.spawn((
+        IslandSprite,
+        Mesh2d(meshes.add(land(size))),
+        MeshMaterial2d(materials.add(ColorMaterial::default())),
+        Transform::from_xyz(0.0, 0.0, 0.1),
+    ));
     let edge = f32::from(size);
     for index in 0..=size {
         let at = f32::from(index);
@@ -802,37 +864,41 @@ fn redraw(
             let along = to - from;
             commands.spawn((
                 IslandSprite,
-                Sprite::from_color(Color::srgb(0.35, 0.4, 0.38), Vec2::new(along.length(), 2.0)),
+                Sprite::from_color(
+                    Color::srgb(0.42, 0.56, 0.32),
+                    Vec2::new(along.length(), 1.0),
+                ),
                 Transform::from_translation(from.midpoint(to).extend(0.5))
                     .with_rotation(Quat::from_rotation_z(along.to_angle())),
             ));
         }
     }
     // Things nearer the viewer (larger x + y) are drawn on top.
-    let depth = |x: u8, y: u8| 1.0 + f32::from(x) + f32::from(y);
+    let place = |x: u8, y: u8| {
+        let depth = 1.0 + f32::from(x) + f32::from(y);
+        Transform::from_translation(iso::tile_center(x, y, size).extend(depth))
+    };
+    // How far below the middle of a tile its number is.
+    const DOWN: f32 = 9.0;
     for unit in &state.units {
+        // A unit away on a march keeps its tile, greyed out.
+        let (tint, plate) = match unit.march {
+            Some(_) => (
+                Color::srgba(0.3, 0.32, 0.3, 0.6),
+                Color::srgb(0.2, 0.2, 0.2),
+            ),
+            None => (Color::WHITE, plate_color(unit.branch)),
+        };
+        let text = match unit.special {
+            true => format!("{}*", unit.level),
+            false => unit.level.to_string(),
+        };
         commands.spawn((
             IslandSprite,
             UnitSprite(unit.id),
-            // A unit away on a march keeps its tile, greyed out.
-            Sprite::from_color(
-                match unit.march {
-                    Some(_) => Color::srgb(0.3, 0.32, 0.3),
-                    None => branch_color(unit.branch),
-                },
-                Vec2::new(30.0, 26.0),
-            ),
-            Transform::from_translation(
-                iso::tile_center(unit.x, unit.y, size).extend(depth(unit.x, unit.y)),
-            ),
-            children![(
-                Text2d::new(if unit.special {
-                    format!("{}*", unit.level)
-                } else {
-                    unit.level.to_string()
-                }),
-                Transform::from_xyz(0.0, 0.0, 0.5),
-            )],
+            art.sprite(Picture::unit(unit.branch, unit.level), tint),
+            place(unit.x, unit.y),
+            children![art.plate(text.len(), DOWN, plate), label(text, DOWN)],
         ));
     }
     // A wounded unit keeps its tile, dark red, and cannot be picked up.
@@ -840,14 +906,19 @@ fn redraw(
         let Some((x, y)) = wounded.tile else {
             continue;
         };
+        let troop = &wounded.troop;
+        let text = format!("{}+", troop.level);
         commands.spawn((
             IslandSprite,
-            Sprite::from_color(Color::srgb(0.38, 0.16, 0.16), Vec2::new(30.0, 26.0)),
-            Transform::from_translation(iso::tile_center(x, y, size).extend(depth(x, y))),
-            children![(
-                Text2d::new(format!("{}+", wounded.troop.level)),
-                Transform::from_xyz(0.0, 0.0, 0.5),
-            )],
+            art.sprite(
+                Picture::unit(troop.branch, troop.level),
+                Color::srgb(1.0, 0.5, 0.45),
+            ),
+            place(x, y),
+            children![
+                art.plate(text.len(), DOWN, Color::srgb(0.45, 0.1, 0.1)),
+                label(text, DOWN)
+            ],
         ));
     }
     // A unit in training keeps its tile, faded, with the time it still needs.
@@ -855,84 +926,69 @@ fn redraw(
         let Some((x, y)) = job.tile else {
             continue;
         };
+        let text = countdown(job.done_at, island.now());
         commands.spawn((
             IslandSprite,
-            Sprite::from_color(
-                branch_color(job.troop.branch).with_alpha(0.6),
-                Vec2::new(30.0, 26.0),
+            art.sprite(
+                Picture::unit(job.troop.branch, job.troop.level),
+                Color::srgba(1.0, 1.0, 1.0, 0.45),
             ),
-            Transform::from_translation(iso::tile_center(x, y, size).extend(depth(x, y))),
-            children![(
-                Text2d::new(countdown(job.done_at, island.now())),
-                TextFont::from_font_size(13.0),
-                CampReturn(job.done_at),
-                Transform::from_xyz(0.0, 0.0, 0.5),
-            )],
+            place(x, y),
+            children![
+                art.plate(text.len(), DOWN, plate_color(job.troop.branch)),
+                (label(text, DOWN), CampReturn(job.done_at))
+            ],
         ));
     }
     for camp in &state.camps {
-        let at = iso::tile_center(camp.x, camp.y, size).extend(depth(camp.x, camp.y));
-        let shape = Vec2::new(40.0, 22.0);
+        let plate = Color::srgb(0.4, 0.1, 0.08);
         match camp.respawn_at {
-            None => commands.spawn((
-                IslandSprite,
-                Sprite::from_color(Color::srgb(0.7, 0.2, 0.15), shape),
-                Transform::from_translation(at),
-                children![(
-                    Text2d::new(camp.level.to_string()),
-                    Transform::from_xyz(0.0, 0.0, 0.5)
-                )],
-            )),
+            None => {
+                let text = camp.level.to_string();
+                commands.spawn((
+                    IslandSprite,
+                    art.sprite(Picture::Bandits, Color::WHITE),
+                    place(camp.x, camp.y),
+                    children![art.plate(text.len(), DOWN, plate), label(text, DOWN)],
+                ));
+            }
             // A beaten camp is a faded one that counts down to its return.
-            Some(back) => commands.spawn((
-                IslandSprite,
-                Sprite::from_color(Color::srgba(0.7, 0.2, 0.15, 0.3), shape),
-                Transform::from_translation(at),
-                children![(
-                    Text2d::new(countdown(back, island.now())),
-                    TextFont::from_font_size(13.0),
-                    CampReturn(back),
-                    Transform::from_xyz(0.0, 0.0, 0.5),
-                )],
-            )),
-        };
+            Some(back) => {
+                let text = countdown(back, island.now());
+                commands.spawn((
+                    IslandSprite,
+                    art.sprite(Picture::Bandits, Color::srgba(1.0, 1.0, 1.0, 0.3)),
+                    place(camp.x, camp.y),
+                    children![
+                        art.plate(text.len(), DOWN, plate.with_alpha(0.6)),
+                        (label(text, DOWN), CampReturn(back))
+                    ],
+                ));
+            }
+        }
     }
     for building in &state.buildings {
         let span = f32::from(building.size);
         let middle = Vec2::new(f32::from(building.x), f32::from(building.y)) + span / 2.0;
         let far = building.size - 1;
-        let color = match building.level {
-            0 => Color::srgb(0.4, 0.36, 0.3),
-            _ => Color::srgb(0.75, 0.55, 0.2),
+        let depth = place(building.x + far, building.y + far).translation.z;
+        // One that is still being built is dark.
+        let tint = match building.level {
+            0 => Color::srgb(0.5, 0.5, 0.5),
+            _ => Color::WHITE,
         };
-        // The single-tile buildings only have room for a letter.
-        let short = match building.kind {
-            BuildingKind::Hq => "HQ",
-            BuildingKind::Camp => "Camp",
-            BuildingKind::Barracks => "B",
-            BuildingKind::Shipyard => "Yard",
-            BuildingKind::Dock => "D",
-            BuildingKind::Airfield => "Air",
-            BuildingKind::Hangar => "H",
-            BuildingKind::Hospital => "Hosp",
-            BuildingKind::RepairCenter => "Rep",
-            BuildingKind::TechCenter => "Tech",
-            BuildingKind::CommandCenter => "Cmd",
-            BuildingKind::CommunicationCenter => "C",
-            BuildingKind::SpecialForceCenter => "SF",
-            BuildingKind::Mint => "M",
-        };
+        // On its front corner.
+        let down = 16.0 * span - 7.0;
+        let text = building.level.to_string();
         commands.spawn((
             IslandSprite,
             BuildingSprite(building.id),
-            Sprite::from_color(color, Vec2::new(8.0 + 36.0 * span, 12.0 + 18.0 * span)),
-            Transform::from_translation(
-                iso::to_world(middle, size).extend(depth(building.x + far, building.y + far)),
-            ),
-            children![(
-                Text2d::new(format!("{short} {}", building.level)),
-                Transform::from_xyz(0.0, 0.0, 0.5),
-            )],
+            art.sprite(Picture::building(building.kind), tint),
+            Transform::from_translation(iso::to_world(middle, size).extend(depth)),
+            children![
+                art.plate(text.len(), down, Color::srgb(0.42, 0.29, 0.08)),
+                label(text, down)
+            ],
         ));
     }
 }

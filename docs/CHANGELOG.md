@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Added: art. Units, buildings, bandit camps and everything on the world map are small models instead of coloured squares, on a green island in the sea; a unit's look changes six or seven times on its way to level 20 (FEAT-0033)
 - Fixed: a click on the ground of the world map closes a battle report and the Research window too, as on the island (BUG-0018)
 
 ## 0.1.10 — 2026-12-26

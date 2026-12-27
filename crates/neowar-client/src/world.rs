@@ -11,7 +11,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use chrono::{DateTime, Utc};
 use neowar_net::{Error, Events, Push};
-use neowar_shared::config::{GameConfig, NodeKind};
+use neowar_shared::config::GameConfig;
 use neowar_shared::protocol::{Event, ReportEntry, StateResponse};
 use neowar_shared::rules::{self, Command};
 use neowar_shared::state::{MarchId, PlayerState, Unit, UnitId};
@@ -20,8 +20,9 @@ use neowar_shared::world::{
     distance, travel_seconds,
 };
 
+use crate::art::{Art, Picture, label};
 use crate::island::{
-    self, Island, branch_color, countdown, cursor_world, describe, span, stack_line,
+    self, Island, branch_color, countdown, cursor_world, describe, plate_color, span, stack_line,
 };
 use crate::iso;
 use crate::{Screen, Session};
@@ -115,17 +116,6 @@ fn project(point: Point, home: Cell) -> Vec2 {
         (point.1 - f64::from(home.y)) as f32,
     );
     iso::map_to_world(offset)
-}
-
-fn node_color(kind: NodeKind) -> Color {
-    match kind {
-        NodeKind::Gold => Color::srgb(0.85, 0.7, 0.2),
-        NodeKind::Food => Color::srgb(0.45, 0.7, 0.3),
-        // Not the dark of oil itself: that cannot be seen on the dark sea.
-        NodeKind::Oil => Color::srgb(0.55, 0.4, 0.8),
-        NodeKind::Gems => Color::srgb(0.3, 0.75, 0.8),
-        NodeKind::Pearls => Color::srgb(0.85, 0.85, 0.9),
-    }
 }
 
 fn object_name(object: &WorldObject) -> String {
@@ -388,6 +378,7 @@ fn redraw(
     mut commands: Commands,
     island: Res<Island>,
     mut map: ResMut<WorldMap>,
+    art: Res<Art>,
     sprites: Query<Entity, With<WorldSprite>>,
 ) {
     if !map.stale {
@@ -402,50 +393,56 @@ fn redraw(
     };
     let home = view.home;
     for object in &view.objects {
-        let (color, size, label) = match &object.kind {
+        let faded = |fade: bool| Color::WHITE.with_alpha(if fade { 0.35 } else { 1.0 });
+        let (picture, tint, text, plate) = match &object.kind {
             ObjectKind::Island { own: true, .. } => (
-                Color::srgb(0.75, 0.55, 0.2),
-                Vec2::new(44.0, 26.0),
+                Picture::OwnIsland,
+                Color::WHITE,
                 "You".to_owned(),
+                Color::srgb(0.42, 0.29, 0.08),
             ),
             // A shielded island is drawn in a cold colour.
             ObjectKind::Island { owner, .. } => (
+                Picture::OtherIsland,
                 match shield_of(object, island.now()) {
-                    Some(_) => Color::srgb(0.4, 0.5, 0.65),
-                    None => Color::srgb(0.5, 0.45, 0.4),
+                    Some(_) => Color::srgb(0.55, 0.75, 1.0),
+                    None => Color::WHITE,
                 },
-                Vec2::new(44.0, 26.0),
                 owner.clone(),
+                Color::srgb(0.25, 0.22, 0.2),
             ),
             ObjectKind::Pirates { level } => (
-                Color::srgb(0.7, 0.2, 0.15),
-                Vec2::new(36.0, 20.0),
+                Picture::Pirates,
+                Color::WHITE,
                 level.to_string(),
+                Color::srgb(0.4, 0.1, 0.08),
             ),
             ObjectKind::Node {
                 kind,
                 occupied,
                 amount,
             } => (
+                Picture::node(*kind),
                 // An emptied field is faded until it fills up again.
-                node_color(*kind).with_alpha(if *amount == 0 { 0.3 } else { 1.0 }),
-                Vec2::new(34.0, 20.0),
-                // The first letter of what it gives; dots while a march
-                // is gathering there.
-                match occupied {
-                    true => "…".to_owned(),
-                    false => kind.name().chars().take(1).collect(),
-                },
+                faded(*amount == 0),
+                // Dots while a march is gathering there.
+                if *occupied { "…" } else { "" }.to_owned(),
+                Color::srgb(0.2, 0.2, 0.2),
             ),
         };
         let at = project(object.cell.point(), home);
         // Things nearer the viewer (lower on the screen) are drawn on top.
-        commands.spawn((
+        let mut sprite = commands.spawn((
             WorldSprite,
-            Sprite::from_color(color, size),
+            art.sprite(picture, tint),
             Transform::from_translation(at.extend(1.0 - at.y / 1000.0)),
-            children![(Text2d::new(label), Transform::from_xyz(0.0, 0.0, 0.5))],
         ));
+        if !text.is_empty() {
+            sprite.with_children(|sprite| {
+                sprite.spawn(art.plate(text.chars().count(), 13.0, plate));
+                sprite.spawn(label(text, 13.0));
+            });
+        }
     }
     for march in &view.marches {
         // The player's own march shows its strongest unit's branch and how
@@ -453,31 +450,35 @@ fn redraw(
         let own = island.state.as_ref().filter(|_| march.own.is_some());
         let units = own.map(|state| state.march_units(march.id).collect::<Vec<_>>());
         let strongest = units.iter().flatten().max_by_key(|unit| unit.level);
-        let (color, label) = match strongest {
+        let (color, text) = match strongest {
             Some(unit) => (
-                branch_color(unit.branch),
+                plate_color(unit.branch),
                 units.iter().flatten().count().to_string(),
             ),
-            None => (Color::srgb(0.8, 0.5, 0.5), String::new()),
+            None => (Color::srgb(0.8, 0.3, 0.25), "?".to_owned()),
         };
         // A smaller square ahead of it shows which way it is going.
         let ahead = match march.state {
             MarchState::Gathering => Vec2::ZERO,
             _ => (project(march.to, home) - project(march.from, home)).normalize_or_zero(),
         };
-        commands.spawn((
+        let mut sprite = commands.spawn((
             WorldSprite,
             MarchSprite(march.id),
-            Sprite::from_color(color, Vec2::new(22.0, 18.0)),
             Transform::from_xyz(0.0, 0.0, 50.0),
+            Visibility::default(),
             children![
-                (Text2d::new(label), Transform::from_xyz(0.0, 0.0, 0.5)),
+                art.plate(text.len(), 9.0, color),
+                label(text, 9.0),
                 (
                     Sprite::from_color(color, Vec2::new(8.0, 8.0)),
-                    Transform::from_translation((ahead * 16.0).extend(-0.1)),
+                    Transform::from_translation((ahead * 26.0).extend(-0.1)),
                 ),
             ],
         ));
+        if let Some(unit) = strongest {
+            sprite.insert(art.sprite(Picture::unit(unit.branch, unit.level), Color::WHITE));
+        }
     }
 }
 

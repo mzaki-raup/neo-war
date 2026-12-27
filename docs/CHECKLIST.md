@@ -183,6 +183,7 @@ Last updated: 2026-12-23
 | God Mode for admins | Completed | FEAT-0029 · 2026-12-25 · server test; button, player list, loaded amounts, a set and a settings save seen in the browser. **Not done:** a number changed by hand, a player's view, the desktop |
 | Dragging the ground moves the view | Completed | CR-0022 · 2026-12-25 · seen on the desktop, island and world map. Not tried with a finger |
 | Level and resources along the top | Completed | CR-0023 · 2026-12-25 · seen on the desktop. Not seen wrapping on a narrow screen |
+| Art for units, buildings and the maps | Completed | FEAT-0033 · 2026-12-27 · two client tests; seen in the browser: every building and unit look, wounded, in training, away on a march, a beaten camp, a drag and merge, zoomed in and out, the world map with a march. **Not tried by hand:** the desktop client, another player's island or march, gem and pearl fields, an emptied field |
 | A world map click closes every window | Completed | BUG-0018 · 2026-12-27 · seen in the browser with a report and with Research |
 | An endless stronghold | Completed | FEAT-0032 · 2026-12-26 · the month bot, two runs: everything on day 28 and 30, as before; it opens on day 22, ten or eleven stages by day 28, eleven or twelve at the end. In the browser stage 1 was won and stage 2 lost; on the desktop with 0.1.10 a full force of 28 won stages 1 to 10 and lost stage 11 |
 | Bonuses in the battle report | Completed | CR-0034 · 2026-12-26 · seen in the browser: "army +26% attack, +15% hit points". **Not tried by hand:** a hero's bonus, a raid seen by the defender |
@@ -209,4 +210,3 @@ Last updated: 2026-12-23
 | Hints at the pointer | Completed | CR-0017 · 2026-12-25 · no test; seen in the browser on the island and the world map. Not tried: desktop |
 | Guest sandbox | Completed | FEAT-0009 · 2026-12-25 · six server tests: the fifteen minutes to the second, nothing reaches the real world, the limits, no guest raids a guest, computer players grow, raid and start again; played in the browser through a restart. **Not tried by hand:** a raid either way on screen, a full sandbox, the desktop build |
 | Wounded units keep their tiles | Completed | CR-0005 · 2026-12-24 · tried in the browser: stay, cannot be dragged, block the tile, heal in place. Not tried by hand: navy and air |
-| Art pass | Pending | No art yet |

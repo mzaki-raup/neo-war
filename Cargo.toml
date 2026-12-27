@@ -13,7 +13,7 @@ neowar-net = { path = "crates/neowar-net" }
 anyhow = "1"
 argon2 = "0.6"
 axum = { version = "0.8", features = ["ws"] }
-bevy = { version = "=0.20.1", default-features = false, features = ["2d"] }
+bevy = { version = "=0.20.1", default-features = false, features = ["2d", "png"] }
 bevy_egui = { version = "=0.43.2", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"

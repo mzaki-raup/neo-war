@@ -9,7 +9,7 @@ The server decides everything. The clients — a game client for desktop and
 browser, and an admin client — send commands and show the state they get back.
 
 > **Status: in development.** Milestones M0–M7 of nine are built. What is left
-> is balance, deployment and hardening, and the art is placeholder squares.
+> is hardening, and a week of play by a small group.
 
 ## What works today
 
@@ -35,9 +35,18 @@ that raid each other through a full cycle, meeting every shield rule.
 
 ## Screenshots
 
-Taken from the browser client at the end of M5, M6 and M7. The squares are
-placeholders: green for your units (the number is the level), red for bandit
-and pirate camps, yellow for buildings and gold fields.
+Taken from the browser client. The first two show the game's art; the others
+are from the end of M5, M6 and M7, when coloured squares stood in for it.
+
+**The island** — every building, a unit of every look, the wounded in red,
+two in training, and bandit camps. The number is the level.
+
+![The island](docs/screenshots/m8-island.jpg)
+
+**The world map** — your island, resource fields, pirates, and a march on
+its way to them.
+
+![The world map](docs/screenshots/m8-world.jpg)
 
 **Raided** — a rival's raid has just landed: the report from the defender's
 side, what was taken, and the shield that follows.
@@ -49,18 +58,9 @@ raiding ends your own shield.
 
 ![The raid panel](docs/screenshots/m7-raid.jpg)
 
-**The world map** — your island, the edge of the fog, two marches out, and
-the report of a fight that just ended.
-
-![The world map at M6](docs/screenshots/m6-world.jpg)
-
 **Sending a march** — pick the force and who leads it.
 
 ![The march panel](docs/screenshots/m6-march.jpg)
-
-**The island** — units, bandit camps, the HQ and a Command Center.
-
-![The island at M5](docs/screenshots/m5-island.jpg)
 
 **Research** — every tech node with its effect, price and time.
 

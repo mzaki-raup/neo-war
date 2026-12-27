@@ -1191,3 +1191,27 @@ at its highest. The growth is compound: a unit level, 2.2 times as strong,
 is worth about eight stages. Units of level 20 set where the ladder ends in
 practice. A whole ladder of twelve stages pays 120 of each, so gems and
 pearls still pile up at the top.
+
+## ADR-059 · Art drawn by a script, one sheet in the program
+
+**Status:** Implemented M8 · the owner's choice of style on 2026-12-27
+
+**Context.** Units, buildings and the maps were coloured squares with a
+number. Nobody on the project draws. Of three samples of the same corner of
+an island the owner chose small solid models over round tokens and pixel
+art, and a few looks for each branch over one, or one for every level.
+
+**Decision.** `scripts/draw-art.py` draws every picture from boxes, faces
+and lines in the island's own coordinates and writes `assets/atlas.png`,
+which is committed and built into the client. A look covers several levels
+and is chosen by level in `art.rs`, to fit the default names: that makes six
+or seven looks a branch, since a submarine or a carrier appears more than
+once on the way up. An admin who renames units does not change their looks.
+The number on a plate still tells the exact level, and is drawn above every
+picture.
+
+**Consequences.** The sheet is about 300 KB. Changing a picture means
+running the script (Python with Pillow) and committing the result; adding
+one means a line in both lists, and a test fails when their lengths differ.
+An artist's pictures can replace the sheet cell by cell. There are no
+animations and every unit faces one way, also on a march.

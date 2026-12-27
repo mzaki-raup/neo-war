@@ -4,6 +4,7 @@
 // A released game opens no console window beside its own.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod art;
 mod god;
 mod island;
 mod iso;
@@ -40,6 +41,9 @@ fn main() {
         ..default()
     }))
     .add_plugins(EguiPlugin::default())
+    .init_resource::<art::Art>()
+    // The sea, around the island and on the world map.
+    .insert_resource(ClearColor(Color::srgb(0.15, 0.23, 0.29)))
     .add_plugins(IslandPlugin)
     .add_plugins(WorldPlugin)
     .add_plugins(god::GodPlugin)

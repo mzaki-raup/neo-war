@@ -141,19 +141,23 @@ impl eframe::App for AdminApp {
             ui.ctx().request_repaint();
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("Neo War Admin");
+            // Above the page: a long config or island pushes what is below it
+            // off the window.
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("Neo War Admin");
+                if self.pending.is_some() {
+                    ui.spinner();
+                }
+                if let Some(error) = &self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            });
             ui.separator();
             ui.add_enabled_ui(self.pending.is_none(), |ui| match self.screen {
                 Screen::Login => self.login_screen(ui),
                 Screen::ChangePassword => self.change_password_screen(ui),
                 Screen::Users => self.signed_in_screen(ui),
             });
-            if self.pending.is_some() {
-                ui.spinner();
-            }
-            if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
         });
     }
 }
@@ -327,6 +331,9 @@ impl AdminApp {
             ui.selectable_value(&mut self.tab, Tab::Config, "Game config");
             ui.selectable_value(&mut self.tab, Tab::Player, "Player");
             ui.selectable_value(&mut self.tab, Tab::Server, "Server");
+            if self.tab != before {
+                self.error = None;
+            }
             if self.tab == Tab::Server && before != Tab::Server {
                 self.load_metrics();
             }
@@ -496,7 +503,7 @@ impl AdminApp {
 
         ui.separator();
         ui.strong("New account");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Username");
             ui.text_edit_singleline(&mut self.new_user.username);
             ui.label("Temporary password");

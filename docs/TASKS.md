@@ -328,13 +328,22 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
 - **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. The GitHub workflow installs the version 18 tools for the test. The drill, 2026-12-27, in Docker under WSL on the development machine: the production compose file with its `backup` profile, only the network names, a port and the server image changed (the registry's needs a sign-in, so it was built from the committed source). A game was made and backed up; the database's container and volume were removed; the dump was restored into the new empty one, and a dump of the data before and after was the same. The accounts signed in and a merge was accepted. `replace` put the same data back over a game that had gone on; a restore over a game without that word, of a missing file and of an incomplete dump were refused with nothing changed; cron wrote a dump by itself. It turned up BUG-0020 and CR-0035. **Not checked:** the live server on the Mac: whether its `backup` profile is running, and its own dumps.
 
+### BUG-0023 · The admin client hid its Create button and its refusals
+- **State:** Completed · **Severity:** major · **Milestone:** M8 · **Source:** trying the admin client by hand, 2026-12-28
+- [x] Reproduce: at the size the window opens with, the New account row ran off the right edge, Create with it; with a long config the reason of a refused save was below the bottom edge
+- [x] Fix: the row wraps; the message and the spinner stand beside the title, above the page; a message goes when the tab changes
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 247 tests, 2026-12-28
+- [x] App: the admin client on a throwaway server, 2026-12-28: Create in sight and refusing an empty password, a refused long config, a server that is not there, a change of tab
+- [x] Docs: CHANGELOG · CHECKLIST
+- **Notes:** No test: the admin client has none, and this is where things are drawn. **Not tried by hand:** an account made with a password from this window, a password reset sent from it, and the Grant button; the developer's tools may not fill in password fields nor drag a number.
+
 ### FEAT-0036 · The pages for the week of play
 - **State:** Completed · **Milestone:** M8
 - [x] A page for the players: signing in, the first steps, the other players, what to do when something goes wrong
 - [x] A page for the owner: before the first day, each day, if it goes wrong, and when M8 is met
 - [x] App: the first steps followed as a new player in the browser on a throwaway server, 2026-12-28
 - [x] Docs: README · CHANGELOG · CHECKLIST
-- **Notes:** The owner on 2026-12-28 chose "Prepare the play week". Followed by hand: signing in, the forced password change, merging, bandit camps of level 1 and 2, the HQ, the Research window and the world map. That corrected the page: after the HQ comes the Mint, and a Barracks needs the Army research first. **Not tried by hand:** the owner's page. Its `docker` commands run on the Mac, the guest check needs two networks, and the Server tab of the admin client has still not been seen. The week itself is the owner's to run.
+- **Notes:** The owner on 2026-12-28 chose "Prepare the play week". Followed by hand: signing in, the forced password change, merging, bandit camps of level 1 and 2, the HQ, the Research window and the world map. That corrected the page: after the HQ comes the Mint, and a Barracks needs the Army research first. **Not tried by hand:** the owner's page. Its `docker` commands run on the Mac, and the guest check needs two networks. The Server tab of the admin client was seen the same day (BUG-0023). The week itself is the owner's to run.
 
 ### CR-0037 · New islands lie near existing ones
 - **State:** Completed · **Milestone:** M8 · **Decision:** ADR-061
@@ -390,13 +399,13 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Settle first what is wanted: which numbers, and read how (a log line, an admin screen, a metrics endpoint) — an admin screen, the owner, 2026-12-24; which numbers is ADR-032
 - [x] `GET /api/admin/metrics` for admins only, and a Server tab in the admin client that shows it
 - [x] Test: `an_admin_reads_what_the_server_counts_and_a_player_may_not`, `an_admin_sees_the_marches_on_the_map_and_the_steps_resolved`
-- [ ] App: admin client — the Server tab
+- [x] App: admin client — the Server tab, on a throwaway server, 2026-12-28
 - [x] A request id per HTTP call and a march id per march-loop step in the log, as the architecture says
 - [x] Test: what is added is asserted; no password or token in any log line — `each_request_is_logged_under_its_own_id_without_its_secrets`, `each_march_step_is_logged_under_the_march_id`
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 193 tests, 2026-12-24
 - [x] App: the log of a played session read through — a throwaway server, 2026-12-24
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST
-- **Notes:** The logging is built (ADR-030) and the numbers are on an admin screen (ADR-032). The route was tried against a real server on a throwaway database: 401 for nobody, 403 for a player, and for the admin six calls counted with the two refusals among them. **The Server tab itself was not tried by hand:** the admin client is a desktop window the developer's tools cannot drive. The log was read by hand on a throwaway server: sign-in, a refused sign-in, a password change, commands, a page and a missing file each gave one line, and no password, token or query string was in the log. A played session was then read through on a throwaway server (sign-ins, a new player, a grant, merges, fights, building the HQ, the map and a gathering march that arrived after eight minutes): 22 request lines, one march line, no secret. That run found the server silent in a build of the whole workspace, fixed by giving the log level in `main.rs` (see GOTCHAS). Not read: the production log on the Mac.
+- **Notes:** The logging is built (ADR-030) and the numbers are on an admin screen (ADR-032). The route was tried against a real server on a throwaway database: 401 for nobody, 403 for a player, and for the admin six calls counted with the two refusals among them. The Server tab was seen on 2026-12-28 with its eleven lines. The log was read by hand on a throwaway server: sign-in, a refused sign-in, a password change, commands, a page and a missing file each gave one line, and no password, token or query string was in the log. A played session was then read through on a throwaway server (sign-ins, a new player, a grant, merges, fights, building the HQ, the map and a gathering march that arrived after eight minutes): 22 request lines, one march line, no secret. That run found the server silent in a build of the whole workspace, fixed by giving the log level in `main.rs` (see GOTCHAS). Not read: the production log on the Mac.
 
 ### FEAT-0018 · Balance pass with bots
 - **State:** Completed · **Spec:** docs/DESIGN.md · **Milestone:** M8

@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: the admin client shows its Create button without widening the window, and the reason a save was refused stands at the top where it is seen (BUG-0023)
 - Added: a page for players and one for the owner, for the week of play that finishes M8 (FEAT-0036)
 - Changed: a new island lies within 16 cells of another one, so that players find each other; islands that exist stay where they are (CR-0037)
 - Fixed: God Mode no longer shows "Saved" beside the reason a save was refused, nor keeps a message when the tab is changed (BUG-0022)

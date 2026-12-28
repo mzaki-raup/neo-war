@@ -1134,6 +1134,10 @@ pub struct WorldConfig {
     pub size: u16,
     /// A new island is at least this many cells from every other island.
     pub island_spacing: u16,
+    /// A new island is at most this many cells from some other island, so
+    /// that players find each other. 0 puts it anywhere on the map.
+    #[serde(default = "default_neighbour_within")]
+    pub neighbour_within: u16,
     /// How far a player sees from their island, in cells.
     pub vision_radius: u16,
     /// Added to the vision radius for each Communication Center level.
@@ -1184,6 +1188,10 @@ fn default_fields_near_island() -> u32 {
 
 fn default_pirates_near_island() -> u32 {
     1
+}
+
+fn default_neighbour_within() -> u16 {
+    16
 }
 
 fn default_pirate_refresh_minutes() -> u32 {
@@ -1294,6 +1302,7 @@ impl Default for WorldConfig {
         Self {
             size: 256,
             island_spacing: 6,
+            neighbour_within: default_neighbour_within(),
             vision_radius: 8,
             vision_per_level: 4,
             march_vision: 2,
@@ -1996,6 +2005,14 @@ impl GameConfig {
                 "world.island_spacing must be between 1 and a quarter of world.size".into(),
             );
         }
+        if world.neighbour_within != 0
+            && !(world.island_spacing..=world.size).contains(&world.neighbour_within)
+        {
+            return Err(
+                "world.neighbour_within must be 0, or between world.island_spacing and world.size"
+                    .into(),
+            );
+        }
         if world.vision_radius == 0 {
             return Err("world.vision_radius must be at least 1".into());
         }
@@ -2118,7 +2135,7 @@ mod tests {
     #[test]
     fn the_world_section_is_validated() {
         type Breaker = (&'static str, fn(&mut GameConfig));
-        let breakers: [Breaker; 17] = [
+        let breakers: [Breaker; 18] = [
             ("a crowd of fields", |c| c.world.fields_near_island = 11),
             ("a crowd of pirates", |c| c.world.pirates_near_island = 11),
             ("a pirate refresh of months", |c| {
@@ -2126,6 +2143,7 @@ mod tests {
             }),
             ("tiny map", |c| c.world.size = 8),
             ("no spacing", |c| c.world.island_spacing = 0),
+            ("neighbours too close", |c| c.world.neighbour_within = 5),
             ("blind", |c| c.world.vision_radius = 0),
             ("standing still", |c| c.world.march_speed.navy = 0.0),
             ("no slot table", |c| c.world.march_slots.clear()),

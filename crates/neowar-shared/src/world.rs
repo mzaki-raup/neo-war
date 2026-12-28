@@ -109,7 +109,8 @@ impl Sight {
 }
 
 /// A free cell for a new island, at least `island_spacing` from every other
-/// island. `taken` holds every cell with anything on it. Nothing when the
+/// island and, while there is room, within `neighbour_within` of one of
+/// them. `taken` holds every cell with anything on it. Nothing when the
 /// map has no such cell left.
 pub fn place_island(
     world: &WorldConfig,
@@ -130,6 +131,27 @@ pub fn place_island(
         y: (index / size) as i32,
     };
     let mut rng = Rng::new(seed);
+    // Beside an island picked by chance, so that a few players on a large
+    // map find each other.
+    let within = i32::from(world.neighbour_within);
+    if within > 0 && !islands.is_empty() {
+        for _ in 0..200 {
+            let beside = islands[rng.range(0, islands.len() as u64 - 1) as usize];
+            let mut offset = || rng.range(0, 2 * within as u64) as i32 - within;
+            let cell = Cell {
+                x: beside.x + offset(),
+                y: beside.y + offset(),
+            };
+            let map = 0..i32::from(world.size);
+            if map.contains(&cell.x)
+                && map.contains(&cell.y)
+                && distance(beside.point(), cell.point()) <= f64::from(within)
+                && fits(cell)
+            {
+                return Some(cell);
+            }
+        }
+    }
     for _ in 0..200 {
         let cell = cell_at(rng.range(0, size * size - 1));
         if fits(cell) {
@@ -551,6 +573,47 @@ mod tests {
             assert!(taken.insert(cell), "two islands on one cell");
             islands.push(cell);
         }
+    }
+
+    #[test]
+    fn a_new_island_lands_near_another_one() {
+        let grow = |world: &WorldConfig, seeds: std::ops::Range<u64>| {
+            let (mut taken, mut islands) = (HashSet::new(), Vec::<Cell>::new());
+            for seed in seeds {
+                let cell = place_island(world, &islands, &taken, seed).unwrap();
+                assert!(taken.insert(cell));
+                islands.push(cell);
+            }
+            islands
+        };
+        let nearest = |islands: &[Cell], index: usize| {
+            (0..islands.len())
+                .filter(|other| *other != index)
+                .map(|other| distance(islands[index].point(), islands[other].point()))
+                .fold(f64::MAX, f64::min)
+        };
+        let world = WorldConfig::default();
+        for first in 0..50 {
+            let islands = grow(&world, first * 100..first * 100 + 20);
+            for index in 0..islands.len() {
+                let near = nearest(&islands, index);
+                assert!((6.0..=16.0).contains(&near), "{near} cells");
+            }
+        }
+        // Turned off, they lie anywhere.
+        let anywhere = WorldConfig {
+            neighbour_within: 0,
+            ..WorldConfig::default()
+        };
+        let islands = grow(&anywhere, 0..5);
+        assert!((0..5).any(|index| nearest(&islands, index) > 16.0));
+        // Once there is no room beside an island, the rest of the map is used.
+        let crowded = WorldConfig {
+            size: 64,
+            neighbour_within: 6,
+            ..WorldConfig::default()
+        };
+        assert_eq!(grow(&crowded, 0..40).len(), 40);
     }
 
     #[test]

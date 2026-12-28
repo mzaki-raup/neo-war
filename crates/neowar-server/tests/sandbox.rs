@@ -291,6 +291,16 @@ async fn computer_players_play_by_themselves_and_start_again() {
 async fn a_computer_player_raids_a_guest_after_five_minutes() {
     let mut app = TestApp::spawn().await;
     let (sandbox, world) = app.open_sandbox().await;
+    // Only one computer player is to have the guest in sight, so the
+    // islands lie anywhere and not near each other.
+    let admin = app.admin().await;
+    let mut config = admin.get_config().await.unwrap().config;
+    config.world.neighbour_within = 0;
+    let request = SaveConfigRequest {
+        base_version: 1,
+        config,
+    };
+    admin.save_config(&request).await.unwrap();
     // No fields on this map, so a march can only be a raid.
     tick(&world).await.unwrap();
     let visitor = guest(&sandbox).await;

@@ -328,6 +328,24 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Docs: README · ARCHITECTURE §12 · CHANGELOG · CHECKLIST
 - **Notes:** The test runs `pg_dump` and `psql`, the commands the scripts use, but not the scripts themselves: those need the container. The GitHub workflow installs the version 18 tools for the test. The drill, 2026-12-27, in Docker under WSL on the development machine: the production compose file with its `backup` profile, only the network names, a port and the server image changed (the registry's needs a sign-in, so it was built from the committed source). A game was made and backed up; the database's container and volume were removed; the dump was restored into the new empty one, and a dump of the data before and after was the same. The accounts signed in and a merge was accepted. `replace` put the same data back over a game that had gone on; a restore over a game without that word, of a missing file and of an incomplete dump were refused with nothing changed; cron wrote a dump by itself. It turned up BUG-0020 and CR-0035. **Not checked:** the live server on the Mac: whether its `backup` profile is running, and its own dumps.
 
+### FEAT-0036 · The pages for the week of play
+- **State:** Completed · **Milestone:** M8
+- [x] A page for the players: signing in, the first steps, the other players, what to do when something goes wrong
+- [x] A page for the owner: before the first day, each day, if it goes wrong, and when M8 is met
+- [x] App: the first steps followed as a new player in the browser on a throwaway server, 2026-12-28
+- [x] Docs: README · CHANGELOG · CHECKLIST
+- **Notes:** The owner on 2026-12-28 chose "Prepare the play week". Followed by hand: signing in, the forced password change, merging, bandit camps of level 1 and 2, the HQ, the Research window and the world map. That corrected the page: after the HQ comes the Mint, and a Barracks needs the Army research first. **Not tried by hand:** the owner's page. Its `docker` commands run on the Mac, the guest check needs two networks, and the Server tab of the admin client has still not been seen. The week itself is the owner's to run.
+
+### CR-0037 · New islands lie near existing ones
+- **State:** Completed · **Milestone:** M8 · **Decision:** ADR-061
+- [x] Config: `world.neighbour_within`, 16 cells, 0 = anywhere; validated, and defaulted in a config stored before
+- [x] Rule: a new island goes beside an existing one, and anywhere when there is no room
+- [x] Test: 50 worlds of 20 islands, 0 = anywhere, and a crowded map; on the server, five new players
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 247 tests, 2026-12-28
+- [x] App: in the browser on a throwaway server, 2026-12-28: five new players 12 to 14 cells from their nearest neighbour, and two of them seen from a Communication Center of level 2
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST · DECISIONS (supersedes ADR-023)
+- **Notes:** With five players the nearest neighbour used to be 67 cells away in the median case (simulated). Islands that exist are not moved. The world and raid tests, and the test of a computer player raiding a guest, count on nobody else being near, so they now set the number to 0; what they assert is unchanged.
+
 ### CR-0036 · Smoke where it is seen, and for pirates too
 - **State:** Completed · **Milestone:** M8 · **Depends on:** FEAT-0034 · **Decision:** ADR-060
 - [x] Client: the smoke of a fallen bandit camp is drawn above the army standing on it, which hid its start

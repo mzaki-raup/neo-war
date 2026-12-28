@@ -47,6 +47,8 @@ pub fn start_time() -> DateTime<Utc> {
 /// (oil 2,400, gems and pearls 20): the numbers the timings in the world
 /// and raid tests are written for. The defaults are numbers a designer
 /// tunes; these tests are about what a march does, not how fast it is.
+/// Islands lie anywhere, not near each other: these tests put them where
+/// they need them and count on nobody else being around.
 pub fn walking_config() -> GameConfig {
     use neowar_shared::config::NodeKind;
     let mut config = GameConfig::default();
@@ -54,6 +56,7 @@ pub fn walking_config() -> GameConfig {
     config.world.march_speed.navy = 90.0;
     config.world.march_speed.air = 180.0;
     config.world.carry_per_level = 200;
+    config.world.neighbour_within = 0;
     for node in &mut config.world.nodes {
         node.per_hour = match node.kind {
             NodeKind::Gold | NodeKind::Food => 3_600,

@@ -195,6 +195,32 @@ async fn a_new_player_gets_an_island_on_the_map_and_keeps_it() {
     assert_eq!(count(&app, "SELECT count(*) FROM world_objects").await, 3);
 }
 
+/// A small group finds each other: with the default config every new island
+/// lies within 16 cells of another one.
+#[tokio::test]
+async fn new_players_land_near_each_other() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin().await;
+    let mut homes = Vec::new();
+    for name in ["alice", "bob", "carol", "dave", "erin"] {
+        let (_, client) = player(&app, &admin, name, 0).await;
+        homes.push(client.world_view().await.unwrap().home.point());
+    }
+    for (index, home) in homes.iter().enumerate() {
+        let others = homes
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index);
+        let nearest = others
+            .map(|(_, other)| distance(*home, *other))
+            .fold(f64::MAX, f64::min);
+        assert!(
+            (6.0..=16.0).contains(&nearest),
+            "{nearest} cells: {homes:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_player_from_before_the_map_is_placed_at_the_next_load() {
     let app = TestApp::spawn_walking().await;

@@ -221,6 +221,8 @@ uses its own database.
 
 | | |
 |---|---|
+| [docs/PLAYERS.md](docs/PLAYERS.md) | For players: signing in, the first steps, reporting a problem |
+| [docs/PLAY_WEEK.md](docs/PLAY_WEEK.md) | For the owner: the week of play that finishes M8 |
 | [docs/PROPOSAL.md](docs/PROPOSAL.md) | What the game is and why |
 | [docs/DESIGN.md](docs/DESIGN.md) | The game design |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the system is built |

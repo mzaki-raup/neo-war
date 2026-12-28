@@ -328,7 +328,7 @@ one state. A raid in M7 reads the attacker's island for its force.
 
 ## ADR-023 · Islands are placed uniformly at random
 
-**Status:** Implemented M6 · interim
+**Status:** Superseded by ADR-061
 
 **Decision.** A new island goes on a random free cell at least
 `island_spacing` from every other island. Nothing pulls players together.
@@ -1245,3 +1245,29 @@ the server sent, so they show what happened and not what was asked for.
 that moves needs no code. Pirates beaten on the world map do not smoke
 (they do since CR-0036, found by comparing two views), and another player's
 march is still a "?": what it is made of is not known.
+
+---
+
+## ADR-061 · A new island lies near another one
+
+**Status:** Implemented M8 · interim · mine, found while preparing the week of
+play; replaces ADR-023
+
+**Context.** Islands were placed anywhere on a 256×256 map. In a simulation
+with five players the nearest neighbour is 67 cells away in the median case,
+and a view reaches 8 cells at first and 4 more for each level of the
+Communication Center. A small group would hardly ever have met, and raids are
+half of the game.
+
+**Decision.** A new island goes on a random free cell within
+`world.neighbour_within` cells (16) of an existing island picked at random,
+still at least `island_spacing` from all. When 200 tries find no room, or when
+the number is 0, it goes anywhere as before. 16 is what a Communication Center
+of level 2 sees.
+
+**Consequences.** Islands grow in clusters. Existing islands stay where they
+are, and one that nobody plays attracts new ones like any other. In the guest
+sandbox the computer players and the guests live near each other too, so a
+guest is likelier to be raided once after five minutes; the shield after a
+defeat turns the others back. Strong players are neighbours of new ones, who
+have their 48 hours of peace.

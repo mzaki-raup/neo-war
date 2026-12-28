@@ -251,7 +251,7 @@ Heroes are hired at the Command Center for gold and gems, from a list of hero te
 
 - One shared square grid, **256×256** cells, mostly sea, drawn in the same isometric style.
 - A cell holds at most one object: a **player island**, a **pirate camp**, or a **resource node**.
-- A new player's island is placed on a free cell at least 6 cells from any other island.
+- A new player's island is placed on a free cell at least 6 cells from any other island (`world.island_spacing`), and within 16 cells of one of them (`world.neighbour_within`; 0 = anywhere), so that players find each other: a Communication Center of level 2 sees that far (ADR-061).
 - The server keeps pirate camps and resource nodes at a target density, replacing defeated camps and emptied nodes elsewhere.
 - A camp replaced elsewhere leaves a player's own corner of the map empty, so **once an hour** the server also sees that every island has a pirate camp its owner can take on within 8 cells, and adds one where there is none (ADR-055). Such a camp is of any level up to one more than half its owner's level, low levels the common ones as on the rest of the map; a camp stronger than that does not count as there. Both numbers are in the config.
 

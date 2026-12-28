@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.1.14 — 2026-12-28
+
 - Changed: the smoke of a beaten bandit camp is seen in front of the army, and pirates beaten on the world map go up in smoke too (CR-0036)
 - Changed: the server stops at once when told to, after answering the requests it has, so a deploy no longer waits for Docker to kill it (CR-0035)
 - Fixed: a daily backup that fails says so, keeps no empty dump and deletes no older one; a restore refuses a dump that is not complete before it touches the game (BUG-0020)

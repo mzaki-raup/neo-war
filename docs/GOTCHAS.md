@@ -137,7 +137,8 @@ then the fix.
   whatever is left at the end of every step, so when food or oil runs out
   before gold, training eats them and research never gets its price: the
   bot then misses its day. A default that makes gold plentiful (a strong
-  Mint) shows up as that test failing some runs, not all.
+  Mint) shows up as that test failing some runs, not all. Since BUG-0021 it
+  neither upgrades nor trains more while a new node only wants paying for.
 
 ## Patch scripts and text editing
 
@@ -158,7 +159,9 @@ then the fix.
   server draws a new seed for every command. The M5 exit bot passed locally
   and failed in CI with "no Air unit on the island"; run 19 times it failed 6.
   Run a bot test twenty times before trusting it, and make its goal something
-  the bot works towards, never something asserted after it stops.
+  the bot works towards, never something asserted after it stops. Twenty runs
+  still miss a fault of a few in a hundred: the rules are pure, so the same
+  bot written against `rules::apply` plays a thousand seeds in seconds.
 - **Running a bot test in a tight loop exhausts Windows' network ports.**
   After about twenty runs every test failed with "Only one usage of each
   socket address … (os error 10048)": each request opens a new connection.

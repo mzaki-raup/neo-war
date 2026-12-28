@@ -1076,14 +1076,15 @@ small group plays for a week without data loss or a blocking bug.
 Not scheduled: work that would otherwise be forgotten.
 
 ### BUG-0021 · The bot that builds everything sometimes misses its day
-- **State:** Pending · **Severity:** minor · **Milestone:** M8 · **Source:** the gate of CR-0036, 2026-12-27
-- [ ] Find why: `a_bot_reaches_every_building_and_researches_every_node` failed 2 of 13 runs. The others are done after about 4 hours; these had every building after 24 and never got the rest, with gold always spent (41 at the end) and food and oil piled up
-- [ ] Fix the bot or, if a player can be stuck the same way, the game. Not the day it is given
-- [ ] Test: twenty runs without a miss, with pauses (GOTCHAS)
-- [ ] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
-- [ ] App: none, unless the game changes
-- [ ] Docs: CHANGELOG if the game changes · GOTCHAS
-- **Notes:** Until then a CI run may fail on it by luck; run it again.
+- **State:** Completed · **Severity:** minor · **Milestone:** M8 · **Source:** the gate of CR-0036, 2026-12-27
+- [x] Find why: `a_bot_reaches_every_building_and_researches_every_node` failed 2 of 13 runs. The same bot played on the rules alone, over 1,000 fixed seeds, missed 36: in the twelve looked at, every building stood and what was left at the end was at most the last special weapons nodes (2,000 gold each); upgrades and training spent the gold at every step, so their price was never saved. A player can save, so the game stays as it is
+- [x] Fix the bot, not the day it is given: no upgrades and no further training while a new node could be started if only it were paid for
+- [x] Found on the way: about 2 runs in 100 lost a fight that 32 previews had called safe, and the test wants every fight won. The bot now previews with twice the luck in the damage
+- [x] Test: 12,000 runs on the rules alone without a miss or a lost fight; the test itself against the server twenty times, with pauses: 20 passed, 3.6 to 5.1 simulated hours — 2026-12-28
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 245 tests, 2026-12-28
+- [x] App: none — a test only
+- [x] Docs: CHECKLIST · GOTCHAS
+- **Notes:** The first text here said both failures ended alike; the table had been read for only one of them. The replay on the rules alone was a throwaway and is not in the repository.
 
 ### BUG-0003 · The M5 exit bot passed or failed by luck
 - **State:** Completed · **Milestone:** M5 · **Source:** the first GitHub CI run to reach the tests, 2026-12-23

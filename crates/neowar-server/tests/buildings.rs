@@ -6,7 +6,7 @@ use neowar_net::Client;
 use neowar_server::clock::Clock;
 use neowar_shared::config::{Branch, BuildingKind, GameConfig};
 use neowar_shared::protocol::Role;
-use neowar_shared::rules::{self, Command};
+use neowar_shared::rules::{self, Command, RuleError};
 use neowar_shared::state::{PlayerState, Resources, Troop, UnitId};
 
 /// A player who has beaten two camps (enough XP for the HQ) and was
@@ -240,7 +240,8 @@ async fn attempt(
 /// The exit check of M5. Plays like a careful player in steps of five
 /// minutes, using only game actions: place, merge, fight what can be beaten
 /// without losses, heal, research, build and upgrade whatever is allowed, and
-/// train the best unit of every branch there is a place for. It must own
+/// train the best unit of every branch there is a place for, but save its
+/// gold while a tech node it could start is only too dear. It must own
 /// every building, have researched every tech node and have a unit of every
 /// branch on the island within a simulated day.
 /// Run with `--nocapture` to see how the island grows.
@@ -250,6 +251,9 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
     let admin = app.admin().await;
     let (_, bot) = app.user(&admin, "bot", Role::Player).await;
     let config = bot.get_config().await.unwrap().config;
+    // What fights are previewed with: twice the luck the server's have.
+    let mut careful = config.clone();
+    careful.combat.damage_variance *= 2.0;
     let mut state = bot.get_state().await.unwrap().state;
     let (mut fights, mut wins, mut trained) = (0, 0, 0);
     let mut finished_at = None;
@@ -288,13 +292,15 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
             // Only fights that should be won without losing anyone. The
             // server rolls its own seed, and damage varies with it, so one
             // preview is not enough: a fight is taken when it comes out
-            // safe under every one of a spread of seeds.
+            // safe under every one of a spread of seeds, with damage
+            // varying twice as much as it will.
             let safe = |battle: &rules::Battle| {
                 battle.report.attacker_won && battle.wounded + battle.dead == 0
             };
             let sure = (0..32u64).all(|seed| {
                 let mut preview = state.clone();
-                let expected = rules::apply(&mut preview, &config, &command, app.clock.now(), seed);
+                let expected =
+                    rules::apply(&mut preview, &careful, &command, app.clock.now(), seed);
                 expected.is_ok_and(|battle| battle.as_ref().is_some_and(safe))
             });
             if !sure {
@@ -347,21 +353,32 @@ async fn a_bot_reaches_every_building_and_researches_every_node() {
                 .await;
             }
         }
-        for building in state.buildings.clone() {
-            let upgrade = Command::Upgrade {
-                building: building.id,
+        // Upgrades and more units take every coin there is, so they wait
+        // while a new node could be started if only it were paid for.
+        let saving = config.tech.nodes.iter().any(|node| {
+            let research = Command::Research {
+                node: node.id.clone(),
             };
-            attempt(&app, &bot, &config, &mut state, upgrade).await;
-        }
-        for branch in Branch::ALL {
-            for level in (1..=state.trainable_level(&config, branch)).rev() {
-                let train = Command::Train {
-                    branch,
-                    level,
-                    building: None,
+            let refused = rules::check(&state, &config, &research, app.clock.now());
+            state.tech_level(&node.id) == 0 && refused == Err(RuleError::NotEnoughResources)
+        });
+        if !saving {
+            for building in state.buildings.clone() {
+                let upgrade = Command::Upgrade {
+                    building: building.id,
                 };
-                while attempt(&app, &bot, &config, &mut state, train.clone()).await {
-                    trained += 1;
+                attempt(&app, &bot, &config, &mut state, upgrade).await;
+            }
+            for branch in Branch::ALL {
+                for level in (1..=state.trainable_level(&config, branch)).rev() {
+                    let train = Command::Train {
+                        branch,
+                        level,
+                        building: None,
+                    };
+                    while attempt(&app, &bot, &config, &mut state, train.clone()).await {
+                        trained += 1;
+                    }
                 }
             }
         }

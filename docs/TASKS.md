@@ -336,7 +336,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 2026-12-27: 244 of 245 tests; the other, `a_bot_reaches_every_building_and_researches_every_node`, missed its day by luck and passed in 11 of 12 further runs (BUG-0021). Nothing it runs was changed
 - [x] App: in the browser on a throwaway server, 2026-12-27, frame by frame: 27 units on a bandit camp with the smoke in front of them from its first moment; a level 2 pirate camp beaten, its smoke, and the army on its way home
 - [x] Docs: CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** A camp beaten by another player in sight smokes as well. On the desktop with the released 0.1.14, on a throwaway server, 2026-12-28, frame by frame: 27 units on a level 12 bandit camp and a level 1 pirate camp, both with the smoke in front of the army. **Not tried by hand:** a camp beaten by another player.
+- **Notes:** A camp beaten by another player in sight smokes as well. On the desktop with the released 0.1.14, on a throwaway server, 2026-12-28, frame by frame: 27 units on a level 12 bandit camp and a level 1 pirate camp, both with the smoke in front of the army. In the browser, 2026-12-28: pirates beaten by another player go up in smoke on the map of a player who sees them.
 
 ### CR-0035 · The server stops at once when told to
 - **State:** Completed · **Milestone:** M8 · **Source:** the drill of FEAT-0015, 2026-12-27
@@ -594,7 +594,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the browser on a throwaway server, 2026-12-25 — an admin filled their own form to the maximum and set it; the island then showed level 20, 22,000 XP, 1,000,000,000 of each resource and every unlock research "Done"
 - [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — another player's form loaded; Gold dragged to 63 by hand, set, and read back from the server; the admin filled to the maximum on the first click; the scroll bar at the window's edge
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** The owner on 2026-12-25: "add set XP and level in God Mode", "add also all research level for player in god mode", "i want to test the player to the max". Buildings are not set here: with the level and the resources a player upgrades them at once in the game.
+- **Notes:** The owner on 2026-12-25: "add set XP and level in God Mode", "add also all research level for player in god mode", "i want to test the player to the max". Buildings are not set here: with the level and the resources a player upgrades them at once in the game. On the desktop with the released 0.1.14, on a throwaway server, 2026-12-28: another player's level and one research typed by hand, set, and seen by that player.
 
 ### FEAT-0029 · God Mode: an admin sets resources and edits settings in the game
 - **State:** Completed · **Milestone:** M8 · **Decision:** ADR-051
@@ -607,7 +607,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] App: the desktop, 2026-12-25, with the released 0.1.6 client on a throwaway server — the button between Sign out and Settings, the window, both tabs
 - [x] App: the button absent for a player — 2026-12-26, a player signed in to a throwaway server in the browser and on the desktop: only Sign out (and Settings on the desktop) in the bar
 - [x] Docs: ARCHITECTURE · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had.
+- **Notes:** The owner on 2026-12-25: "For admin user, there is additional button on the left of settings button called \"God Mode\" with button, where it can change the gameplay settings, select user and itselft to set the amount of resources, etc". The open box: the browser pane's automation could not drag or type into a number field, so the amounts were sent unchanged. A player never sees the button because their role comes with their own sign-in; were they to call the route, the server refuses it (tested). The admin client keeps everything it had. On the desktop with the released 0.1.14, on a throwaway server, 2026-12-28: another player's gold typed by hand and set, a number in the settings changed and saved as version 2, a broken one refused with its line, and no button for a player (BUG-0022 found).
 
 ### BUG-0019 · A long price on a Heal button is cut at the window's edge
 - **State:** Completed · **Severity:** minor · **Milestone:** M8
@@ -674,7 +674,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace
 - [x] App: a fight with a bonus in the browser on a throwaway server
 - [x] Docs: CHANGELOG · CHECKLIST
-- **Notes:** The owner on 2026-12-26 chose "Two small client fixes". Only the reader's own bonuses are named: an enemy's would give their research away. Mine and interim. In the browser a player with research for both read "Your bonuses: army +26% attack, +15% hit points." On the desktop with 0.1.10 the same line shows, and with 0.1.11 in a raid's report from the defender's side. **Not tried by hand:** a hero's bonus.
+- **Notes:** The owner on 2026-12-26 chose "Two small client fixes". Only the reader's own bonuses are named: an enemy's would give their research away. Mine and interim. In the browser a player with research for both read "Your bonuses: army +26% attack, +15% hit points." On the desktop with 0.1.10 the same line shows, and with 0.1.11 in a raid's report from the defender's side. With Sergeant Stone leading, in the browser, 2026-12-28: "army +36% attack, +20% hit points".
 
 ### BUG-0017 · The Research window goes under the side rail in a narrow window
 - **State:** Completed · **Severity:** minor · **Milestone:** M8
@@ -911,7 +911,7 @@ small group plays for a week without data loss or a blocking bug.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 215 tests, 2026-12-25
 - [x] App: browser client on a throwaway database, 2026-12-25 — one Grunt dragged onto its neighbour on a new island: eight Riflemen stood where the newer of each pair had been. Not tried: an odd number, the desktop build, a finger drag
 - [x] Docs: DESIGN · CHANGELOG · CHECKLIST
-- **Notes:** The owner on 2026-12-25: "when player merge unit of same level and type, multi merge it, if not an even amount, remain the level that not have a couple." Mine, and interim: which units pair up (by age, the newer keeps its tile), and that the new units are not merged again in the same order. A desktop client of 0.1.1 or older still sends the single `Merge`.
+- **Notes:** The owner on 2026-12-25: "when player merge unit of same level and type, multi merge it, if not an even amount, remain the level that not have a couple." Mine, and interim: which units pair up (by age, the newer keeps its tile), and that the new units are not merged again in the same order. On a throwaway server, 2026-12-28, an odd number leaves one: five Riflemen became two Grenadiers and a Rifleman in the browser, three Grenadiers a Machine Gunner and a Grenadier on the desktop with the released 0.1.14. **Not tried by hand:** a finger drag. A desktop client of 0.1.1 or older still sends the single `Merge`.
 
 ### FEAT-0028 · Fields on the world map fill up again
 - **State:** Completed · **Spec:** docs/DESIGN.md §10 Marches · **Milestone:** M8
@@ -1075,6 +1075,14 @@ small group plays for a week without data loss or a blocking bug.
 
 Not scheduled: work that would otherwise be forgotten.
 
+### BUG-0022 · God Mode still says "Saved" after a refused save
+- **State:** Completed · **Severity:** minor · **Milestone:** M8 · **Source:** trying FEAT-0029 on the desktop, 2026-12-28
+- [x] A text that is not a config was refused in red with "Saved as version 2." from the save before still above it, and both lines stayed when the other tab was opened. A refusal now clears the old line, and changing the tab clears both
+- [x] Test: none automatic, the window cannot be driven without a screen
+- [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 245 tests, 2026-12-28
+- [x] App: browser client on a throwaway server, 2026-12-28 — a good save, then a broken one: only the refusal is shown, and the other tab opens without it
+- [x] Docs: CHANGELOG · CHECKLIST
+
 ### BUG-0021 · The bot that builds everything sometimes misses its day
 - **State:** Completed · **Severity:** minor · **Milestone:** M8 · **Source:** the gate of CR-0036, 2026-12-27
 - [x] Find why: `a_bot_reaches_every_building_and_researches_every_node` failed 2 of 13 runs. The same bot played on the rules alone, over 1,000 fixed seeds, missed 36: in the twelve looked at, every building stood and what was left at the end was at most the last special weapons nodes (2,000 gold each); upgrades and training spent the gold at every step, so their price was never saved. A player can save, so the game stays as it is
@@ -1108,4 +1116,4 @@ Not scheduled: work that would otherwise be forgotten.
 - [x] Gate: fmt · clippy -D warnings · clippy wasm · test --workspace — 221 tests, 2026-12-25
 - [x] App: browser client on a throwaway database, 2026-12-25, with `guest_minutes` set to 2 — "Play as guest" gave an island and a countdown from 1:56; a merge and the sandbox's world map (pirates, a field) worked; at zero a new island of sixteen Grunts came with "Your guest time was up" and a new countdown. Eight computer players were on the map and had marches out. Not tried: a raid by a computer player on screen, a raid on one, the full sandbox message, the desktop build, the real 15 minutes
 - [x] Docs: DESIGN · ARCHITECTURE · ROADMAP · README · CHANGELOG · CHECKLIST · DECISIONS · GOTCHAS
-- **Notes:** Requested by the owner on 2026-12-22; built on 2026-12-25 when the owner picked it as the next item. Mine, and interim: a guest game is not kept across a page reload (a reload starts a new one, and the address must wait out its minute); a computer player sends one march at a time with its strongest units and never attacks pirates; one new guest per address per minute. Balance: in the test a computer player holds an HQ of level 2 within a minute of game time and level 3 after about half an hour, so a guest finds islands well ahead of their own.
+- **Notes:** Requested by the owner on 2026-12-22; built on 2026-12-25 when the owner picked it as the next item. Mine, and interim: a guest game is not kept across a page reload (a reload starts a new one, and the address must wait out its minute); a computer player sends one march at a time with its strongest units and never attacks pirates; one new guest per address per minute. Balance: in the test a computer player holds an HQ of level 2 within a minute of game time and level 3 after about half an hour, so a guest finds islands well ahead of their own. Tried on a throwaway server, 2026-12-28, the guest given an army and put beside a computer player: the guest raided it and won, it raided the empty island and took its share, and both stood in the guest's reports; the desktop build with the released 0.1.14 started a guest game and showed its map. With twenty stand-ins playing, the login screen says "The sandbox is full. Try again in a few minutes."

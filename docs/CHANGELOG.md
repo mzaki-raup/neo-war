@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: God Mode no longer shows "Saved" beside the reason a save was refused, nor keeps a message when the tab is changed (BUG-0022)
+
 ## 0.1.14 — 2026-12-28
 
 - Changed: the smoke of a beaten bandit camp is seen in front of the army, and pirates beaten on the world map go up in smoke too (CR-0036)

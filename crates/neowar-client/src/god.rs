@@ -153,10 +153,16 @@ fn god_ui(
         .default_width(520.0)
         .open(&mut open)
         .show(ctx, |ui| {
+            let tab = god.tab;
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut god.tab, Tab::Players, "Players");
                 ui.selectable_value(&mut god.tab, Tab::Settings, "Game settings");
             });
+            if god.tab != tab {
+                // What the last tab said is not about this one.
+                god.note = None;
+                god.error = None;
+            }
             ui.separator();
             ui.add_enabled_ui(god.pending.is_none(), |ui| match god.tab {
                 Tab::Players => players_tab(ui, god, &session, me, &level_xp, &nodes),
@@ -330,6 +336,7 @@ fn settings_tab(ui: &mut egui::Ui, god: &mut GodMode, session: &Session) {
         let config = match checked(&god.config_text) {
             Ok(config) => config,
             Err(problem) => {
+                god.note = None;
                 god.error = Some(problem);
                 return;
             }
